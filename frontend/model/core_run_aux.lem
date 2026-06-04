@@ -2,7 +2,7 @@ open import Pervasives Utils Show
 import Global Dlist Pp State_exception_undefined Map_extra
 
 open import Errors Core Annot
-import Cmm_csem Mem_common Core_aux
+import Cmm Mem_common Core_aux
 
 
 (* DEBUG *)
@@ -16,9 +16,9 @@ type exec_location =
 (* C11 concurrency partial version of the pre-execution relations. These are
    incrementaly added as annotations to the Core program as it is evaluated *)
 type core_run_annotation = <|
-  sb_before:  set (Mem_common.thread_id * Cmm_csem.aid);
-  dd_before:  set Cmm_csem.aid;
-  asw_before: set Cmm_csem.aid;
+  sb_before:  set (Mem_common.thread_id * Cmm.aid);
+  dd_before:  set Cmm.aid;
+  asw_before: set Cmm.aid;
 |>
 
 
@@ -130,7 +130,7 @@ type core_state = <|
 (* State of Core evaluator *)
 type core_run_state = <|
   tid_supply:      Mem_common.thread_id;
-  aid_supply:      Cmm_csem.aid;
+  aid_supply:      Cmm.aid;
   excluded_supply: nat;
   
   (* Pre-calculated map of labeled continuations (aka. save()).
@@ -182,7 +182,7 @@ instance (Default core_run_annotation)
   let default = empty_annotation
 end
 
-(* val     add_to_sb: bool -> set (polarity * (Mem_common.thread_id * Cmm_csem.aid)) -> Core.expr core_run_annotation -> Core.expr core_run_annotation
+(* val     add_to_sb: bool -> set (polarity * (Mem_common.thread_id * Cmm.aid)) -> Core.expr core_run_annotation -> Core.expr core_run_annotation
 let rec add_to_sb concurrency p_aids (Expr annot expr_ as expr) =
   let add_to_sb = add_to_sb concurrency in
   if concurrency then
@@ -255,7 +255,7 @@ let rec add_to_sb concurrency p_aids (Expr annot expr_ as expr) =
 end *)
 
 
-(* val     add_to_asw: bool -> set Cmm_csem.aid -> Core.expr core_run_annotation -> Core.expr core_run_annotation
+(* val     add_to_asw: bool -> set Cmm.aid -> Core.expr core_run_annotation -> Core.expr core_run_annotation
 let rec add_to_asw concurrency aids (Expr annot expr_ as expr) =
   let add_to_asw = add_to_asw concurrency in
   if concurrency then
@@ -309,7 +309,7 @@ let rec add_to_asw concurrency aids (Expr annot expr_ as expr) =
   else
     expr *)
 
-(* val add_to_asw_stack: bool -> set Cmm_csem.aid -> stack core_run_annotation -> stack core_run_annotation
+(* val add_to_asw_stack: bool -> set Cmm.aid -> stack core_run_annotation -> stack core_run_annotation
 let rec add_to_asw_continuation concurrency aids ks =
   let add_to_asw = add_to_asw concurrency in
   let add_to_asw_continuation = add_to_asw_continuation concurrency in

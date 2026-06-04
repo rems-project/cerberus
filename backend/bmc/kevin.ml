@@ -141,13 +141,13 @@ let aid_of_action = function
 module Bmc_types_pp = struct
 
 let string_of_c_memory_order = function
-| Cmm_csem.NA -> "na"
-| Cmm_csem.Seq_cst -> "sc"
-| Cmm_csem.Relaxed -> "rlx"
-| Cmm_csem.Release -> "rel"
-| Cmm_csem.Acquire -> "acq"
-| Cmm_csem.Consume -> "con"
-| Cmm_csem.Acq_rel -> "acqrel"
+| Cmm.NA -> "na"
+| Cmm.Seq_cst -> "sc"
+| Cmm.Relaxed -> "rlx"
+| Cmm.Release -> "rel"
+| Cmm.Acquire -> "acq"
+| Cmm.Consume -> "con"
+| Cmm.Acq_rel -> "acqrel"
 
 let string_of_linux_memory_order = function
 | Linux.Once -> "once"

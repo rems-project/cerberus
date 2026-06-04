@@ -6,7 +6,7 @@ module Caux = Core_aux
 
 open import Show Errors Trace_event
 import Utils
-import Cmm_op Cmm_csem
+import Cmm
 
 import Core_eval Core_run Core_reduction
 
@@ -27,8 +27,6 @@ end
 
 import Pp
 (* import Driver_effect *)
-
-module Cmm = Cmm_csem
 
 (* The indirection is required because of a bug in Lem *)
 module U = Undefined
@@ -62,7 +60,6 @@ type driver_state = <|
   core_state:        Core_run_aux.core_state;       (* state of the core program *)
   core_run_state:    Core_run_aux.core_run_state;   (* state of the core evaluator *)
   layout_state:      Mem.mem_state;         (* state of memory layout model *)
-  concurrency_state: Cmm_op.symState;       (* state of the concurrency memmodel *)
   fs_state:          Fs.fs_state;           (* state of the file system *)
   trace:             list trace_event;
 
@@ -1055,7 +1052,7 @@ let advance_step tid step =
         Utils.error ("Driver.advance_step => Step_error: " ^ debug_str)
 
     | Core_reduction.Step_thread_done parent_tid cval ->
-        ND.read (fun dr_st ->
+        (* ND.read (fun dr_st ->
           let actions_of_current_thread: set Cmm.action =
             Set.filter (fun act ->
               Cmm.tid_of act = tid
@@ -1065,10 +1062,10 @@ let advance_step tid step =
               act = act'
             ) dr_st.concurrency_state.Cmm_op.symPre.Cmm.sb)
           ) actions_of_current_thread
-        ) >>= fun (last_actions_of_current_thread: set Cmm.action) ->
+        ) >>= fun (last_actions_of_current_thread: set Cmm.action) -> *)
         read_config >>= fun conf ->
         ND.update (fun dr_st -> <| dr_st with
-          core_state= Core_run.kill_thread conf.Config.concurrency tid parent_tid (Set.map Cmm.aid_of last_actions_of_current_thread) cval dr_st.core_state;
+          core_state= Core_run.kill_thread conf.Config.concurrency tid parent_tid (*(Set.map Cmm.aid_of last_actions_of_current_thread)*) cval dr_st.core_state;
           dr_step_counter= dr_st.dr_step_counter + 1;
         |>) >>= fun () ->
         ND.return (WAKEUP true [parent_tid])
@@ -1540,7 +1537,6 @@ end
 
 type driver_result = <|
   dres_blocked: bool;
-  dres_concurrency_state: Cmm_op.symState;
   dres_driver_steps: nat;
   dres_core_value: Core.value;
   dres_stdout: string;
@@ -1564,7 +1560,7 @@ let finalize debug_str case_funsym_opt dr_st =
             end in
         <|
           dres_blocked= dr_st.blocked;
-          dres_concurrency_state= dr_st.concurrency_state;
+          (* dres_concurrency_state= dr_st.concurrency_state; *)
           dres_driver_steps= dr_st.dr_step_counter;
           dres_core_value= cval;
           dres_stdout= List.foldr String.stringAppend "" (Dlist.toList dr_st.core_state.Core_run_aux.io.Core_run_aux.stdout);
@@ -1590,7 +1586,6 @@ let initial_driver_state file fs_state conf impl =
     core_state=        Core_run_aux.initial_core_state;
     core_run_state=    Core_run_aux.initial_core_run_state (Caux.collect_labeled_continuations_NEW file);
     layout_state=      Mem.initial_mem_state file.Core.tagDefs;
-    concurrency_state= Cmm_op.symInitialState Cmm_op.symInitialPre;
     fs_state=          fs_state;
     trace=             [];
     symbolic_assoc=    Map.empty;
@@ -1696,12 +1691,6 @@ let driver_globals with_concurrency file =
     end
   ) glob_defs >>
   ND.return tid0
-
-
-
-val pp_exeState: Cmm_op.symState -> string
-declare ocaml target_rep function pp_exeState = `Pp_cmm.pp_execState`
-
 
 
 let prepare_main_args impl loc callconv alignof_ival tid0 main_sym arg_strs

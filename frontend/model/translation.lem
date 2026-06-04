@@ -8,7 +8,7 @@ import Core Core_aux Core_typing Core_linking
 
 import Builtins Annot Decode
 
-import Cmm_csem Mem
+import Cmm Mem
 import Linux
 
 
@@ -23,8 +23,6 @@ module Cty  = struct
 end
 module Caux = Core_aux
 module U    = Undefined
-
-module Cmm = Cmm_csem
 
 
 module E = Translation_effect
@@ -767,9 +765,9 @@ let translate_postfix loc translate_expr stdlib result_ty op e =
         error "TODO: Core_aux.seq_rmw (comptability mode) with_forward"
       else
         Caux.mk_wseq_e (Caux.mk_sym_pat sym (*TODO*)(C.BTy_loaded oTy))
-          (Caux.pload loc ty x Cmm_csem.NA)
+          (Caux.pload loc ty x Cmm.NA)
           (Caux.mk_wseq_e (Caux.mk_empty_pat C.BTy_unit)
-            (Caux.pstore loc ty x upd Cmm_csem.NA)
+            (Caux.pstore loc ty x upd Cmm.NA)
             (Caux.mk_pure_e (Caux.mk_sym_pe sym)))
     else
       Caux.seq_rmw loc with_forward ty oTy x sym upd in
@@ -1153,7 +1151,7 @@ match conf.Config.calling_convention with
                     Caux.mk_empty_pat (C.BTy_tuple (List.replicate len C.BTy_unit)) in
                 Caux.mk_sseq_e killall_pat
                   (* kill temporary objects *)
-                  (Caux.mk_unseq (List.map (fun (sym,ct) -> Caux.pkill loc (C.Static ct) (Caux.mk_sym_pe sym)) arg_ptr_syms_tys))
+                  (Caux.mk_unseq (List.map (fun (sym,ct) -> Caux.pkill loc (C.Kstatic ct) (Caux.mk_sym_pe sym)) arg_ptr_syms_tys))
                   (* return function call result *)
                   (Caux.mk_pure_e call_ret_wrp.E.sym_pe)
               )
@@ -1180,7 +1178,7 @@ match conf.Config.calling_convention with
                 (let arg_ptr_syms_tys =
                   List.zip arg_ptr_syms
                     (List.map (fun (_, ty, _) -> ty) expect_params ++ List.reverse rev_arg_tys) in
-                  Caux.mk_unseq (List.map (fun (sym,ct) -> Caux.pkill loc (C.Static ct) (Caux.mk_sym_pe sym)) arg_ptr_syms_tys))
+                  Caux.mk_unseq (List.map (fun (sym,ct) -> Caux.pkill loc (C.Kstatic ct) (Caux.mk_sym_pe sym)) arg_ptr_syms_tys))
                 (* return function call result *)
                 (Caux.mk_pure_e call_ret_wrp.E.sym_pe)
               )
@@ -1227,7 +1225,7 @@ match conf.Config.calling_convention with
               (Caux.mk_sseq_e killall_pat
                 (* kill temporary objects *)
                 (let arg_ptr_syms_tys = List.map (fun (sym, (_, ty, _)) -> (sym, ty)) (List.zip arg_ptr_syms expect_params) in
-                  Caux.mk_unseq (List.map (fun (sym,ct) -> Caux.pkill loc (C.Static ct) (Caux.mk_sym_pe sym)) arg_ptr_syms_tys))
+                  Caux.mk_unseq (List.map (fun (sym,ct) -> Caux.pkill loc (C.Kstatic ct) (Caux.mk_sym_pe sym)) arg_ptr_syms_tys))
                 (* return function call result *)
                 (Caux.mk_pure_e call_ret_wrp.E.sym_pe)
               )
@@ -3601,7 +3599,7 @@ let mk_run_with_lifetime_e loc sym visibles_before visibles_after pes =
   let mk_kills_e =
     Caux.mk_unit_sseq (
       List.map (fun (sym,ty) ->
-        Caux.pkill loc (C.Static ty) (Caux.mk_sym_pe sym)
+        Caux.pkill loc (C.Kstatic ty) (Caux.mk_sym_pe sym)
       ) killed_syms_tys
     ) in
   
@@ -3663,7 +3661,7 @@ let wrapped_translate_expression translate_block_opt is_used ctx variadic_env st
               ( ( ptr_wrp.E.sym_pat
                 , let core_ty = Caux.mk_ail_ctype_pe ty in
                   Caux.pcreate loc (Caux.mk_alignof_pe core_ty) core_ty (Symbol.PrefTemporaryLifetime loc (Symbol.digest_of_sym ptr_wrp.E.sym_sym)) )
-              , Caux.pkill loc (C.Static ty) ptr_wrp.E.sym_pe )
+              , Caux.pkill loc (C.Kstatic ty) ptr_wrp.E.sym_pe )
             ) xs
           end in
         E.read_config >>= fun conf ->
@@ -3765,7 +3763,7 @@ let translate_block translate_expr_opt self loc f binds ss =
       [] in
   let pat_core_kills : list (C.expr unit) =
     List.map (fun (loc, _, sym, _, ty) ->
-      Caux.pkill (Loc.with_cursor_from loc loc) (C.Static ty) (Caux.mk_sym_pe sym)
+      Caux.pkill (Loc.with_cursor_from loc loc) (C.Kstatic ty) (Caux.mk_sym_pe sym)
     ) compound_lits in
   (* NOTE: doing the kills here is now redundant if there is are returns before all exit point.
       but it may be nasty to do the check.
@@ -3773,7 +3771,7 @@ let translate_block translate_expr_opt self loc f binds ss =
   (* the kill actions for the local variables *)
   let core_kills : list (C.expr unit) =
     List.map (fun (sym, ident_loc, (_, _, ty)) ->
-      Caux.pkill (Loc.with_cursor_from loc ident_loc) (C.Static ty) (Caux.mk_sym_pe sym)
+      Caux.pkill (Loc.with_cursor_from loc ident_loc) (C.Kstatic ty) (Caux.mk_sym_pe sym)
     ) decls_with_loc in
   E.return (
     (* NOTE: we sequence (left-to-right) the creates and kills of the block-scoped objects *)
@@ -3850,7 +3848,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
              (Caux.pcreate new_loc align_ival c_ty (Symbol.PrefSource ident_loc [f; sym])) (
             List.foldr (fun core_s acc ->
               Caux.mk_sseq_e (Caux.mk_empty_pat C.BTy_unit) core_s acc
-            ) (Caux.pkill new_loc (C.Static ty) (Caux.mk_sym_pe sym)) core_ss
+            ) (Caux.pkill new_loc (C.Kstatic ty) (Caux.mk_sym_pe sym)) core_ss
           )
         end *)
     
@@ -3896,7 +3894,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
             [] in
         let pat_core_kills : list (C.expr unit) =
           List.map (fun (loc, _, sym, _, ty) ->
-            Caux.pkill (Loc.with_cursor_from loc loc) (C.Static ty) (Caux.mk_sym_pe sym)
+            Caux.pkill (Loc.with_cursor_from loc loc) (C.Kstatic ty) (Caux.mk_sym_pe sym)
           ) compound_lits in
         (* NOTE: doing the kills here is now redundant if there is are returns before all exit point.
             but it may be nasty to do the check.
@@ -3904,7 +3902,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
         (* the kill actions for the local variables *)
         let core_kills : list (C.expr unit) =
           List.map (fun (sym, ident_loc, (_, _, ty)) ->
-            Caux.pkill (Loc.with_cursor_from loc ident_loc) (C.Static ty) (Caux.mk_sym_pe sym)
+            Caux.pkill (Loc.with_cursor_from loc ident_loc) (C.Kstatic ty) (Caux.mk_sym_pe sym)
           ) decls_with_loc in
         E.return (
           (* NOTE: we sequence (left-to-right) the creates and kills of the block-scoped objects *)
@@ -4053,7 +4051,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
               else
                 C.BTy_tuple (List.replicate (List.length visible_syms) C.BTy_unit) in
             Caux.mk_sseq_e (Caux.mk_empty_pat bTy)
-              (Caux.mk_unseq (List.map (fun (sym,ty) -> Caux.pkill loc (C.Static ty) (Caux.mk_sym_pe sym)) visible_syms_tys))
+              (Caux.mk_unseq (List.map (fun (sym,ty) -> Caux.pkill loc (C.Kstatic ty) (Caux.mk_sym_pe sym)) visible_syms_tys))
               (Caux.mk_run_e env.return_lab [Caux.mk_unit_pe])
         end
     
@@ -4600,7 +4598,7 @@ let translate_program stdlib (startup_sym_opt, sigm) =
                           begin
                             z ::
                             List.map (fun (ptr_sym, (_, ty, _)) ->
-                              Caux.pkill loc (C.Static ty) (Caux.mk_sym_pe ptr_sym)
+                              Caux.pkill loc (C.Kstatic ty) (Caux.mk_sym_pe ptr_sym)
                             ) (List.zip param_syms params)
                           end
                           (Caux.mk_pure_e Caux.mk_unit_pe)

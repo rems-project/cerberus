@@ -459,7 +459,6 @@ let plinux_store loc ty x n mo =
 let plinux_rmw loc ty x n mo =
   Expr [] (Eaction (Paction Pos (Action loc Utils.default (LinuxRMW ty x n mo))))
 
-import Global Cmm_csem
 let seq_rmw loc with_forward ty oTy x sym upd =
   Expr [] (Eaction (Paction Pos (Action loc Utils.default (SeqRMW with_forward ty x sym upd))))
 

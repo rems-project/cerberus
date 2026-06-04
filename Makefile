@@ -138,7 +138,7 @@ LEM_CORE_TYPING   = core_typing.lem core_typing_aux.lem core_typing_effect.lem
 LEM_UTILS         = boot.lem config.lem exception_undefined.lem multiset.lem \
                     state_exception.lem state_exception_undefined.lem \
                     std.lem monadic_parsing.lem fs.lem trace_event.lem \
-										cerb_attributes.lem
+                    cerb_attributes.lem
 LEM_AIL_TYPING    = range.lem integerImpl.lem ailTypesAux.lem \
                     ailSyntaxAux.lem ailWf.lem ailTyping.lem genTypesAux.lem \
                     genTyping.lem
@@ -148,10 +148,9 @@ LEM_CORE_TO_CORE  = core_sequentialise.lem core_rewrite.lem \
                     core_unstruct.lem
 LEM_CORE_DYNAMICS = core_run_aux.lem core_eval.lem core_run.lem core_reduction.lem core_reduction_aux.lem driver.lem
 LEM_ELABORATION   = translation_effect.lem translation_aux.lem translation.lem 
-LEM_DEFACTO       = mem_common.lem mem.lem \
-                    mem_aux.lem
-LEM_CONC_INTERF   = cmm_aux.lem
-LEM_CONC          = cmm_csem.lem cmm_op.lem linux.lem
+LEM_DEFACTO       = mem_common.lem mem.lem mem_aux.lem cmm.lem linux.lem
+# LEM_CONC_INTERF   = cmm_aux.lem
+# LEM_CONC          = cmm_csem.lem cmm_op.lem linux.lem
 
 LEM_CN            = cn.lem cn_desugaring.lem
 
@@ -164,7 +163,6 @@ LEM_SRC_AUX       = $(LEM_PRELUDE) \
                     $(LEM_DEFACTO) \
                     $(LEM_UTILS) \
                     nondeterminism.lem \
-                    $(LEM_CONC_INTERF) \
                     $(LEM_CORE) \
                     $(LEM_CORE_TYPING) \
                     $(addprefix ail/, $(LEM_AIL_TYPING)) \
@@ -175,8 +173,10 @@ LEM_SRC_AUX       = $(LEM_PRELUDE) \
 
 LEM_SRC_RENAMED = $(addprefix frontend/model/, $(LEM_RENAMED))
 
-LEM_SRC_NOT_RENAMED = $(addprefix frontend/model/, $(LEM_SRC_AUX)) \
-					$(addprefix frontend/concurrency/, $(LEM_CONC))
+LEM_SRC_NOT_RENAMED = $(addprefix frontend/model/, $(LEM_SRC_AUX))
+
+# LEM_SRC_NOT_RENAMED = $(addprefix frontend/model/, $(LEM_SRC_AUX)) \
+#                       $(addprefix frontend/concurrency/, $(LEM_CONC))
 
 LEM_SRC = $(LEM_SRC_RENAMED) \
 					$(LEM_SRC_NOT_RENAMED)
@@ -198,8 +198,8 @@ $(OCAML_SRC)&: $(LEM_SRC)
 	$(Q)$(SEDI) -e "s/open Operators//" $(PRELUDE_SRC_DIR)/core_run.ml
 	$(Q)$(SEDI) -e "s/open Operators//" $(PRELUDE_SRC_DIR)/driver.ml
 	$(Q)$(SEDI) -e "s/Lem_debug.DB_/Cerb_debug.DB_/g" $(OCAML_SRC)
-	$(Q)$(SEDI) -e "1 s/.*/&[@@@warning \"-8\"]/" $(PRELUDE_SRC_DIR)/cmm_csem.ml
-	$(Q)$(SEDI) -e "1 s/.*/&[@@@warning \"-8\"]/" $(PRELUDE_SRC_DIR)/cmm_op.ml
+# 	$(Q)$(SEDI) -e "1 s/.*/&[@@@warning \"-8\"]/" $(PRELUDE_SRC_DIR)/cmm_csem.ml
+# 	$(Q)$(SEDI) -e "1 s/.*/&[@@@warning \"-8\"]/" $(PRELUDE_SRC_DIR)/cmm_op.ml
 
 # Elaboration PP stuff
 elab_pp:

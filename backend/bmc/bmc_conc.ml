@@ -16,7 +16,7 @@ open Z3.Arithmetic
  * and can be "changed" by let strong.
  * We should track this elsewhere. *)
 type bmc_action =
-  | BmcAction of polarity * guard * action
+  | BmcAction of polarity * guard * Bmc_types.action
 
 type preexec = {
   actions         : bmc_action list;
@@ -334,13 +334,13 @@ let compute_crit (po : (bmc_action * bmc_action) list) =
 let string_of_memory_order = function
   | C_mem_order mo ->
       (match mo with
-       | Cmm_csem.NA      -> "NA"
-       | Cmm_csem.Seq_cst -> "seq_cst"
-       | Cmm_csem.Relaxed -> "relaxed"
-       | Cmm_csem.Release -> "release"
-       | Cmm_csem.Acquire -> "acquire"
-       | Cmm_csem.Consume -> assert false
-       | Cmm_csem.Acq_rel -> "acq_rel"
+       | Cmm.NA      -> "NA"
+       | Cmm.Seq_cst -> "seq_cst"
+       | Cmm.Relaxed -> "relaxed"
+       | Cmm.Release -> "release"
+       | Cmm.Acquire -> "acquire"
+       | Cmm.Consume -> assert false
+       | Cmm.Acq_rel -> "acq_rel"
       )
   | Linux_mem_order mo ->
       (match mo with
@@ -373,7 +373,7 @@ let string_of_memop_action = function
 
 
 
-let pp_action (a: action) =
+let pp_action (a: Bmc_types.action) =
   match a with
   | Load(aid,tid,memorder,loc,rval,_) ->
       sprintf "Load(%d,%d,%s,%s,%s)"
@@ -1369,7 +1369,7 @@ module RC11MemoryModel : MemoryModel = struct
     event_type : Sort.sort; (* Type of memory actions: eg load/store *)
 
     event_map  : (aid, Expr.expr) Pmap.map;
-    action_map : (aid, action) Pmap.map;
+    action_map : (aid, Bmc_types.action) Pmap.map;
 
     decls      : decls;
     fns        : fn_apps;
@@ -1969,7 +1969,7 @@ module RC11MemoryModel : MemoryModel = struct
     in
 
     (* ==== Compute preexecution ==== *)
-    let action_events = List.fold_left (fun acc (aid, action) ->
+    let action_events = List.fold_left (fun acc (aid, (action: Bmc_types.action)) ->
       let event = Pmap.find aid mem.event_map in
       (*if tid_of_action action = initial_tid then acc*)
       if (Boolean.get_bool_value (interp (fns.getGuard event))
@@ -1978,7 +1978,7 @@ module RC11MemoryModel : MemoryModel = struct
           | Load (aid,tid,memorder,loc,rval,ctype) ->
               let loc = interp (fns.getAddr event) in
               let rval = interp (fns.getRval event) in
-              Load(aid,tid,memorder,loc,rval,ctype)
+              Bmc_types.Load(aid,tid,memorder,loc,rval,ctype)
           | Store(aid,tid,memorder,loc,wval,ctype) ->
               let loc = interp (fns.getAddr event) in
               let wval = interp (fns.getWval event) in
@@ -2023,7 +2023,7 @@ module RC11MemoryModel : MemoryModel = struct
 
     let loc_pprinting = List.fold_left (fun base (action,_) ->
       match action with
-      | Load (_,_,_,loc,_,_) (* fall through *)
+      | Bmc_types.Load (_,_,_,loc,_,_) (* fall through *)
       | Store(_,_,_,loc,_,_) (* fall through *)
       | RMW(_,_,_,loc,_,_,_) (* fall through *)
       | Kill(_,_,loc) ->
@@ -2208,7 +2208,7 @@ module GenericModel (M: CatModel) : MemoryModel = struct
     ; prod_actions : (bmc_action * bmc_action) list
 
     ; event_map    : (aid, Expr.expr) Pmap.map
-    ; action_map   : (aid, action) Pmap.map
+    ; action_map   : (aid, Bmc_types.action) Pmap.map
 
     ; z3action     : bmc_action -> Expr.expr
 
@@ -2530,10 +2530,10 @@ module GenericModel (M: CatModel) : MemoryModel = struct
       (*if tid_of_action action = initial_tid then acc*)
       if (Boolean.get_bool_value (interp (fns.getGuard event)) = L_TRUE) then
         let new_action = match action with
-          | Load (aid,tid,memorder,loc,rval,ctype) ->
+          | Bmc_types.Load (aid,tid,memorder,loc,rval,ctype) ->
               let loc = interp (fns.getAddr event) in
               let rval = interp (fns.getRval event) in
-              Load(aid,tid,memorder,loc,rval,ctype)
+              Bmc_types.Load(aid,tid,memorder,loc,rval,ctype)
           | Store(aid,tid,memorder,loc,wval,ctype) ->
               let loc = interp (fns.getAddr event) in
               let wval = interp (fns.getWval event) in
@@ -2578,7 +2578,7 @@ module GenericModel (M: CatModel) : MemoryModel = struct
 
     let loc_pprinting = List.fold_left (fun base (action,_) ->
       match action with
-      | Load (_,_,_,loc,_,_) (* fall through *)
+      | Bmc_types.Load (_,_,_,loc,_,_) (* fall through *)
       | Store(_,_,_,loc,_,_) (* fall through *)
       | RMW(_,_,_,loc,_,_,_) (* fall through *)
       | Kill(_,_,loc) ->

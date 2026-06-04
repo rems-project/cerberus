@@ -8,11 +8,7 @@ open import Core_run_aux
 import Core_run(* USES fs_oper *)
 import Core_eval
 
-import Cmm_aux Cmm_csem
-module Cmm = struct
-  include Cmm_aux
-  include Cmm_csem
-end
+import Cmm
 
 open import Core
 import Core_aux

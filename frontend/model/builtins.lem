@@ -1,5 +1,5 @@
 open import Pervasives Utils AilSyntax AilTypesAux Ctype
-import Cmm_csem
+import Cmm
 
 (* Things needed to model in a implementation independent way,
    types and constant the std library defines. *)
@@ -171,25 +171,25 @@ let translate_errno = function
   | str -> error $ "Unknown errno code: " ^ str
 end
 
-val encode_memory_order: Cmm_csem.memory_order -> integer
+val encode_memory_order: Cmm.memory_order -> integer
 let encode_memory_order  = function
-  | Cmm_csem.Relaxed -> 0
-  | Cmm_csem.Consume -> 1
-  | Cmm_csem.Acquire -> 2
-  | Cmm_csem.Release -> 3
-  | Cmm_csem.Acq_rel -> 4
-  | Cmm_csem.Seq_cst -> 5
-  | Cmm_csem.NA -> error $ "encode_memory_order NA"
+  | Cmm.Relaxed -> 0
+  | Cmm.Consume -> 1
+  | Cmm.Acquire -> 2
+  | Cmm.Release -> 3
+  | Cmm.Acq_rel -> 4
+  | Cmm.Seq_cst -> 5
+  | Cmm.NA -> error $ "encode_memory_order NA"
 end
 
-val decode_memory_order: nat -> maybe Cmm_csem.memory_order
+val decode_memory_order: nat -> maybe Cmm.memory_order
 let decode_memory_order  = function
-  | 0 -> Just $ Cmm_csem.Relaxed
-  | 1 -> Just $ Cmm_csem.Consume
-  | 2 -> Just $ Cmm_csem.Acquire
-  | 3 -> Just $ Cmm_csem.Release
-  | 4 -> Just $ Cmm_csem.Acq_rel
-  | 5 -> Just $ Cmm_csem.Seq_cst
+  | 0 -> Just $ Cmm.Relaxed
+  | 1 -> Just $ Cmm.Consume
+  | 2 -> Just $ Cmm.Acquire
+  | 3 -> Just $ Cmm.Release
+  | 4 -> Just $ Cmm.Acq_rel
+  | 5 -> Just $ Cmm.Seq_cst
   | _ -> Nothing
 end
 
@@ -289,17 +289,17 @@ let translate_builtin_varnames impl (Symbol.Identifier _ str) =
     
     (* stdatomic.h *)
     | "__cerbvar_memory_order_relaxed" ->
-        const_ic $ encode_memory_order Cmm_csem.Relaxed
+        const_ic $ encode_memory_order Cmm.Relaxed
     | "__cerbvar_memory_order_consume" ->
-        const_ic $ encode_memory_order Cmm_csem.Consume
+        const_ic $ encode_memory_order Cmm.Consume
     | "__cerbvar_memory_order_acquire" ->
-        const_ic $ encode_memory_order Cmm_csem.Acquire
+        const_ic $ encode_memory_order Cmm.Acquire
     | "__cerbvar_memory_order_release" ->
-        const_ic $ encode_memory_order Cmm_csem.Release
+        const_ic $ encode_memory_order Cmm.Release
     | "__cerbvar_memory_order_acq_rel" ->
-        const_ic $ encode_memory_order Cmm_csem.Acq_rel
+        const_ic $ encode_memory_order Cmm.Acq_rel
     | "__cerbvar_memory_order_seq_cst" ->
-        const_ic $ encode_memory_order Cmm_csem.Seq_cst
+        const_ic $ encode_memory_order Cmm.Seq_cst
     | "__cerbvar_atomic_thread_fence" ->
         Just (AilEbuiltin (AilBatomic AilBAthread_fence))
     | "__cerbvar_atomic_store_explicit" ->
