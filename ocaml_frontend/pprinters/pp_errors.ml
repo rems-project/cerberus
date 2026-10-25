@@ -417,6 +417,11 @@ let string_of_misc_violation = function
       "'__auto_type' requires an expression as initializer (not a brace-enclosed list)"
   | GNUAutoType GNUAutoTypeBitfieldInitializer ->
       "'__auto_type' used with a bit-field initializer"
+  | GNULocalLabel (GNULocalLabelDuplicateDeclaration ident) ->
+      "duplicate declaration of the local label '" ^ string_of_cid ident ^ "'"
+  | GNULocalLabel (GNULocalLabelUsedNotDefined ident) ->
+      "the local label '" ^ string_of_cid ident ^ "' is used but not defined in the \
+       block declaring it"
 
 let string_of_gnu_asm_cause = function
   | GNUAsmDuplicateQualifier str ->
@@ -667,7 +672,8 @@ let get_misc_violation_ref = function
       StdRef ["§6.7.9#14"]
   | UniqueVoidParameterInFunctionDeclaration
   | TypedefInitializer
-  | GNUAutoType _ ->
+  | GNUAutoType _
+  | GNULocalLabel _ ->
       UnknownRef
 
 let get_desugar_ref = function

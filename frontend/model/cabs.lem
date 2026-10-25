@@ -90,7 +90,7 @@ type cabs_expression_ =
   | CabsEbmc_assume of cabs_expression (* Cerberus-bmc extension *)
   (* GNU C extensions *)
   | CabsElabel_addressGNU of Symbol.identifier (* GCC extension: https://gcc.gnu.org/onlinedocs/gcc/Labels-as-Values.html *)
-  | CabsEgcc_statement of list cabs_statement (* GCC extension: https://gcc.gnu.org/onlinedocs/gcc/Statement-Exprs.html *)
+  | CabsEgcc_statement of list Symbol.identifier * list cabs_statement (* GCC extension: https://gcc.gnu.org/onlinedocs/gcc/Statement-Exprs.html *)
   | CabsEcondGNU of cabs_expression * cabs_expression (* ?: operator *)
   | CabsEbuiltinGNU of gnu_builtin_function
 
@@ -302,7 +302,9 @@ and cabs_statement_ =
   | CabsScase of cabs_expression * cabs_statement
   | CabsSdefault of cabs_statement
   (* §6.8.2 Compound statement, Syntax *)
-  | CabsSblock of list cabs_statement
+  (* The list of identifiers is a
+   *   GNU C extension: https://gcc.gnu.org/onlinedocs/gcc/Local-Labels.html *)
+  | CabsSblock of list Symbol.identifier * list cabs_statement
   (* §, Syntax *)
   | CabsSdecl of cabs_declaration
   (* §6.8.3 Expression and null statements, Syntax *)

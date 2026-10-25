@@ -309,7 +309,7 @@ let rec has_continue (CabsStatement _ _ stmt_) =
         has_continue s
     | CabsSdefault s ->
         has_continue s
-    | CabsSblock ss ->
+    | CabsSblock _ ss ->
         List.any has_continue ss
     | CabsSdecl _ ->
         false

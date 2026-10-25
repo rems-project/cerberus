@@ -1,0 +1,4 @@
+ci/0471-local_label_not_first.error.c:4:3: error: unexpected token after ';' and before '__label__'
+parsing "block_item_list": seen "block_item_list", expecting "block_item" or "RBRACE"
+  __label__ l; // must be at the start of the block
+  ^~~~~~~~~ 

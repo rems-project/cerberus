@@ -1,0 +1,5 @@
+ci/0468-local_label_duplicate_definition.error.c:6:5: error: constraint violation: redefinition of 'l'
+    l: ;
+    ^ 
+§6.8.1#3: 
+3   Label names shall be unique within a function.

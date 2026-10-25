@@ -25,6 +25,13 @@ type gnu_auto_type_violation =
   | GNUAutoTypeBracedInitializer
   | GNUAutoTypeBitfieldInitializer
 
+(* GNU extension: local labels (https://gcc.gnu.org/onlinedocs/gcc/Local-Labels.html) *)
+type gnu_local_label_violation =
+  | GNULocalLabelDuplicateDeclaration of Symbol.identifier
+      (* declared twice by the __label__ declarations of one block *)
+  | GNULocalLabelUsedNotDefined of Symbol.identifier
+      (* declared by a block and used, but not defined in that block *)
+
 type misc_violation =
   | UndeclaredIdentifier of string (*§6.5.1#2 *)
   | MultipleEnumDeclaration of Symbol.identifier (* §6.7.2.2#3, FOOTNOTE.127 *)
@@ -34,6 +41,7 @@ type misc_violation =
   | UniqueVoidParameterInFunctionDeclaration (* TODO: unknown quote *)
   | TypedefInitializer (* TODO: unknown quote *)
   | GNUAutoType of gnu_auto_type_violation
+  | GNULocalLabel of gnu_local_label_violation
 
 type desugar_cause =
   | Desugar_ConstraintViolation of Constraint.violation

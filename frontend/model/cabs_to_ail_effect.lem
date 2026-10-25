@@ -262,6 +262,10 @@ type state = <|
   
   static_assertions: list (A.expression unit * A.stringLiteral);
   
+  (* GNU extension: the local labels (declared with __label__) of the blocks being
+     desugared, with whether they have been defined, and used, so far *)
+  local_labels: map Symbol.sym (bool * bool);
+  
   (* STD §6.2.1#1, sentence 2 *)
   enumeration_constants: map Symbol.sym (A.expression_ unit);
 
@@ -589,6 +593,7 @@ let initial_state conf impl core_eval_stuff cn_eval_stuff = <|
     global_object_definitions=   Map.empty;
     typedef_definitions=         Map.empty;
     static_assertions=           [];
+    local_labels=                Map.empty;
     
     used_identifier= Set.empty;
     current_return_type= Nothing;
@@ -2363,9 +2368,76 @@ let resolve_label ident =
   (* TODO: §6.8.6.1#1 *)
   internal_resolve_identifier ident Namespace_label >>= function
     | Just (_, Internal sym _ _) ->
+        (* GNU extension: register the use of a local label *)
+        update_inner (fun st ->
+          match Map.lookup sym st.local_labels with
+            | Just (is_defined, _) ->
+                <| st with local_labels= Map.insert sym (is_defined, true) st.local_labels |>
+            | Nothing ->
+                st
+          end
+        ) >>= fun () ->
         return sym
     | _ (*Nothing*) ->
         constraint_violation (Loc.locOf ident) (Constraint.UndeclaredLabel ident)
+  end
+
+(* The label defined by a labeled statement `ident: ...` *)
+val resolve_label_definition: Symbol.identifier -> desugM Symbol.sym
+let resolve_label_definition ident =
+  internal_resolve_identifier ident Namespace_label >>= function
+    | Just (_, Internal sym _ _) ->
+        read_inner (fun st -> Map.lookup sym st.local_labels) >>= function
+          | Just (true, _) ->
+              (* GNU extension: a local label defined twice (the other labels are
+                 registered by their definitions, see register_label) *)
+              constraint_violation (Loc.locOf ident) (Constraint.LabelRedefinition ident)
+          | Just (false, is_used) ->
+              update_inner (fun st ->
+                <| st with local_labels= Map.insert sym (true, is_used) st.local_labels |>
+              ) >>= fun () ->
+              return sym
+          | Nothing ->
+              return sym
+        end
+    | _ (*Nothing*) ->
+        constraint_violation (Loc.locOf ident) (Constraint.UndeclaredLabel ident)
+  end
+
+(* GNU extension: local labels (https://gcc.gnu.org/onlinedocs/gcc/Local-Labels.html).
+   [register_local_label ident] is for a declaration `__label__ ident;` of the block
+   being desugared: the label is registered in the scope of the block (hiding a label
+   with the same name of the function or of an enclosing block). *)
+val register_local_label: Symbol.identifier -> desugM Symbol.sym
+let register_local_label ident =
+  get_scope >>= fun sc ->
+  internal_register_identifier (fun (found_sc, _) do_fresh ->
+    if found_sc = sc then
+      fail (Loc.locOf ident) (Errors.Desugar_MiscViolation
+        (Errors.GNULocalLabel (Errors.GNULocalLabelDuplicateDeclaration ident)))
+    else
+      do_fresh ()
+  ) ident Namespace_label Kind_label Nothing >>= fun sym ->
+  update_inner (fun st ->
+    <| st with local_labels= Map.insert sym (false, false) st.local_labels |>
+  ) >>= fun () ->
+  return sym
+
+(* [check_local_label ident sym] is called at the end of the block that declared the
+   local label: "used but not defined" is an error (a label that is neither defined nor
+   used is accepted, as GCC does) *)
+val check_local_label: Symbol.identifier -> Symbol.sym -> desugM unit
+let check_local_label ident sym =
+  read_inner (fun st -> Map.lookup sym st.local_labels) >>= fun info_opt ->
+  update_inner (fun st ->
+    <| st with local_labels= Map.delete sym st.local_labels |>
+  ) >>= fun () ->
+  match info_opt with
+    | Just (false, true) ->
+        fail (Loc.locOf ident) (Errors.Desugar_MiscViolation
+          (Errors.GNULocalLabel (Errors.GNULocalLabelUsedNotDefined ident)))
+    | _ ->
+        return ()
   end
 
 

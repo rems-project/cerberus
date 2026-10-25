@@ -1813,7 +1813,6 @@ type struct_or_union =
 
 
 type stmt_context = <|
-  (* switch_stack: list switch_info; *)
   cont_ident_opt: maybe Symbol.identifier; (* Just ..., if inside a loop *)
 |>
 
@@ -3019,7 +3018,7 @@ STD_ "§6.5.2.1#2, sentence 2" $
         E.guard_extension loc Config.EXT_GNUlabelAsValue >>= fun () ->
         E.resolve_label ident >>= fun sym ->
         E.return (AnnotatedExpression () [] loc (AilElabel_addressGNU sym))
-    | CabsEgcc_statement ss ->
+    | CabsEgcc_statement local_labels ss ->
         E.get_scope >>= fun scope ->
         match scope with
           | E.Scope_file ->
@@ -3027,7 +3026,7 @@ STD_ "§6.5.2.1#2, sentence 2" $
           | _ ->
               AnnotatedExpression () [] loc <$>
                 (let ctx = <| cont_ident_opt= Nothing |> in
-                desugar_block_statement (desugar_statement_aux ctx) ss >>= fun (bs, d_ss) ->
+                desugar_block_statement local_labels (desugar_statement_aux ctx) ss >>= fun (bs, d_ss) ->
                 E.return (AilEgcc_statement bs d_ss))
         end
     | CabsEcondGNU e1 e3 ->
@@ -4320,11 +4319,19 @@ and desugar_declaration_base attrs specifs idecltors =
           ) [] idecltors >>= (fun z -> E.return (List.reverse z))
 
 
-and desugar_block_statement self ss =
+(* [local_labels] are the labels declared by the block (GNU extension: __label__) *)
+and desugar_block_statement local_labels self ss =
 (* TODO: STD check + annot *)
 E.fresh_block_scope >>= fun scope ->
   E.collect_with_scope scope (
-    E.mapM self ss
+    (* GNU extension: the local labels are registered in the scope of the block *)
+    E.mapM (fun ident ->
+      E.register_local_label ident >>= fun sym ->
+      E.return (ident, sym)
+    ) local_labels >>= fun local_label_syms ->
+    E.mapM self ss >>= fun d_ss ->
+    E.mapM_ (fun (ident, sym) -> E.check_local_label ident sym) local_label_syms
+      >>= fun () -> E.return d_ss
   ) >>= fun (bs_, d_ss) ->
   
   let bs = List.filter (fun (_, ((_, dur, _), _, _, _)) ->
@@ -4350,7 +4357,7 @@ E.fresh_block_scope >>= fun scope ->
               acc
             else
               snd z :: acc
-        | (CabsStatement _ _ (CabsSblock _), AilSblock _ _) ->
+        | (CabsStatement _ _ (CabsSblock _ _), AilSblock _ _) ->
             (* this is the case of a block already present in the Cabs code. *)
             snd z :: acc
         | (_, AilSblock [] xs) ->
@@ -4383,7 +4390,7 @@ and desugar_statement_aux ctx (CabsStatement loc attrs stmt_) =
   mk_statement_full loc desug_info attrs <$>
     match stmt_ with
       | CabsSlabel ident s ->
-          AilSlabel <$> E.resolve_label ident
+          AilSlabel <$> E.resolve_label_definition ident
                     <*> self s
                     <*> E.return Nothing
       
@@ -4404,8 +4411,8 @@ and desugar_statement_aux ctx (CabsStatement loc attrs stmt_) =
           E.register_default loc >>= fun () ->
           AilSdefault <$> self s
       
-      | CabsSblock ss ->
-          desugar_block_statement self ss >>= fun (bs, d_ss') ->
+      | CabsSblock local_labels ss ->
+          desugar_block_statement local_labels self ss >>= fun (bs, d_ss') ->
           E.return (AilSblock bs d_ss')
       
       | CabsSdecl (Declaration_base attrs specifs idecltors) ->
@@ -4850,18 +4857,28 @@ let desugar_statement stmt =
   desugar_statement_aux <| cont_ident_opt= Nothing |> stmt
 
 
-val     register_labels: cabs_statement -> E.desugM unit
-let rec register_labels (CabsStatement _ _ stmt_) =
+val     register_labels: set Symbol.identifier -> cabs_statement -> E.desugM unit
+let rec register_labels locals (CabsStatement _ _ stmt_) =
+  let self = register_labels locals in
   match stmt_ with
     | CabsSlabel ident s ->
-        E.register_label ident >>
-        register_labels s
+        if Set.member ident locals then
+          self s
+        else
+          E.register_label ident >>= fun () ->
+          self s
     | CabsScase _ s ->
-        register_labels s
+        self s
     | CabsSdefault s ->
-        register_labels s
-    | CabsSblock ss ->
-        E.mapM_ register_labels ss
+        self s
+    | CabsSblock idents ss ->
+        let locals =
+          (* NOTE: the local labels are registered by desugar_block_statement, in the
+           * scope of their block *)
+          List.foldl (fun acc ident ->
+            Set.insert ident acc
+          ) locals idents in
+        E.mapM_ (register_labels locals) ss
     | CabsSdecl _ ->
         E.return ()
     | CabsSnull ->
@@ -4869,16 +4886,16 @@ let rec register_labels (CabsStatement _ _ stmt_) =
     | CabsSexpr _ ->
         E.return ()
     | CabsSif _ s1 s2_opt ->
-        register_labels s1 >>
-        maybe (E.return ()) register_labels s2_opt
+        self s1 >>= fun () ->
+        maybe (E.return ()) self s2_opt
     | CabsSswitch _ s ->
-        register_labels s
+        self s
     | CabsSwhile _ s ->
-        register_labels s
+        self s
     | CabsSdo _ s ->
-        register_labels s
+        self s
     | CabsSfor _ _ _ s ->
-        register_labels s
+        self s
     | CabsSgoto _ ->
         E.return ()
     | CabsScontinue ->
@@ -4891,13 +4908,13 @@ let rec register_labels (CabsStatement _ _ stmt_) =
         (* TODO: temporary *)
         E.return ()
     | CabsSasm _ ->
-        (* TODO: check whether labels can declared here *)
+        (* TODO: check whether labels can be declared here *)
         E.return ()
     | CabsScaseGNU _ _ s ->
-        register_labels s
+        self s
 (* BEGIN CN *)
     | CabsSmarker s ->
-        register_labels s
+        self s
 (* END CN *)
   end
 
@@ -5431,7 +5448,7 @@ let desugar_and_register_function_definition (FunDef fundef_loc fundef_attrs spe
     E.register_ordinary_identifier fun_ident E.OK_function specifs.storage_classes >>= fun (_(*loc_fun_sym*), fun_sym) ->
     
     E.under_scope E.Scope_function begin
-      register_labels stmt >>
+      register_labels Set.empty stmt >>= fun () ->
       
       E.under_scope funblock_scope begin
         (* TODO: this is a horrible hack, DO BETTER *)

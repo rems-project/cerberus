@@ -1,0 +1,3 @@
+ci/0467-local_label_duplicate_declaration.error.c:4:18: error: duplicate declaration of the local label 'l' (unknown ISO C reference)
+    __label__ l, l;
+                 ^ 

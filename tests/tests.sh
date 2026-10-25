@@ -322,6 +322,13 @@ citests=(
   0457-auto_type_file_scope_non_constant.error.c
   0458-auto_type_own_initializer.error.c
   0459-auto_type_iso.error.c
+  0465-local_labels.c
+  0466-local_label_used_not_defined.error.c
+  0467-local_label_duplicate_declaration.error.c
+  0468-local_label_duplicate_definition.error.c
+  0469-local_label_goto_from_outside.error.c
+  0470-local_label_iso.c
+  0471-local_label_not_first.error.c
 )
 
 # Cerberus flags for particular tests (e.g. the profile, for the tests of GNU
@@ -350,6 +357,12 @@ test_flags=(
   "0456-auto_type_const_object.error.c:--std=gnu11"
   "0457-auto_type_file_scope_non_constant.error.c:--std=gnu11"
   "0458-auto_type_own_initializer.error.c:--std=gnu11"
+  "0465-local_labels.c:--std=gnu11"
+  "0466-local_label_used_not_defined.error.c:--std=gnu11"
+  "0467-local_label_duplicate_declaration.error.c:--std=gnu11"
+  "0468-local_label_duplicate_definition.error.c:--std=gnu11"
+  "0469-local_label_goto_from_outside.error.c:--std=gnu11"
+  "0471-local_label_not_first.error.c:--std=gnu11"
 )
 
 # TESTS THAT ARE KNOW TO FAIL (for example .error test for which we need to improve the message)

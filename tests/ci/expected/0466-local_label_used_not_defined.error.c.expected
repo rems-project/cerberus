@@ -1,0 +1,3 @@
+ci/0466-local_label_used_not_defined.error.c:4:15: error: the local label 'l' is used but not defined in the block declaring it (unknown ISO C reference)
+    __label__ l;
+              ^ 

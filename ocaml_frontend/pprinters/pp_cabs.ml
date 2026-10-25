@@ -283,8 +283,15 @@ let rec dtree_of_cabs_expression (CabsExpression (loc, expr)) =
         Dnode (pp_stmt_ctor "CabsEbmc_assume" ^^^ d_loc, [dtree_of_cabs_expression e])
     | CabsElabel_addressGNU ident ->
         Dleaf (pp_stmt_ctor "CabsElabel_addressGNU" ^^^ d_loc ^^^ pp_identifier ident)
-    | CabsEgcc_statement ss ->
-        Dnode (pp_stmt_ctor "CabsEgcc_statement" ^^^ d_loc, List.map dtree_of_cabs_statement ss)
+    | CabsEgcc_statement (idents, ss) ->
+        let d_labels =
+          match idents with
+          | [] -> []
+          | _ ->
+              [ Dleaf (!^ (ansi_format [Bold] "__label__") ^^^
+                  comma_list pp_colour_label idents) ] in
+        Dnode ( pp_stmt_ctor "CabsEgcc_statement" ^^^ d_loc
+              , d_labels @ List.map dtree_of_cabs_statement ss )
     | CabsEcondGNU (e1, e2) ->
         Dnode ( pp_stmt_ctor "CabsEcondGNU" ^^^ d_loc
               , let d_e1 = dtree_of_cabs_expression e1 in
@@ -678,10 +685,19 @@ and dtree_of_cabs_statement (CabsStatement (loc, attrs, stmt_)) =
               [ d_e; d_s ] )
   | CabsSdefault s ->
       Dnode (pp_stmt_ctor "CabsSdefault", [dtree_of_cabs_statement s] )
-  | CabsSblock [] ->
+  | CabsSblock ([], []) ->
       Dleaf (pp_stmt_ctor "CabsSblock" ^^^ !^ "empty")
-  | CabsSblock ss ->
-      Dnode ( pp_stmt_ctor "CabsSblock", (List.map dtree_of_cabs_statement ss) )
+  | CabsSblock (idents, ss) ->
+      let add_d_labels k =
+        match idents with
+        | [] -> k
+        | _ ->
+            Dleaf (!^ (ansi_format [Bold] "__label__") ^^^
+              comma_list pp_colour_label idents) :: k in
+      let d_ss = match ss with
+        | [] -> [Dleaf (!^ "empty")]
+        | ss -> List.map dtree_of_cabs_statement ss in
+      Dnode ( pp_stmt_ctor "CabsSblock", add_d_labels d_ss)
   | CabsSdecl decl ->
       Dnode ( pp_stmt_ctor "CabsSdecl", [dtree_of_cabs_declaration decl] )
   | CabsSnull ->

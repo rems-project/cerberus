@@ -485,9 +485,11 @@ primary_expression:
     { gs }
 (* GCC extension: Statement Exprs *)
 // | LPAREN stmt= scoped(compound_statement) RPAREN
-| LPAREN LBRACE bis_opt= block_item_list? RBRACE RPAREN
+// label_declarations? is a GNU extension (Local Labels)
+| LPAREN LBRACE labs_rev_opt= label_declarations? bis_opt= block_item_list? RBRACE RPAREN
     { CabsExpression ( region ($startpos, $endpos) (pointCursor $startpos($2))
-                     , CabsEgcc_statement (opt_to_rev_list bis_opt) ) }
+                     , CabsEgcc_statement ( opt_to_rev_list labs_rev_opt
+                                          , opt_to_rev_list bis_opt ) ) }
 ;
 
 (* §6.5.1.1 Generic selection *)
@@ -1368,13 +1370,37 @@ labeled_statement:
         , CabsSdefault stmt ) }
 ;
 
+// BEGIN GNU extension: Local Labels (https://gcc.gnu.org/onlinedocs/gcc/Local-Labels.html)
+label_declarations: (* NOTE: the list is in reverse *)
+| rev_ids= label_declaration
+    { rev_ids }
+| rev_idss= label_declarations rev_ids= label_declaration
+    { rev_ids @ rev_idss }
+;
+
+label_declaration: (* NOTE: the list is in reverse *)
+| LABEL rev_ids= label_identifier_list SEMICOLON
+    { rev_ids }
+;
+
+(* NOTE: labels have their own name space (STD §6.2.3#1): the name of a typedef can be
+   used *)
+label_identifier_list: (* NOTE: the list is in reverse *)
+| id= general_identifier
+    { [id] }
+| rev_ids= label_identifier_list COMMA id= general_identifier
+    { id :: rev_ids }
+;
+// END GNU extension
+
 (* §6.8.2 Compound statement *)
 compound_statement:
-| LBRACE bis_opt= block_item_list? RBRACE
+// label_declarations? is a GNU extension
+| LBRACE labs_rev_opt= label_declarations? bis_opt= block_item_list? RBRACE
     { CabsStatement
         ( region ($startpos, $endpos) noCursor
         , Annot.no_attributes
-        , CabsSblock (opt_to_rev_list bis_opt) ) }
+        , CabsSblock (opt_to_rev_list labs_rev_opt, opt_to_rev_list bis_opt) ) }
 (* NON-STD cppmem syntax *)
 | LBRACES stmts= separated_nonempty_list(PIPES, statement) RBRACES
     { CabsStatement (region ($startpos, $endpos) noCursor,
