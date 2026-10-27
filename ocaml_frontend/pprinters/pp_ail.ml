@@ -521,6 +521,14 @@ let pp_alignment = function
 let pp_alignment_opt align_opt =
   P.optional (fun align -> pp_alignment align ^^ P.space) align_opt
 
+let pp_offsetof_member_designator pp_expression desig =
+  let pp_offsetof_member_designator_elem = function
+  | Desig_array0 e -> P.brackets (pp_expression e)
+  | Desig_member0 ident -> P.dot ^^ Pp_symbol.pp_identifier ident
+  in
+  Pp_symbol.pp_identifier desig.desig_head ^^
+  P.concat_map pp_offsetof_member_designator_elem desig.desig_path
+
 let rec pp_expression_aux mk_pp_annot a_expr =
   let pp_ctype qs ty = pp_ctype qs ty in
   let rec pp p (AnnotatedExpression (annot, strs, loc, expr)) =
@@ -561,8 +569,9 @@ let rec pp_expression_aux mk_pp_annot a_expr =
             pp e ^^ P.parens (comma_list pp es)
         | AilEassert e ->
             !^ "assert" ^^ P.parens (pp e)
-        | AilEoffsetof (ty, ident) ->
-            !^ "offsetof" ^^ P.parens (pp_ctype no_qualifiers ty ^^ P.comma ^^^ Pp_symbol.pp_identifier ident)
+        | AilEoffsetof (ty, desig) ->
+            !^ "offsetof" ^^ P.parens (pp_ctype no_qualifiers ty ^^ P.comma ^^^
+            pp_offsetof_member_designator pp desig)
         | AilEarray (_, ty, e_opts) ->
             let f i e_opt =
               P.brackets (!^ (string_of_int i)) ^^ P.equals ^^^

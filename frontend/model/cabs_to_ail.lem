@@ -663,9 +663,17 @@ let rec is_integer_constant_expression is_constraint (AnnotatedExpression () _ l
           end
     | AilEassert _ ->
         E.return false
-    | AilEoffsetof _ _ ->
-        (* STD §7.19#3 *)
-        E.return true
+    | AilEoffsetof _ desig ->
+        (* STD §7.19#3: says that offsetof() "expands to an integer constant expression",
+         * we support an extension (Config.allow_non_constant_offsetof_designator) where
+         * array indices may be non-constant, so we need to check here. *)
+        E.mapM (function
+          | Desig_member _ ->
+              E.return true
+          | Desig_array e ->
+              is_integer_constant_expression e
+        end) desig.desig_path >>= fun bs ->
+        E.return (List.all (fun b -> b) bs)
     | AilEstr _ ->
         E.return false
 (*
@@ -912,9 +920,15 @@ let rec is_arithmetic_constant_expression is_lvalue ((AnnotatedExpression () _ l
 (*          E.return true *)
           (* TODO: is_lvalue might be wrong depending on the type of e? *)
           is_arithmetic_constant_expression is_lvalue e
-    | AilEoffsetof _ _ ->
-        (* STD §7.19#3 *)
-        E.return true
+    | AilEoffsetof _ desig ->
+        (* STD §7.19#3 (see the comment in is_integer_constant_expression) *)
+        E.mapM (function
+          | Desig_member _ ->
+              E.return true
+          | Desig_array e ->
+              is_integer_constant_expression false e
+        end) desig.desig_path >>= fun bs ->
+        E.return (List.all (fun b -> b) bs)
     | _ ->
         E.return false
 
@@ -2819,11 +2833,35 @@ STD_ "§6.5.2.1#2, sentence 2" $
     | CabsEassert e ->
         AnnotatedExpression () [] loc <$>
             (AilEassert <$> desugar_expression e)
-    | CabsEoffsetof tyname ident ->
+    | CabsEoffsetof tyname ident desig_path ->
+        E.read_config >>= fun conf ->
+        E.mapM (function
+          | Cabs.Desig_member memb_ident -> E.return (Desig_member memb_ident)
+          | Cabs.Desig_array e ->
+              desugar_expression e >>= fun d_e ->
+              (* STD §7.19#3: &(t.member-designator) must be an address constant,
+               * which requires the array indices to be integer constant
+               * expressions (§6.6#9). A violation is an undefined behaviour from "shall"
+               * outside of a constraint section. *)
+              is_integer_constant_expression false(* not a Constraint requirement *) d_e
+              >>= function
+                | true ->
+                    E.return (Desig_array d_e)
+                | false ->
+                    if conf.Config.allow_non_constant_offsetof_designator then
+                      E.return (Desig_array d_e)
+                    else
+                      E.undef (Loc.locOf e) Undefined.UB144c_offsetof_not_address_constant
+              end
+        end) desig_path >>= fun desig_path ->
+        let desig = <|
+          desig_head= ident;
+          desig_path= desig_path;
+        |> in
         AnnotatedExpression () [] loc <$>
         (* TODO: do something with the qualifiers? *)
           (desugar_type_name tyname >>= fun (qs, ty) ->
-          E.return (AilEoffsetof ty ident))
+          E.return (AilEoffsetof ty desig))
     | CabsEva_start e ident ->
         AnnotatedExpression () [] loc <$>
           (desugar_expression e >>= fun d_e ->
@@ -3409,7 +3447,7 @@ and _UNUSED_static_thread_implicit_initializer tagDefs (Ctype.Ctype _ ty as cty)
 and pathFromDesigs_aux acc = function
   | [] ->
       E.return (List.reverse acc)
-  | Desig_array e :: xs ->
+  | Cabs.Desig_array e :: xs ->
       desugar_expression e               >>= fun d_e ->
       is_integer_constant_expression true(*Constraint requirement *) d_e >>= function
         | false ->
@@ -3421,7 +3459,7 @@ and pathFromDesigs_aux acc = function
             else
               pathFromDesigs_aux (Elem_array n :: acc) xs
       end
-  | Desig_member memb_ident :: xs ->
+  | Cabs.Desig_member memb_ident :: xs ->
       pathFromDesigs_aux (Elem_member memb_ident :: acc) xs
 end
 and pathFromDesigs desigs =

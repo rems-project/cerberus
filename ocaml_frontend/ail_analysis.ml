@@ -39,8 +39,13 @@ let collect_memory_accesses (_, sigm) =
       | AilEunary (PostfixDecr, lvalue) ->
           acc := Postfix {loc; op= `Decr; lvalue } :: !acc;
           aux_expr lvalue
+      | AilEoffsetof (_, desig) ->
+          (* the array indices of the member designator are evaluated *)
+          List.iter (function
+            | Desig_array0 e -> aux_expr e
+            | Desig_member0 _ -> ()
+          ) desig.desig_path
       | AilEunion (_, _, None)
-      | AilEoffsetof _
       | AilEbuiltin _
       | AilEstr _
       | AilEconst _

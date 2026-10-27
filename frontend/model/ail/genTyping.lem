@@ -1137,8 +1137,19 @@ let rec annotate_expression annotate_block sigm gamm ctx
         else
           E.constraint_violation loc AssertMacroExpressionScalarType
 
-    | AilEoffsetof ty ident ->
-        E.return (AilEoffsetof ty ident, GenRValueType size_t_gty)
+    | AilEoffsetof ty desig ->
+        (* STD §7.19#3: with "static type t;", the expression
+         * &(t.member-designator) must evaluate to an address constant. The
+         * designator is checked like the corresponding sequence of member
+         * accesses and array subscripts (the first element is a member of [ty]). *)
+        annotate_offsetof_designator annotate_block sigm gamm ty
+          (Desig_member desig.desig_head :: desig.desig_path) >>= function
+          | Desig_member _ :: desig_path ->
+              let desig = <| desig_head= desig.desig_head; desig_path= desig_path |> in
+              E.return (AilEoffsetof ty desig, GenRValueType size_t_gty)
+          | _ ->
+              E.internal_error loc "annotate_expression(AilEoffsetof)"
+        end
 
     | AilEmemberof e memb_ident ->
         (* TODO: factorise *)
@@ -1846,6 +1857,87 @@ and function_decay sigm a_expr =
   (* TODO: DEAD CODE *)
   E.internal_error loc "WIP: function_decay"
 *)
+
+(* [annotate_offsetof_designator _ _ _ cur_ty path] checks the (rest of the) member
+ * designator of an offsetof() against the type [cur_ty] of the subobject designated
+ * so far, and annotates the index expressions.
+ *
+ * NOTE: the check that array indices are integer constant expressions is dealt with
+ * by the desugaring (see Config.allow_non_constant_offsetof_designator).
+ * TODO(bitfield): add the check for UB144b_offsetof_bitfield *)
+and annotate_offsetof_designator annotate_block sigm gamm
+  (Ctype _ cur_ty_desc as cur_ty) path
+=
+  let tagDefs = sigm.tag_definitions in
+  let self = annotate_offsetof_designator annotate_block sigm gamm in
+  match path with
+    | [] ->
+        E.return []
+    | Desig_member memb_ident :: path' ->
+        let memb_ty_opt =
+          (* NOTE: unlike for the . operator (§6.5.2.3#1), the type can't be atomic
+           * here: accessing a member of an atomic object is undefined (§6.5.2.3#5) *)
+          if AAux.is_incomplete tagDefs cur_ty then
+            Nothing
+          else match cur_ty_desc with
+            | Struct tag_sym ->
+                match lookup_tag_definition tagDefs tag_sym with
+                  | Just (StructDef membersDefs flexible_opt) ->
+                      match (List.lookup memb_ident membersDefs, flexible_opt) with
+                        | (Just (_, _, _, memb_ty), _) ->
+                            Just memb_ty
+                        | (Nothing, Just (FlexibleArrayMember _ flex_ident _ flex_elem_ty)) ->
+                            if memb_ident = flex_ident then
+                              Just (Ctype [] (Array flex_elem_ty Nothing))
+                            else
+                              Nothing
+                        | (Nothing, Nothing) ->
+                            Nothing
+                      end
+                  | _ ->
+                      Nothing
+                end
+            | Union tag_sym ->
+                match lookup_tag_definition tagDefs tag_sym with
+                  | Just (UnionDef membersDefs) ->
+                      match List.lookup memb_ident membersDefs with
+                        | Just (_, _, _, memb_ty) ->
+                            Just memb_ty
+                        | Nothing ->
+                            Nothing
+                      end
+                  | _ ->
+                      Nothing
+                end
+            | _ ->
+                Nothing
+          end in
+        match memb_ty_opt with
+          | Just memb_ty ->
+              self memb_ty path' >>= fun path'' ->
+              E.return (Desig_member memb_ident :: path'')
+          | Nothing ->
+              E.undef (Loc.locOf memb_ident)
+                Undefined.UB144a_offsetof_invalid_member_designator
+        end
+    | Desig_array e :: path' ->
+        match cur_ty_desc with
+          | Array elem_ty _ ->
+              annotate_rvalue annotate_block sigm gamm e >>= fun (a_e, gty) ->
+              if GAux.is_integer gty then
+                self elem_ty path' >>= fun path'' ->
+                E.return (Desig_array a_e :: path'')
+              else
+                (* the index of a subscript must have integer type (§6.5.2.1#1) *)
+                E.undef (locOf e) Undefined.UB144a_offsetof_invalid_member_designator
+          | Pointer _ _ ->
+              (* a subscript is valid here, but in &(t.p[i]) the value of t.p is
+               * accessed, so this is not an address constant (§6.6#9) *)
+              E.undef (locOf e) Undefined.UB144c_offsetof_not_address_constant
+          | _ ->
+              E.undef (locOf e) Undefined.UB144a_offsetof_invalid_member_designator
+        end
+  end
 
 and perform_decays sigm ctx a_expr =
   let tagDefs = sigm.tag_definitions in

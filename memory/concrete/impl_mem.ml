@@ -17,9 +17,6 @@ module L = struct
   include Lem_list
 end
 
-let ident_equal x y =
-       Symbol.instance_Basic_classes_Eq_Symbol_identifier_dict.isEqual_method x y
-
 let ctype_mem_compatible ty1 ty2 =
   let rec unqualify_and_unatomic (Ctype (_, ty)) =
     match ty with
@@ -1996,16 +1993,6 @@ module Concrete : Memory = struct
   let call_intrinsic _ _ _ =
     assert false (* CHERI only *)
 
-  let offsetof_ival tagDefs tag_sym memb_ident =
-    let (xs, _) = offsetsof tagDefs tag_sym in
-    let pred (ident, _, _) =
-      ident_equal ident memb_ident in
-    match List.find_opt pred xs with
-      | Some (_, _, offset) ->
-          IV (Prov_none, offset)
-      | None ->
-          failwith "Concrete.offsetof_ival: invalid memb_ident"
-  
   let array_shift_ptrval tagDefs loc (PV (prov, ptrval_)) ty (IV (_, ival)) =
     (* As a GNU extension ty may be void, in which case the pointer arithmetic
        is performed at the byte granularity *)
@@ -2028,7 +2015,14 @@ module Concrete : Memory = struct
           end
   
   let member_shift_ptrval tagDefs (PV (prov, ptrval_)) tag_sym memb_ident =
-    let IV (_, offset) = offsetof_ival tagDefs tag_sym memb_ident in
+    let offset =
+      (* TODO(state-removal) *)
+      let impl = Ocaml_implementation.get () in
+      match Ocaml_implementation.offsetof impl tagDefs tag_sym memb_ident with
+        | Some offset ->
+            offset
+        | None ->
+            failwith "Concrete.member_shift_ptrval: invalid memb_ident" in
     let membr_opt =
       match Pmap.lookup tag_sym tagDefs with
         | Some (_, _, UnionDef _) ->

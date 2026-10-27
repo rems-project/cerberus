@@ -403,6 +403,14 @@ let rec symbolify_pexpr (Pexpr (annot, (), _pexpr): parsed_pexpr) : pexpr Eff.t 
           | _ ->
               Eff.fail loc (Core_parser_ctor_wrong_application (1, List.length _pes))
         end
+    | PEctor (Civoffsetof (_ty, memb_ident), _pes) ->
+        begin match _pes with
+          | [] ->
+              symbolify_ctype _ty >>= fun ty ->
+              Eff.return (Pexpr (annot, (), PEctor (Civoffsetof (ty, memb_ident), [])))
+          | _ ->
+              Eff.fail loc (Core_parser_ctor_wrong_application (0, List.length _pes))
+        end
     | PEctor (Civalignof, _pes) ->
         begin match _pes with
           | [_pe] ->
@@ -1158,7 +1166,7 @@ let mk_file decls =
 
 
 (* integer values *)
-%token IVMAX IVMIN IVSIZEOF IVALIGNOF CFUNCTION_VALUE ARRAYCTOR
+%token IVMAX IVMIN IVSIZEOF IVALIGNOF IVOFFSETOF CFUNCTION_VALUE ARRAYCTOR
 %token IVCOMPL IVAND IVOR IVXOR
 %token IVMAX_ALIGNMENT
 %token ARRAY SPECIFIED UNSPECIFIED
@@ -1590,6 +1598,8 @@ pexpr:
     { Pexpr ([Aloc (region ($startpos, $endpos) NoCursor)], (), PEarray_shift (_pe1, ty, _pe2)) }
 | MEMBER_SHIFT LPAREN _pe1= pexpr COMMA _sym= SYM COMMA DOT cid= cabs_id RPAREN
     { Pexpr ([Aloc (region ($startpos, $endpos) NoCursor)], (), PEmember_shift (_pe1, _sym, cid)) }
+| IVOFFSETOF LPAREN ty= core_ctype COMMA DOT cid= cabs_id RPAREN
+    { Pexpr ([Aloc (region ($startpos, $endpos) NoCursor)], (), PEctor (Civoffsetof (ty, cid), [])) }
 | NOT _pe= delimited(LPAREN, pexpr, RPAREN)
     { Pexpr ([Aloc (region ($startpos, $endpos) (pointCursor $startpos($1)))], (), PEnot _pe) }
 | MINUS _pe= pexpr

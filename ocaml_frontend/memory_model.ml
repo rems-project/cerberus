@@ -137,7 +137,6 @@ module type Memory = sig
   (* Integer value constructors *)
   val integer_ival: Z.t -> integer_value
   val op_ival: Mem_common.integer_operator -> integer_value -> integer_value -> integer_value
-  val offsetof_ival: Ctype.tag_definitions -> Symbol.sym -> Symbol.identifier -> integer_value
   
   val bitwise_complement_ival: Ctype.integerType -> integer_value -> integer_value
   val bitwise_and_ival: Ctype.integerType -> integer_value -> integer_value -> integer_value

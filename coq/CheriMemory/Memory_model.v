@@ -152,10 +152,6 @@ Module Type Memory (A:PTRADDR) (B:PTRADDR_INTERVAL A) (MC:Mem_common(A)(B)).
     integer_operator -> integer_value ->
     integer_value -> integer_value.
 
-  Parameter offsetof_ival :
-    (SymMap.t CoqCtype.tag_definition) ->
-    CoqSymbol.sym -> CoqSymbol.identifier ->
-    serr integer_value.
 
   Parameter bitwise_complement_ival :
     CoqIntegerType.integerType -> integer_value -> integer_value.

@@ -201,9 +201,14 @@ let rec dtree_of_cabs_expression (CabsExpression (loc, expr)) =
         end
     | CabsEassert e ->
         Dnode (pp_stmt_ctor "CabsEassert" ^^^ d_loc, [dtree_of_cabs_expression e])
-    | CabsEoffsetof (tyname, ident) ->
+    | CabsEoffsetof (tyname, ident, desigs) ->
+        let dtree_of_desig = function
+          | Desig_member memb ->
+              Dleaf (pp_stmt_ctor "Desig_member" ^^^ pp_identifier memb)
+          | Desig_array e ->
+              Dnode (pp_stmt_ctor "Desig_array", [dtree_of_cabs_expression e]) in
         Dnode ( pp_stmt_ctor "CabsEoffsetof" ^^^ d_loc ^^^ pp_identifier ident
-              , [dtree_of_type_name tyname] )
+              , dtree_of_type_name tyname :: List.map dtree_of_desig desigs )
     | CabsEmemberof (e, ident) ->
         Dnode ( pp_stmt_ctor "CabsEmemberof" ^^^ d_loc ^^^ P.dot ^^ pp_identifier ident
               , [dtree_of_cabs_expression e] )

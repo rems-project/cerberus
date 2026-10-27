@@ -199,6 +199,7 @@ let show_ctor = function
   | Civmin -> "Ivmin"
   | Civsizeof -> "Ivsizeof"
   | Civalignof -> "Ivalignof"
+  | Civoffsetof (_, Symbol.Identifier (_, memb)) -> "Ivoffsetof(_, ." ^ memb ^ ")"
   | CivCOMPL -> "IvCOMPL"
   | CivAND -> "IvAND"
   | CivOR -> "IvOR"

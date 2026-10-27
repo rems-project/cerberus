@@ -81,7 +81,7 @@ type cabs_expression_ =
   (* NOTE: the following are suppose to be in the library, but need
      special treatment *)
   | CabsEassert of cabs_expression
-  | CabsEoffsetof of type_name * Symbol.identifier
+  | CabsEoffsetof of type_name * Symbol.identifier * list designator
   | CabsEva_start of cabs_expression * Symbol.identifier
   | CabsEva_copy of cabs_expression * cabs_expression
   | CabsEva_arg of cabs_expression * type_name

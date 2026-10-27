@@ -496,7 +496,9 @@ type undefined_behaviour =
   | UB143
   (* The member designator parameter of an offsetof macro is an invalid right operand of the
      . operator for the type parameter, or designates a bit-field (7.19). *)
-  | UB144
+  | UB144a_offsetof_invalid_member_designator
+  | UB144b_offsetof_bitfield
+  | UB144c_offsetof_not_address_constant
   (* The argument in an instance of one of the integer-constant macros is not a decimal, octal, or
      hexadecimal constant, or it has a value that exceeds the limits for the corresponding type
      (7.20.4). *)
@@ -843,6 +845,12 @@ let std_of_undefined_behaviour = function
       Just "§7.1.4#1, sentence 1"
   | UB109_library_array_argument_out_of_bound _ ->
       Just "§7.1.4#1, sentence 2"
+  | UB144a_offsetof_invalid_member_designator ->
+      Just "§7.19#3"
+  | UB144b_offsetof_bitfield ->
+      Just "§7.19#3"
+  | UB144c_offsetof_not_address_constant ->
+      Just "§7.19#3"
   | UB204_illtyped_Static_assert ->
       Just "§6.7.10#3"
   | UB205_atomic_store_memorder ->
@@ -851,7 +859,6 @@ let std_of_undefined_behaviour = function
       Just "§7.17.7.2#2"
   | UB207_atomic_compare_exchange_memorder ->
       Just "§7.17.7.4#2"
-
   | _ ->
       (* TODO *)
       Nothing
@@ -1020,7 +1027,9 @@ let ub_str_bimap =
     ; (UB141, "UB141")
     ; (UB142, "UB142")
     ; (UB143, "UB143")
-    ; (UB144, "UB144")
+    ; (UB144a_offsetof_invalid_member_designator, "UB144a_offsetof_invalid_member_designator")
+    ; (UB144b_offsetof_bitfield, "UB144b_offsetof_bitfield")
+    ; (UB144c_offsetof_not_address_constant, "UB144c_offsetof_not_address_constant")
     ; (UB145, "UB145")
     ; (UB146, "UB146")
     ; (UB147, "UB147")
@@ -1274,6 +1283,12 @@ let ub_short_string = function
       "the pointer passed to '" ^ str ^ "()' causes an out-of-bound access"
   | UB081_scalar_initializer_not_single_expression ->
       "the initializer for a scalar shall be a single expression"
+  | UB144a_offsetof_invalid_member_designator ->
+      "invalid member designator in offsetof()"
+  | UB144b_offsetof_bitfield ->
+      "the member designator of offsetof() designates a bit-field"
+  | UB144c_offsetof_not_address_constant ->
+      "the member designator of offsetof() does not give an address constant"
   | UB204_illtyped_Static_assert ->
       "static assert expression is not an integral constant expression"
   | UB205_atomic_store_memorder ->
@@ -1422,6 +1437,12 @@ let pretty_string_of_undefined_behaviour = function
                   array) are in fact valid."
   | UB111_illtyped_assert ->
       "a call to 'assert()' has an argument that does not have a scalar type"
+  | UB144a_offsetof_invalid_member_designator ->
+      "invalid member designator in offsetof()"
+  | UB144b_offsetof_bitfield ->
+      "the member designator of offsetof() designates a bit-field"
+  | UB144c_offsetof_not_address_constant ->
+      "the member designator of offsetof() does not give an address constant"
   | UB153a_insufficient_arguments_for_format ->
       "a call to a formatting function is not given enough arguments for its format"
   | UB153b_illtyped_argument_for_format ->

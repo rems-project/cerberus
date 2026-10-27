@@ -118,6 +118,7 @@ val mk_config:
   allow_extra_semicolon:bool ->
   ignore_bitfields:bool ->
   non_atomic_function_return_types:bool ->
+  allow_non_constant_offsetof_designator:bool ->
   allow_distinct_ptr_types_comparison:bool ->
   allow_void_ptr_arithmetic:bool ->
   allow_void_return:bool ->

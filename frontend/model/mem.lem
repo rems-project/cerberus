@@ -171,14 +171,12 @@ declare ocaml target_rep function intfrombyte = `Impl_mem.intfrombyte`
 (* Integer value constructors *)
 val integer_ival: integer -> integer_value
 val op_ival: Mem_common.integer_operator -> integer_value -> integer_value -> integer_value
-val offsetof_ival: Ctype.tag_definitions -> Symbol.sym -> Symbol.identifier -> integer_value
 val bitwise_complement_ival: Ctype.integerType -> integer_value -> integer_value
 val bitwise_and_ival: Ctype.integerType -> integer_value -> integer_value -> integer_value
 val bitwise_or_ival: Ctype.integerType -> integer_value -> integer_value -> integer_value
 val bitwise_xor_ival: Ctype.integerType -> integer_value -> integer_value -> integer_value
 declare ocaml target_rep function integer_ival = `Impl_mem.integer_ival`
 declare ocaml target_rep function op_ival = `Impl_mem.op_ival`
-declare ocaml target_rep function offsetof_ival = `Impl_mem.offsetof_ival`
 declare ocaml target_rep function bitwise_complement_ival = `Impl_mem.bitwise_complement_ival`
 declare ocaml target_rep function bitwise_and_ival = `Impl_mem.bitwise_and_ival`
 declare ocaml target_rep function bitwise_or_ival = `Impl_mem.bitwise_or_ival`

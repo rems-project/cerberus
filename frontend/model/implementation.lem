@@ -45,6 +45,16 @@ val alignof_ty: implementation -> Ctype.tag_definitions -> Ctype.ctype -> intege
 declare ocaml target_rep function sizeof_ty = `Ocaml_implementation.sizeof`
 declare ocaml target_rep function alignof_ty = `Ocaml_implementation.alignof`
 
+(* The offset of a member of a structure or union type (Nothing if the tag has no
+ * definition, or no such member) *)
+val offsetof_member:
+  implementation ->
+  Ctype.tag_definitions ->
+  Symbol.sym ->
+  Symbol.identifier ->
+  maybe integer
+declare ocaml target_rep function offsetof_member = `Ocaml_implementation.offsetof`
+
 val integerImpl: implementation -> IntegerImpl.implementation
 let integerImpl impl =
   IntegerImpl.make_implementation

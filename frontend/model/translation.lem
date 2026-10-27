@@ -1770,6 +1770,70 @@ let translate_conditional loc ctx translate_expr usual_arithmetic_conversion
     end
   end
 
+(* The member designator of an offsetof() resolved against the type it applies to *)
+type offsetof_step 'a =
+  | Offsetof_member of Ctype.ctype * Symbol.identifier
+      (* a member of the given structure or union type *)
+  | Offsetof_index of Ctype.ctype * A.expression 'a
+      (* an element of an array with the given element type *)
+
+val resolve_offsetof_designator:
+  forall 'a.
+  Ctype.tag_definitions ->
+  Ctype.ctype ->
+  list (A.offsetof_member_designator_elem 'a) ->
+  maybe (list (offsetof_step 'a))
+let rec resolve_offsetof_designator tagDefs (Ctype.Ctype _ cur_ty_) = function
+  | [] ->
+      Just []
+  | A.Desig_member memb_ident :: path' ->
+      let aux memb_ty =
+        Maybe.map (fun steps ->
+          Offsetof_member (Ctype.Ctype [] cur_ty_) memb_ident :: steps
+        ) (resolve_offsetof_designator tagDefs memb_ty path') in
+      match cur_ty_ with
+        | Ctype.Struct tag_sym ->
+            match Map.lookup tag_sym tagDefs with
+              | Just (_, _, Ctype.StructDef membrs flexible_opt) ->
+                  match (List.lookup memb_ident membrs, flexible_opt) with
+                    | (Just (_, _, _, memb_ty), _) ->
+                        aux memb_ty
+                    | (Nothing, Just (Ctype.FlexibleArrayMember _ flex_ident _ flex_elem_ty)) ->
+                        if memb_ident = flex_ident then
+                          aux (Ctype.Ctype [] (Ctype.Array flex_elem_ty Nothing))
+                        else
+                          Nothing
+                    | (Nothing, Nothing) ->
+                        Nothing
+                  end
+              | _ ->
+                  Nothing
+            end
+        | Ctype.Union tag_sym ->
+            match Map.lookup tag_sym tagDefs with
+              | Just (_, _, Ctype.UnionDef membrs) ->
+                  match List.lookup memb_ident membrs with
+                    | Just (_, _, _, memb_ty) ->
+                        aux memb_ty
+                    | Nothing ->
+                        Nothing
+                  end
+              | _ ->
+                  Nothing
+            end
+        | _ ->
+            Nothing
+      end
+  | A.Desig_array e :: path' ->
+      match cur_ty_ with
+        | Ctype.Array elem_ty _ ->
+            Maybe.map (fun steps -> Offsetof_index elem_ty e :: steps)
+              (resolve_offsetof_designator tagDefs elem_ty path')
+        | _ ->
+            Nothing
+      end
+end
+
 val translate_expression:
   maybe (
     (A.expression GenTypes.genTypeCategory -> E.elabM (C.expr unit)) ->
@@ -3007,21 +3071,89 @@ else (* is_pointer *)
 end
           end
       
-      | A.AilEoffsetof ty membr_ident ->
-          let tag_sym = match ty with
-            | Ctype.Ctype _ (Ctype.Struct x) ->
-                x
-            | Ctype.Ctype _ (Ctype.Union x) ->
-                x
-            | (*BISECT-IGNORE*) _ ->
-                illTypedAil loc "AilEoffsetof"
-          end in
-          E.return begin
-            Caux.mk_pure_e begin
-              Caux.mk_value_pe begin
-                C.Vloaded (C.LVspecified (C.OVinteger (Mem.offsetof_ival tagDefs tag_sym membr_ident)))
+      | A.AilEoffsetof ty desig ->
+          (* STD §7.19#3: the offset of the designated member.
+           * The designator is resolved against the type: each member step contributes
+           * the offset of the member in its structure or union type,
+           * Ivoffsetof(ty, .member), and each array step [e] contributes
+           * e * Ivsizeof(element type). *)
+          let steps =
+            match
+              resolve_offsetof_designator tagDefs ty
+                (A.Desig_member desig.A.desig_head :: desig.A.desig_path)
+            with
+              | Just steps ->
+                  steps
+              | (*BISECT-IGNORE*) Nothing ->
+                  illTypedAil loc "AilEoffsetof"
+            end in
+          let has_index_step =
+            List.any (function
+              | Offsetof_member _ _ -> false
+              | Offsetof_index _ _  -> true
+            end) steps in
+          (* Each index is either an integer constant (the common case, kept pure),
+           * or an expression which needs to be evaluated (this only happens when
+           * Config.allow_non_constant_offsetof_designator is set, or for a constant
+           * expression which is not a literal). *)
+          E.mapM (function
+            | Offsetof_member struct_or_union_ty memb_ident ->
+                E.return (Caux.mk_offsetof_pe struct_or_union_ty memb_ident, Nothing)
+            | Offsetof_index elem_ty e ->
+                let sizeof_pe = Caux.mk_sizeof_pe (Caux.mk_ail_ctype_pe elem_ty) in
+                match e with
+                  | A.AnnotatedExpression _ _ _ (A.AilEconst (A.ConstantInteger (A.IConstant n _ _))) ->
+                      E.return (Caux.mk_op_pe C.OpMul (Caux.mk_integer_pe n) sizeof_pe, Nothing)
+                  | _ ->
+                      E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_integer) >>= fun e_wrp   ->
+                      E.wrapped_fresh_symbol (C.BTy_object C.OTy_integer) >>= fun obj_wrp ->
+                      self e                                              >>= fun core_e  ->
+                      E.return ( Caux.mk_op_pe C.OpMul obj_wrp.E.sym_pe sizeof_pe
+                               , Just (e_wrp, obj_wrp, core_e) )
+                end
+          end) steps >>= fun terms ->
+          let sum_pe =
+            match terms with
+              | (pe, _) :: terms' ->
+                  List.foldl (fun acc (pe', _) -> Caux.mk_op_pe C.OpAdd acc pe') pe terms'
+              | (*BISECT-IGNORE*) [] ->
+                  illTypedAil loc "AilEoffsetof (empty designator)"
+            end in
+          let offset_pe =
+            if has_index_step then
+              (* NOTE: the sum is computed over the (mathematical) integers, and then
+               * converted to size_t (an index may be negative or too large).
+               * The standard does not specify an undefined behaviour for under/overflow
+               * so we made a choice consistent with the unsigned semantics of size_t *)
+              Caux.mk_conv_int_pe Ctype.Size_t sum_pe
+            else
+              sum_pe in
+          (* the case analysis on the loaded values of the evaluated indices. We use
+           * the strict semantics on unspecified values. *)
+          let body_pe =
+            List.foldr (fun (_, evaluated_opt) acc ->
+              match evaluated_opt with
+                | Nothing ->
+                    acc
+                | Just (e_wrp, obj_wrp, _) ->
+                    Caux.mk_case_pe e_wrp.E.sym_pe
+                      [ ( Caux.mk_specified_pat obj_wrp.E.sym_pat
+                        , acc )
+                      ; ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
+                        , Caux.mk_unspecified_pe result_ty ) ]
               end
-            end
+            ) (Caux.mk_specified_pe offset_pe) terms in
+          (* NOTE: the indices are evaluated from left to right. This is an implementation
+           * choice for a non-standard extension (non-constant array index). *)
+          E.return begin
+            List.foldr (fun (_, evaluated_opt) acc ->
+              match evaluated_opt with
+                | Nothing ->
+                    acc
+                | Just (e_wrp, _, core_e) ->
+                    Caux.mk_wseq_e e_wrp.E.sym_pat core_e acc
+              end
+            ) (Caux.mk_pure_e body_pe) terms
           end
       
       | A.AilEarray _ _ e_opts ->

@@ -478,7 +478,9 @@ Variant undefined_behaviour : Type :=
   | UB143: undefined_behaviour 
   (* The member designator parameter of an offsetof macro is an invalid right operand of the
      . operator for the type parameter, or designates a bit-field (7.19). *)
-  | UB144: undefined_behaviour 
+  | UB144a_offsetof_invalid_member_designator: undefined_behaviour 
+  | UB144b_offsetof_bitfield: undefined_behaviour 
+  | UB144c_offsetof_not_address_constant: undefined_behaviour 
   (* The argument in an instance of one of the integer-constant macros is not a decimal, octal, or
      hexadecimal constant, or it has a value that exceeds the limits for the corresponding type
      (7.20.4). *)

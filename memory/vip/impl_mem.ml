@@ -859,37 +859,37 @@ let array_shift_ptrval tagDefs loc ptrval ty ival : pointer_value Undefined.t0 =
     | PVfunptr sym ->
         Undefined.(undef loc [UB046_array_pointer_outside])
 
-let offsetof_ival tagDefs tag_sym membr_ident =
-  let (xs, _) = Common.offsetsof tagDefs tag_sym in
-  let pred (ident, _, _) =
-    Common.ident_equal ident membr_ident in
-  match List.find_opt pred xs with
-    | Some (_, _, offset) ->
-        IVint offset
+(* the offset of a member (not part of the interface of the memory model) *)
+let member_offset tagDefs tag_sym membr_ident =
+  (* TODO(state-removal) *)
+  let impl = Ocaml_implementation.get () in
+  match Ocaml_implementation.offsetof impl tagDefs tag_sym membr_ident with
+    | Some offset ->
+        offset
     | None ->
         (* NOTE: this is an internal error *)
-        failwith "VIP.offsetof_ival: invalid membr_ident"
+        failwith "VIP.member_offset: invalid membr_ident"
 
 let member_shift_ptrval tagDefs ptrval tag_sym membr_ident : pointer_value =
   (* TODO: need an effectful variant in the interface to have the errors inside the monad *)
   match ptrval with
     | PVnull ->
-        failwith "UB: member_offset ==> NULL"
+        failwith "UB: member_shift_ptrval ==> NULL"
     | PVloc (Prov_empty, _) ->
-        failwith "UB: member_offset ==> @empty"
+        failwith "UB: member_shift_ptrval ==> @empty"
     | PVloc (Prov_some alloc_id, addr) ->
-        let addr' = Z.(add addr (ival_to_int (offsetof_ival tagDefs tag_sym membr_ident))) in
+        let addr' = Z.(add addr (member_offset tagDefs tag_sym membr_ident)) in
         PVloc (Prov_some alloc_id, addr')
         (* lookup_alloc alloc_id >>= fun alloc ->
         let addr' = Z.add addr (Z.of_int (Common.sizeof ~tagDefs ty)) in
         if alloc.killed then
-          failwith "TODO UB, member_offset ==> killed"
+          failwith "TODO UB, member_shift_ptrval ==> killed"
         else if not (in_bounds addr' alloc) then
-          failwith "TODO UB, member_offset ==> out-of-bound"
+          failwith "TODO UB, member_shift_ptrval ==> out-of-bound"
         else
           PVloc (Prov_some alloc_id, addr') *)
     | PVfunptr sym ->
-        failwith "UB: member_offset ==> funptr"
+        failwith "UB: member_shift_ptrval ==> funptr"
 
 let eff_array_shift_ptrval loc ptrval ty ival : pointer_value memM =
   get >>= fun st ->

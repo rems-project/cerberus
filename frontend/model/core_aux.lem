@@ -307,6 +307,10 @@ val mk_alignof_pe: pexpr -> pexpr
 let mk_alignof_pe pe =
   Pexpr [] () (PEctor Civalignof [pe])
 
+val mk_offsetof_pe: Ctype.ctype -> Symbol.identifier -> pexpr
+let mk_offsetof_pe ty memb_ident =
+  Pexpr [] () (PEctor (Civoffsetof ty memb_ident) [])
+
 val mk_nullcap_pe: bool -> pexpr
 let mk_nullcap_pe is_signed =
   Pexpr [] () (PEctor (CivNULLcap is_signed) [])

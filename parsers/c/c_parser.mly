@@ -552,9 +552,10 @@ postfix_expression:
 | VA_END LPAREN expr= assignment_expression RPAREN
     { CabsExpression ( region ($startpos, $endpos) (pointCursor $startpos($2))
                      , CabsEva_end(expr) ) }
-| BUILTIN_OFFSETOF LPAREN ty= type_name COMMA i= general_identifier RPAREN
-    { CabsExpression ( region ($startpos, $endpos) noCursor
-                     , CabsEoffsetof (ty, i) ) }
+| BUILTIN_OFFSETOF LPAREN ty= type_name COMMA i_xs= member_designator RPAREN
+    { let i, xs = i_xs in
+      CabsExpression ( region ($startpos, $endpos) noCursor
+                     , CabsEoffsetof (ty, i, List.rev xs) ) }
 | BUILTIN_TYPES_COMPATIBLE_P LPAREN ty1= type_name COMMA ty2= type_name RPAREN
     { CabsExpression ( region ($startpos, $endpos) noCursor
                      , CabsEbuiltinGNU (GNUbuiltin_types_compatible_p (ty1, ty2)) ) }
@@ -569,6 +570,21 @@ postfix_expression:
 | BMC_ASSUME LPAREN expr= assignment_expression RPAREN
     { CabsExpression (region ($startpos, $endpos) noCursor,
                       CabsEbmc_assume expr) }
+;
+
+member_designator: (* NOTE: the list is in reverse *)
+| i= general_identifier
+    { (i, []) }
+| xs= member_designator DOT i= general_identifier
+    {
+      let memb, xs = xs in
+      memb, (Desig_member i :: xs)
+    }
+| xs= member_designator e= delimited(LBRACK, constant_expression, RBRACK)
+    {
+      let memb, xs = xs in
+      memb, (Desig_array e :: xs)
+    }
 ;
 
 argument_expression_list: (* NOTE: the list is in reverse *)

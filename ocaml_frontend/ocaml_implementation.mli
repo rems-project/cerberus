@@ -54,6 +54,15 @@ val offsetsof :
   Symbol.sym ->
   (Symbol.identifier * Ctype.ctype * Z.t) list * Z.t
 
+(* The offset of a member of a structure or union type ([None] if there is no tag
+ * definition for the tag, or if it has no such member) *)
+val offsetof :
+  t ->
+  Ctype.tag_definitions ->
+  Symbol.sym ->
+  Symbol.identifier ->
+  Z.t option
+
 val sizeof :
   t ->
   Ctype.tag_definitions ->

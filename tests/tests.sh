@@ -271,6 +271,13 @@ citests=(
   0406-return_type_qualifiers.c
   0407-return_type_qualifiers_generic.error.c
   0408-return_type_restrict.error.c
+  0409-offsetof_member_designators.c
+  0410-offsetof_integer_constant_expression.c
+  0411-offsetof_unknown_member.undef.c
+  0412-offsetof_subscript_non_array.undef.c
+  0413-offsetof_incomplete_type.undef.c
+  0414-offsetof_non_constant_index.undef.c
+  0415-offsetof_pointer_member_subscript.undef.c
 )
 
 # TESTS THAT ARE KNOW TO FAIL (for example .error test for which we need to improve the message)

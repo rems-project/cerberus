@@ -677,6 +677,7 @@ module Profile = struct
     gnu_label_as_value: bool; (* GNU extension *)
     (* Desugaring *)
     non_atomic_function_return_types: bool; (* C23 §6.7.7.4#4 *)
+    allow_non_constant_offsetof_designator: bool; (* de facto extension *)
     (* Ail typing *)
     allow_void_ptr_arithmetic: bool; (* GNU extension *)
     allow_void_return: bool; (* GNU extension *)
@@ -688,6 +689,7 @@ module Profile = struct
     allow_extra_semicolon= false;
     gnu_label_as_value= false;
     non_atomic_function_return_types= false;
+    allow_non_constant_offsetof_designator= false;
     allow_void_ptr_arithmetic= false;
     allow_void_return= false;
   }
@@ -705,6 +707,7 @@ module Profile = struct
     lexicon;
     allow_extra_semicolon= true;
     gnu_label_as_value= true;
+    allow_non_constant_offsetof_designator= true;
     allow_void_ptr_arithmetic= true;
     allow_void_return= true;
   }
@@ -731,6 +734,7 @@ let mk_config
   ~allow_extra_semicolon
   ~ignore_bitfields
   ~non_atomic_function_return_types
+  ~allow_non_constant_offsetof_designator
   ~allow_distinct_ptr_types_comparison
   ~allow_void_ptr_arithmetic
   ~allow_void_return
@@ -756,6 +760,7 @@ let mk_config
     allow_extra_semicolon;
     ignore_bitfields;
     non_atomic_function_return_types;
+    allow_non_constant_offsetof_designator;
     allow_distinct_ptr_types_comparison;
     allow_void_ptr_arithmetic;
     allow_void_return;
@@ -810,6 +815,7 @@ let mk_config_with_profile
     allow_extra_semicolon= profile.Profile.allow_extra_semicolon;
     ignore_bitfields;
     non_atomic_function_return_types= profile.Profile.non_atomic_function_return_types;
+    allow_non_constant_offsetof_designator= profile.Profile.allow_non_constant_offsetof_designator;
     allow_distinct_ptr_types_comparison;
     allow_void_ptr_arithmetic= profile.Profile.allow_void_ptr_arithmetic;
     allow_void_return= profile.Profile.allow_void_return;

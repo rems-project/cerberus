@@ -469,6 +469,28 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
           | (Civfromfloat, Just [Vctype (Ctype.Ctype _ (Ctype.Basic (Ctype.Integer ity))); Vobject (OVfloating fval)]) ->
               EU.return (PEval (Vobject (OVinteger (Mem.ivfromfloat (int_impl.IntegerImpl.impl_normalise ity) fval))))
 
+          | (Civoffsetof ty memb_ident, Just []) ->
+              let tag_sym_opt =
+                match Ctype.unatomic_ ty with
+                  | Ctype.Struct tag_sym -> Just tag_sym
+                  | Ctype.Union tag_sym  -> Just tag_sym
+                  | _                    -> Nothing
+                end in
+              match tag_sym_opt with
+                | Just tag_sym ->
+                    match
+                      Implementation.offsetof_member impl file.tagDefs tag_sym memb_ident
+                    with
+                      | Just n ->
+                          EU.return (PEval (Vobject (OVinteger (Mem.integer_ival n))))
+                      | Nothing ->
+                          EU.fail (loc, Invalid_member tag_sym memb_ident)
+                    end
+                | Nothing ->
+                    EU.fail
+                      (loc, Illformed_program "Ivoffsetof: not a structure or union type")
+              end
+
           | (CivNULLcap is_signed, Just []) ->
               EU.return (PEval (Vobject (OVinteger (Mem.null_cap is_signed))))
           

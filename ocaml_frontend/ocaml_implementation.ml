@@ -702,3 +702,16 @@ let max_of_ity impl ity =
       end
   | None ->
       raise @@ Missing_implementation_detail "sizeof an ITY"
+
+let offsetof impl tagDefs tag_sym memb_ident =
+  match offsetsof impl tagDefs tag_sym with
+  | (xs, _) ->
+      let pred (ident, _, _) =
+        Symbol.instance_Basic_classes_Eq_Symbol_identifier_dict.isEqual_method
+          ident memb_ident in
+      begin match List.find_opt pred xs with
+      | Some (_, _, offset) -> Some offset
+      | None -> None
+      end
+  | exception Not_found ->
+      None

@@ -533,7 +533,9 @@ module CHERIMorello : Memory = struct
     | UB141                                                -> UB141
     | UB142                                                -> UB142
     | UB143                                                -> UB143
-    | UB144                                                -> UB144
+    | UB144a_offsetof_invalid_member_designator            -> UB144a_offsetof_invalid_member_designator
+    | UB144b_offsetof_bitfield                             -> UB144b_offsetof_bitfield
+    | UB144c_offsetof_not_address_constant                 -> UB144c_offsetof_not_address_constant
     | UB145                                                -> UB145
     | UB146                                                -> UB146
     | UB147                                                -> UB147
@@ -1245,12 +1247,6 @@ module CHERIMorello : Memory = struct
 
   let op_ival iop v1 v2 =
     MM.op_ival (toCoq_integer_operator iop) v1 v2
-
-  let offsetof_ival tagDefs tag_sym memb_ident =
-    lift_coq_serr (MM.offsetof_ival
-                     (toCoq_SymMap tagDefs)
-                     (toCoq_Symbol_sym tag_sym)
-                     (toCoq_Symbol_identifier memb_ident))
 
   let bitwise_complement_ival ity a =
     MM.bitwise_complement_ival (toCoq_integerType ity) a

@@ -182,6 +182,7 @@ type token =
   | IVMIN
   | IVSIZEOF
   | IVALIGNOF
+  | IVOFFSETOF
   | IVCOMPL
   | IVAND
   | IVOR

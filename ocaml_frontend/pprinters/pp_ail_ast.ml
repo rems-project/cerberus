@@ -257,6 +257,14 @@ let dtree_of_binding (i, ((_, sd, is_reg), align_opt, qs, ty)) =
          ^^^ pp_cond is_reg (pp_type_keyword "register") (P.squotes (pp_ctype qs ty))
          ^^  P.optional (fun z -> P.space ^^ P.brackets (pp_alignment z)) align_opt)
 
+let dtrees_of_offsetof_member_designator dtree_of_expression desig =
+  let dtree_offsetof_member_designator_elem = function
+  | Desig_array0 e -> Dnode (!^ "Desig_array", [dtree_of_expression e])
+  | Desig_member0 ident ->
+      Dleaf (!^ "Desig_member" ^^^ P.dot ^^ Pp_symbol.pp_identifier ident) in
+  List.map dtree_offsetof_member_designator_elem
+    (Desig_member0 desig.desig_head :: desig.desig_path)
+
 let rec dtree_of_expression pp_annot expr =
   let rec self (AnnotatedExpression (annot, annots, loc, expr_)) =
     let module E = Stdlib.Either in
@@ -336,10 +344,10 @@ let rec dtree_of_expression pp_annot expr =
           let d_ctor = pp_expr_ctor "AilEassert" in
           Dnode ( d_ctor
                 , (*add_std_annot*) [self e] )
-      | AilEoffsetof (ty, ident) ->
+      | AilEoffsetof (ty, desig) ->
           let d_ctor = pp_expr_ctor "AilEoffsetof" in
-          (*add_std_to_leaf*)Dleaf ( d_ctor ^^^ pp_cabs_id ident ^^^
-                P.squotes (pp_ctype empty_qs ty))
+          Dnode ( d_ctor ^^^ P.squotes (pp_ctype empty_qs ty)
+                , dtrees_of_offsetof_member_designator self desig )
       | AilEarray (is_str, ty, e_opts) ->
           let d_ctor = pp_expr_ctor "AilEarray" in
           Dnode ( d_ctor ^^^ (if is_str then !^ (ansi_format [Cyan] "str") ^^ P.space else P.empty) ^^

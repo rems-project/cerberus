@@ -47,6 +47,11 @@ type config = <|
   non_atomic_function_return_types: bool; (* The return type of a function type is
                                            * the non-atomic version of the declared type
                                            * (C23 §6.7.7.4#4) *)
+  allow_non_constant_offsetof_designator: bool; (* De facto extension: the array indices
+                                                 * in the member designator of offsetof()
+                                                 * are not required to be integer constant
+                                                 * expressions (in ISO C this is undefined
+                                                 * behaviour: §7.19#3, with §6.6#9) *)
 
   (* Ail typing *)
   allow_distinct_ptr_types_comparison: bool; (* GNU extension: == or != between pointers to

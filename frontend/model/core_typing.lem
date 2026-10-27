@@ -215,6 +215,24 @@ let rec typeof_value loc env cval =
   end
 
 
+let typecheck_offsetof loc tagDefs ty memb_ident =
+  let aux tag_sym =
+    if Cty.is_memberof tagDefs tag_sym memb_ident then
+      E.return ()
+    else if isJust (Map.lookup tag_sym tagDefs) then
+      E.fail loc (InvalidMember tag_sym memb_ident)
+    else
+      E.fail loc (InvalidTag tag_sym) in
+  match Cty.unatomic_ ty with
+    | Cty.Struct tag_sym ->
+        aux tag_sym
+    | Cty.Union tag_sym ->
+        aux tag_sym
+    | _ ->
+        E.fail loc
+          (CoreTyping_TODO "Ivoffsetof: the type is not a structure or union type")
+  end
+
 (*val     infer_pexpr: foral 'bty. Ctype.tag_definitions -> typing_env -> generic_pexpr 'bty Symbol.sym -> E.eff inferred_pexpr *)
 let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr 'bty Symbol.sym) =
   let loc = Annot.get_loc_ annot in
@@ -315,6 +333,11 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
               ret_ctor (InferredType_object OTy_integer) Civalignof [pe']
           | (Civalignof, _) ->
               Utils.error "infer_pexpr: Civalignof: wrong number of arguments"
+          | (Civoffsetof ty memb_ident, []) ->
+              typecheck_offsetof loc tagDefs ty memb_ident >>= fun () ->
+              ret_ctor (InferredType_object OTy_integer) (Civoffsetof ty memb_ident) []
+          | (Civoffsetof _ _, _) ->
+              Utils.error "infer_pexpr: Civoffsetof: wrong number of arguments"
           | (CivCOMPL, [pe1; pe2]) ->
               typecheck_pexpr tagDefs env BTy_ctype pe1                >>= fun pe1' ->
               typecheck_pexpr tagDefs env (BTy_object OTy_integer) pe2 >>= fun pe2' ->
@@ -711,6 +734,11 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
               ret_ctor Civalignof <$> typecheck_pexpr tagDefs env (BTy_ctype) pe
           | (Civalignof, _, _) ->
               E.fail loc (Mismatch "Civalignof" bTy (BTy_object OTy_integer))
+          | (Civoffsetof ty memb_ident, BTy_object OTy_integer, []) ->
+              typecheck_offsetof loc tagDefs ty memb_ident >>= fun () ->
+              E.return (PEctor (Civoffsetof ty memb_ident) [])
+          | (Civoffsetof _ _, _, _) ->
+              E.fail loc (Mismatch "Civoffsetof" bTy (BTy_object OTy_integer))
           | (CivCOMPL, BTy_object OTy_integer, [pe1; pe2]) ->
               typecheck_pexpr tagDefs env BTy_ctype                pe1 >>= fun pe1' ->
               typecheck_pexpr tagDefs env (BTy_object OTy_integer) pe2 >>= fun pe2' ->

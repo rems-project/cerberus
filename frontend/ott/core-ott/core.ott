@@ -272,6 +272,7 @@ grammar
     | Ivmin              :: :: ivmin       {{ com min integer value }}              % : ctype -> integer 
     | Ivsizeof           :: :: ivsizeof    {{ com sizeof value }}                   % : ctype -> integer 
     | Ivalignof          :: :: ivalignof   {{ com alignof value }}                  % : ctype -> integer 
+    | Ivoffsetof ( ' ty ' , . Symbol_identifier ) :: :: ivoffsetof {{ com offset of a member in a struct/union type }} % : integer 
     | IvCOMPL            :: :: ivCOMPL     {{ com bitwise complement }}             % : ctype -> integer -> integer
     | IvAND              :: :: ivAND       {{ com bitwise AND }}                    % : ctype -> integer -> integer -> integer
     | IvOR               :: :: ivOR        {{ com bitwise OR }}                     % : ctype -> integer -> integer -> integer

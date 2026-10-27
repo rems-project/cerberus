@@ -71,6 +71,7 @@ let keywords =
       ("Ivmin",       T.IVMIN          );
       ("Ivsizeof",    T.IVSIZEOF       );
       ("Ivalignof",   T.IVALIGNOF      );
+      ("Ivoffsetof",  T.IVOFFSETOF     );
       ("IvCOMPL",     T.IVCOMPL        );
       ("IvAND",       T.IVAND          );
       ("IvOR",        T.IVOR           );

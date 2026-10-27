@@ -338,6 +338,9 @@ let pp_ctor = function
       pp_datactor "Ivsizeof"
   | Civalignof ->
       pp_datactor "Ivalignof"
+  | Civoffsetof (ty, Symbol.Identifier (_, memb_ident)) ->
+      (* same syntax for the member as member_shift() *)
+      pp_datactor "Ivoffsetof" ^^ P.parens (pp_ctype ty ^^ P.comma ^^^ P.dot ^^ !^ memb_ident)
   | CivCOMPL ->
       pp_datactor "IvCOMPL"
   | CivAND ->
@@ -447,7 +450,7 @@ let pp_pexpr pe =
       | PEimpl iCst ->
           pp_impl iCst
       | PEctor (Cnil bTy, pes) ->
-          if not (pes <> []) then
+          if pes <> [] then
             Cerb_debug.warn [] (fun () ->
               "Pp_core found a Cnil with pes <> []"
             );
@@ -471,6 +474,13 @@ let pp_pexpr pe =
           end
       | PEctor (Ctuple, pes) ->
           P.parens (comma_list pp pes)
+      | PEctor ((Civoffsetof _ as ctor), pes) ->
+          if pes <> [] then
+            Cerb_debug.warn [] (fun () ->
+              "Pp_core found a Civoffsetof with pes <> []"
+            );
+          (* NOTE: the type and the member are part of the constructor *)
+          pp_ctor ctor
       | PEctor (ctor, pes) ->
           pp_ctor ctor ^^ P.parens (comma_list pp pes)
       | PEcase (pe, pat_pes) ->
