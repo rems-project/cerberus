@@ -6,7 +6,7 @@
  *   type_name
  * and expects from the grammar it is merged with:
  *   - the tokens: LPAREN RPAREN LBRACK RBRACK STAR COMMA ELLIPSIS, the
- *     keywords of C types (VOID CHAR SHORT INT LONG FLOAT DOUBLE SIGNED UNSIGNED
+ *     keywords of C types (VOID CHAR SHORT INT LONG INT128 FLOAT DOUBLE SIGNED UNSIGNED
  *     BOOL COMPLEX STRUCT UNION ENUM CONST RESTRICT VOLATILE ATOMIC ALIGNAS
  *     TYPEDEF EXTERN STATIC THREAD_LOCAL AUTO REGISTER INLINE NORETURN);
  *   - a public nonterminal NAME (of type string) for identifiers;
@@ -156,6 +156,8 @@ type_specifier:
     { TSpec (region ($startpos, $endpos) noCursor, TSpec_int) }
 | LONG
     { TSpec (region ($startpos, $endpos) noCursor, TSpec_long) }
+| INT128
+    { TSpec (region ($startpos, $endpos) noCursor, TSpec_int128) }
 | FLOAT
     { TSpec (region ($startpos, $endpos) noCursor, TSpec_float) }
 | DOUBLE

@@ -367,6 +367,15 @@ let le_integer_range impl ity1 ity2 =
         true
     | (Signed Long, Signed LongLong) ->
         true
+    (* GNU extension: __int128 *)
+    | (Signed Short, Signed Int128) ->
+        true
+    | (Signed Int_, Signed Int128) ->
+        true
+    | (Signed Long, Signed Int128) ->
+        true
+    | (Signed LongLong, Signed Int128) ->
+        true
     | (Signed ibty1, Signed ibty2) ->
         let prec1 = impl.IntegerImpl.impl_precision (Signed ibty1) in
         let prec2 = impl.IntegerImpl.impl_precision (Signed ibty2) in
@@ -393,6 +402,15 @@ let le_integer_range impl ity1 ity2 =
     | (Unsigned Int_, Unsigned LongLong) ->
         true
     | (Unsigned Long, Unsigned LongLong) ->
+        true
+    (* GNU extension: unsigned __int128 *)
+    | (Unsigned Short, Unsigned Int128) ->
+        true
+    | (Unsigned Int_, Unsigned Int128) ->
+        true
+    | (Unsigned Long, Unsigned Int128) ->
+        true
+    | (Unsigned LongLong, Unsigned Int128) ->
         true
     | (Unsigned ibty, Bool) ->
         impl.IntegerImpl.impl_precision (Unsigned ibty) = impl.IntegerImpl.impl_precision Bool
@@ -542,6 +560,17 @@ let lt_integer_rank impl ity1 ity2 =
     | (Unsigned Long, Signed _) ->
         true
     | (Unsigned Long, Unsigned _) ->
+        true
+    
+    (* GNU extension: __int128 is not an extended integer type (it has no rank in the
+     * standard); as GCC, we give it a rank greater than the one of long long *)
+    | (Signed LongLong, Signed Int128) ->
+        true
+    | (Signed LongLong, Unsigned Int128) ->
+        true
+    | (Unsigned LongLong, Signed Int128) ->
+        true
+    | (Unsigned LongLong, Unsigned Int128) ->
         true
     
     | _ ->

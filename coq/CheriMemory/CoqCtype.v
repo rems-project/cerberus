@@ -119,9 +119,9 @@ Inductive tag_definition : Type :=
 Definition integerBaseTypeEqual  (ibty1 : integerBaseType ) (ibty2 : integerBaseType )  : bool :=
   let ord := fun (x : integerBaseType ) =>
    match (x) with | Ichar => ( 0%nat : nat ) | Short =>  1%nat | Int_ =>
-      2%nat | Long =>  3%nat | LongLong =>  4%nat | IntN_t _ =>  5%nat
-     | Int_leastN_t _ =>  6%nat | Int_fastN_t _ =>  7%nat | Intmax_t =>
-      8%nat | Intptr_t =>  9%nat end in
+      2%nat | Long =>  3%nat | LongLong =>  4%nat | Int128 => 5%nat
+     | IntN_t _ =>  6%nat | Int_leastN_t _ =>  7%nat | Int_fastN_t _ =>  8%nat
+     | Intmax_t =>  9%nat | Intptr_t =>  10%nat end in
   match ( (ibty1, ibty2)) with
     | (IntN_t n1,  IntN_t n2) => Nat.eqb
         n1 n2
@@ -286,9 +286,9 @@ Instance x32_Eq : Eq ctype := {
 Definition setElemCompare_integerBaseType  (ibty1 : integerBaseType ) (ibty2 : integerBaseType )  : ordering :=
   let ord := fun (x : integerBaseType ) =>
    match (x) with | Ichar => ( 0%nat : nat ) | Short =>  1%nat | Int_ =>
-      2%nat | Long =>  3%nat | LongLong =>  4%nat | IntN_t _ =>  5%nat
-     | Int_leastN_t _ =>  6%nat | Int_fastN_t _ =>  7%nat | Intmax_t =>
-      8%nat | Intptr_t =>  9%nat end in
+      2%nat | Long =>  3%nat | LongLong =>  4%nat | Int128 => 5%nat
+     | IntN_t _ =>  6%nat | Int_leastN_t _ =>  7%nat | Int_fastN_t _ =>  8%nat
+     | Intmax_t =>  9%nat | Intptr_t =>  10%nat end in
   match ( (ibty1, ibty2)) with
     | (IntN_t n1,  IntN_t n2) =>
         (genericCompare nat_ltb Nat.eqb n1 n2)

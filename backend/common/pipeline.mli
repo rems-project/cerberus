@@ -141,6 +141,10 @@ module Profile : sig
 
   (* the names used by the --std option *)
   val names: (string * t) list
+
+  (** The macros that the preprocessor must predefine for a profile, with their
+      definitions *)
+  val predefined_macros: t -> (string * string option) list
 end
 
 val mk_config_with_profile:

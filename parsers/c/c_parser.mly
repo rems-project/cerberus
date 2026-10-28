@@ -940,6 +940,8 @@ type_specifier_nonunique:
     { TSpec (region ($startpos, $endpos) noCursor, TSpec_unsigned) }
 | COMPLEX
     { TSpec (region ($startpos, $endpos) noCursor, TSpec_Complex) }
+| INT128
+    { TSpec (region ($startpos, $endpos) noCursor, TSpec_int128) }
 ;
 
 attribute_type_specifier_nonunique:

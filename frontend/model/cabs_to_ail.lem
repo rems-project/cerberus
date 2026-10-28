@@ -1488,6 +1488,8 @@ let project_base_type_specifier (TSpec loc tspec) =
         Just (BTSpec_Bool, loc)
     | TSpec_Complex ->
         Just (BTSpec_Complex, loc)
+    | TSpec_int128 ->
+        Just (BTSpec_int128, loc)
     | _ ->
         Nothing
    end
@@ -1652,6 +1654,14 @@ STD_ "§6.7.2#2, sentence 2 (non `void' case)" $
       else if specs = Multiset.from_list [BTSpec_Bool] then
         (* STD §6.7.2#2, item 16 *)
         Just (loc, Ctype.Integer (Ctype.Bool))
+      else if List.any (fun z -> specs = z) [
+                Multiset.from_list [BTSpec_int128];
+                Multiset.from_list [BTSpec_signed; BTSpec_int128] ] then
+        (* GNU extension: __int128 *)
+        Just (loc, Ctype.Integer (Ctype.Signed Ctype.Int128))
+      else if specs = Multiset.from_list [BTSpec_unsigned; BTSpec_int128] then
+        (* GNU extension: unsigned __int128 *)
+        Just (loc, Ctype.Integer (Ctype.Unsigned Ctype.Int128))
       else
         Nothing
 

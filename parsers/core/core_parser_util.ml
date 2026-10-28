@@ -45,6 +45,7 @@ type token =
   | SHORT
   | INT
   | LONG
+  | INT128
   | BOOL
   | SIGNED
   | UNSIGNED

@@ -702,6 +702,16 @@ module Profile = struct
     non_atomic_function_return_types= true;
   }
 
+  let predefined_macros prof =
+    match prof.lexicon with
+      | Config.GNU11
+      | Config.GNU23 ->
+          (* GCC and clang define this when __int128 is supported *)
+          [ ("__SIZEOF_INT128__", Some "16") ]
+      | Config.C11
+      | Config.C23 ->
+          []
+
   let with_gnu ~lexicon prof = {
     prof with
     lexicon;

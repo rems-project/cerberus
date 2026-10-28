@@ -17,6 +17,7 @@ type token =
   | FLOAT
   | INT
   | LONG
+  | INT128
   | NORETURN
   | REGISTER
   | RESTRICT
@@ -153,6 +154,7 @@ let string_of_token = function
   | FLOAT -> "FLOAT"
   | INT -> "INT"
   | LONG -> "LONG"
+  | INT128 -> "INT128"
   | NORETURN -> "NORETURN"
   | REGISTER -> "REGISTER"
   | RESTRICT -> "RESTRICT"

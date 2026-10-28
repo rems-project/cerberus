@@ -30,6 +30,7 @@ let keywords: (string * (keyword_kind * Cn_tokens.token)) list = [
     "float"          , (Production, FLOAT);
     "int"            , (Production, INT);
     "long"           , (Production, LONG);
+    "__int128"       , (Production, INT128);
     "register"       , (Production, REGISTER);
     "restrict"       , (Production, RESTRICT);
     "short"          , (Production, SHORT);

@@ -181,13 +181,20 @@ let mk_lexicon conf : (string, token) Hashtbl.t =
   let ret = Hashtbl.create 0 in
   let add (key, builder) = Hashtbl.add ret key builder in
   List.iter add c11_keywords;
+  (* GNU extension: __int128_t and __uint128_t are predefined typedef names (see
+     Builtins.translate_builtin_typenames) *)
+  let declare_gnu_typedef_names () =
+    List.iter Lexer_feedback.declare_typedefname ["__int128_t"; "__uint128_t"] in
   let () = match conf.Config.lexicon with
   | C11 -> ()
-  | GNU11 -> List.iter add gnu11_extra_keywords
+  | GNU11 ->
+      List.iter add gnu11_extra_keywords;
+      declare_gnu_typedef_names ()
   | C23 -> List.iter add c23_extra_keywords
   | GNU23 ->
       List.iter add gnu11_extra_keywords;
-      List.iter add c23_extra_keywords
+      List.iter add c23_extra_keywords;
+      declare_gnu_typedef_names ()
   in
   if conf.cerb_keywords then
     List.iter add cerb_extra_keywords;

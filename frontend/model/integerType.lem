@@ -13,6 +13,7 @@ type integerBaseType [name = "^\\(\\|\\([a-z A-Z]+_\\)\\)ibty[0-9]*'?$"] =
  | Int_
  | Long
  | LongLong
+ | Int128 (* GNU extension: __int128 *)
    (* Things defined in the standard libraries *)
  | IntN_t of nat
  | Int_leastN_t of nat
@@ -49,16 +50,18 @@ let integerBaseTypeEqual ibty1 ibty2 =
         3
     | LongLong ->
         4
-    | IntN_t _ ->
+    | Int128 ->
         5
-    | Int_leastN_t  _ ->
+    | IntN_t _ ->
         6
-    | Int_fastN_t  _ ->
+    | Int_leastN_t _ ->
         7
-    | Intmax_t ->
+    | Int_fastN_t _ ->
         8
-    | Intptr_t ->
+    | Intmax_t ->
         9
+    | Intptr_t ->
+        10
   end in
   match (ibty1, ibty2) with
     | (IntN_t n1, IntN_t n2) ->
@@ -128,16 +131,18 @@ let setElemCompare_integerBaseType ibty1 ibty2 =
         3
     | LongLong ->
         4
-    | IntN_t _ ->
+    | Int128 ->
         5
-    | Int_leastN_t _ ->
+    | IntN_t _ ->
         6
-    | Int_fastN_t _ ->
+    | Int_leastN_t _ ->
         7
-    | Intmax_t ->
+    | Int_fastN_t _ ->
         8
-    | Intptr_t ->
+    | Intmax_t ->
         9
+    | Intptr_t ->
+        10
   end in
   match (ibty1, ibty2) with
     | (IntN_t n1, IntN_t n2) ->

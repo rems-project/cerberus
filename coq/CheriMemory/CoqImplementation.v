@@ -99,6 +99,7 @@ Module MorelloImpl : Implementation(AddressValue)
             | Int_ => 4
             | Long
             | LongLong => 8
+            | Int128 => 16
             | IntN_t n
             | Int_leastN_t n
             | Int_fastN_t n => max 1 (Nat.div n 8)
@@ -157,6 +158,7 @@ Module MorelloImpl : Implementation(AddressValue)
          | Int_ => 4
          | Long
          | LongLong => 8
+         | Int128 => 16
          | IntN_t n
          | Int_leastN_t n
          | Int_fastN_t n => max 1 (Nat.div n 8)

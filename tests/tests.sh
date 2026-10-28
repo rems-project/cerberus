@@ -300,6 +300,35 @@ citests=(
   0435-anonymous_init_designated_then_next.c
   0436-anonymous_init_union_first_named.c
   0437-anonymous_init_partial.c
+  0438-int128.c
+  0439-int128_add_overflow.undef.c
+  0440-int128_ull_plus_overflow.undef.c
+  0441-int128_shift_width.undef.c
+  0442-int128_shift_int_by_64.undef.c
+  0443-int128_div_overflow.undef.c
+  0444-int128_float_to_int_range.undef.c
+  0445-int128_long_int128.error.c
+  0446-int128_twice.error.c
+  0447-int128_generic_typedef.error.c
+  0448-int128_constant_too_large.error.c
+)
+
+# Cerberus flags for particular tests (e.g. the profile, for the tests of GNU
+# extensions). The entries are "<test name>:<cerberus flags>".
+# NOTE: this is not an associative array (declare -A) because the bash of macOS (3.2)
+# does not have them.
+test_flags=(
+  "0438-int128.c:--std=gnu11"
+  "0439-int128_add_overflow.undef.c:--std=gnu11"
+  "0440-int128_ull_plus_overflow.undef.c:--std=gnu11"
+  "0441-int128_shift_width.undef.c:--std=gnu11"
+  "0442-int128_shift_int_by_64.undef.c:--std=gnu11"
+  "0443-int128_div_overflow.undef.c:--std=gnu11"
+  "0444-int128_float_to_int_range.undef.c:--std=gnu11"
+  "0445-int128_long_int128.error.c:--std=gnu11"
+  "0446-int128_twice.error.c:--std=gnu11"
+  "0447-int128_generic_typedef.error.c:--std=gnu11"
+  "0448-int128_constant_too_large.error.c:--std=gnu11"
 )
 
 # TESTS THAT ARE KNOW TO FAIL (for example .error test for which we need to improve the message)

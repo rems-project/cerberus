@@ -84,6 +84,9 @@ module IntegerBaseTypeSort = struct
         Expr.mk_app g_ctx (List.nth fdecls 4) []
     | Intptr_t ->
         Expr.mk_app g_ctx (List.nth fdecls 5) []
+    | Int128 ->
+        (* TODO: the GNU extension __int128 *)
+        assert false
     | _ -> assert false
 end
 

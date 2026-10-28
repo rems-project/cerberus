@@ -26,6 +26,7 @@ let min_precision = function
   | Int_     -> 16
   | Long     -> 32
   | LongLong -> 64
+  | Int128   -> 128
   (* TODO: check the following *)
   | IntN_t n       -> n
   | Int_leastN_t n -> n
@@ -129,6 +130,8 @@ let min_implementation_signed_char =
         | Unsigned Long     -> 32
         | Signed   LongLong -> 63
         | Unsigned LongLong -> 64
+        | Signed   Int128   -> 127
+        | Unsigned Int128   -> 128
         | Signed (IntN_t n) -> n-1
         | Unsigned (IntN_t n) -> n
         | Signed (Int_leastN_t _)   ->
@@ -192,6 +195,8 @@ let min_implementation_unsigned_char =
         | Unsigned Long     -> 32
         | Signed   LongLong -> 63
         | Unsigned LongLong -> 64
+        | Signed   Int128   -> 127
+        | Unsigned Int128   -> 128
         | Signed (IntN_t n) -> n-1
         | Unsigned (IntN_t n) -> n
         | Signed (Int_leastN_t _)   ->

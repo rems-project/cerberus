@@ -1,0 +1,11 @@
+ci/0447-int128_generic_typedef.error.c:4:10: error: constraint violation: type 'unsigned __int128' in generic association compatible with previously specified type 'unsigned __int128'
+  return _Generic((unsigned __int128)0, unsigned __int128: 1, __uint128_t: 2);
+         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+§6.5.1.1#2, sentence 3: 
+2   A generic selection shall have no more than one default generic association. The type
+    name in a generic association shall specify a complete object type other than a variably
+    modified type. No two generic associations in the same generic selection shall specify
+    compatible types. The controlling expression of a generic selection shall have type
+    compatible with at most one of the types named in its generic association list. If a
+    generic selection has no default generic association, its controlling expression shall
+    have type compatible with exactly one of the types named in its generic association list.

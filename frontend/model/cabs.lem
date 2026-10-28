@@ -193,6 +193,7 @@ and cabs_type_specifier_ =
   | TSpec_unsigned
   | TSpec_Bool
   | TSpec_Complex
+  | TSpec_int128 (* GNU extension: __int128 *)
   | TSpec_Atomic of type_name (* §6.7.2.4 Atomic type specifiers, Syntax *)
   | TSpec_struct of Annot.attributes * maybe Symbol.identifier * maybe (list struct_declaration)
   | TSpec_union  of Annot.attributes * maybe Symbol.identifier * maybe (list struct_declaration)
@@ -403,6 +404,7 @@ type cabs_base_type_specifier =
   | BTSpec_unsigned
   | BTSpec_Bool
   | BTSpec_Complex
+  | BTSpec_int128 (* GNU extension: __int128 *)
 
 
 instance (Located cabs_expression)
@@ -503,6 +505,8 @@ instance (SetType cabs_base_type_specifier)
           9
       | BTSpec_Complex ->
           10
+      | BTSpec_int128 ->
+          11
     end in
     setElemCompare (ord bspecif1) (ord bspecif2)
 end

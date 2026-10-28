@@ -1,0 +1,11 @@
+ci/0448-int128_constant_too_large.error.c:4:16: error: integer constant cannot be represented by any type
+  __int128 x = 18446744073709551616;
+               ^~~~~~~~~~~~~~~~~~~~ 
+§6.4.4.1#6, sentence 5: 
+6   If an integer constant cannot be represented by any type in its list, it may have an
+    extended integer type, if the extended integer type can represent its value. If all of the
+    types in the list for the constant are signed, the extended integer type shall be signed. If
+    all of the types in the list for the constant are unsigned, the extended integer type shall be
+    unsigned. If the list contains both signed and unsigned types, the extended integer type
+    may be signed or unsigned. If an integer constant cannot be represented by any type in
+    its list and has no extended integer type, then the integer constant has no type.

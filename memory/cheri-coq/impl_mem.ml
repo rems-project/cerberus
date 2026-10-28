@@ -142,6 +142,7 @@ module CerbTagDefs = struct
     | Int_            -> Int_
     | Long            -> Long
     | LongLong        -> LongLong
+    | Int128          -> Int128
     | IntN_t n        -> IntN_t (Z.of_int n)
     | Int_leastN_t n  -> Int_leastN_t (Z.of_int n)
     | Int_fastN_t n   -> Int_fastN_t (Z.of_int n)
@@ -672,6 +673,7 @@ module CHERIMorello : Memory = struct
     | Int_            -> Int_
     | Long            -> Long
     | LongLong        -> LongLong
+    | Int128          -> Int128
     | IntN_t n        -> IntN_t (Z.to_int n)
     | Int_leastN_t n  -> Int_leastN_t (Z.to_int n)
     | Int_fastN_t n   -> Int_fastN_t (Z.to_int n)

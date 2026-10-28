@@ -26,6 +26,8 @@ let pp_integerBaseType_raw = function
       pp_ctor "Long"
   | LongLong ->
       pp_ctor "LongLong"
+  | Int128 ->
+      pp_ctor "Int128"
   | IntN_t n ->
       pp_ctor "IntN_t" ^^ P.brackets (!^ (string_of_int n))
   | Int_leastN_t n ->

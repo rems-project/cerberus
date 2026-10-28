@@ -116,6 +116,9 @@ let cerberus debug_level progress core_obj
       mk_config_with_profile
         ~backend_name:"Bmc"
         ~agnostic:false
+        (* NOTE: before changing this to a GNU profile, __int128 must be implemented
+           by BMC (see IntegerBaseTypeSort.mk_expr in bmc_sorts.ml, and ibt_list in
+           bmc_common.ml) *)
         ~profile:Profile.c11
         ~asm_keyword:false
         ~cerb_keywords:true

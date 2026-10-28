@@ -42,13 +42,25 @@ function doSkip {
 }
 
 
+# The cerberus flags given to a test by test_flags (tests.sh), or nothing
+function flagsOf {
+  for entry in "${test_flags[@]}"; do
+    if [[ ${entry%%:*} == $1 ]]; then
+      echo "${entry#*:}"
+      return
+    fi
+  done
+}
+
 function runTest {
   local file=$1; shift
   local ret
+  # the flags of this test, if it has some (see test_flags in tests.sh)
+  local flags=$(flagsOf $file)
   if [[ $file == *.syntax-only.c ]]; then
-    $CERB --nolibc --typecheck-core "$@" ci/$file > tmp/result 2> tmp/stderr
+    $CERB --nolibc --typecheck-core $flags "$@" ci/$file > tmp/result 2> tmp/stderr
   else
-    $CERB --nolibc --typecheck-core --exec --batch "$@" ci/$file 1> tmp/result 2> tmp/stderr
+    $CERB --nolibc --typecheck-core --exec --batch $flags "$@" ci/$file 1> tmp/result 2> tmp/stderr
   fi
   ret=$?
   if [[ $file == *.error.c || $file == *.syntax-only.c ]]; then

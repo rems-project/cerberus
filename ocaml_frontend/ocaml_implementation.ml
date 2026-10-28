@@ -150,8 +150,9 @@ module DefaultImpl = struct
     else
       Unsigned Int_
 
+  (* NOTE: this is the alignment of __int128 (GNU extension) *)
   let max_alignment =
-    8
+    16
   
   let type_alias_map =
     let n_t_aliases = function
@@ -189,6 +190,8 @@ module DefaultImpl = struct
             | Long
             | LongLong ->
                 8
+            | Int128 ->
+                16
             | IntN_t _
             | Int_leastN_t _
             | Int_fastN_t _
@@ -230,6 +233,8 @@ module DefaultImpl = struct
             | Long
             | LongLong ->
                 8
+            | Int128 ->
+                16
             | IntN_t _
             | Int_leastN_t _
             | Int_fastN_t _

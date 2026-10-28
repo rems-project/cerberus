@@ -25,6 +25,7 @@ let keywords =
       ("float",       T.FLOAT      );
       ("int",         T.INT        );
       ("long",        T.LONG       );
+      ("__int128",    T.INT128     );
       ("short",       T.SHORT      );
       ("signed",      T.SIGNED     );
       ("struct",      T.STRUCT     );

@@ -147,6 +147,7 @@ let string_of_integerBaseType = function
  | Int_           -> "int"
  | Long           -> "long"
  | LongLong       -> "long long"
+ | Int128         -> "__int128"
  | IntN_t n       -> "int" ^ string_of_int n ^ "_t"
  | Int_leastN_t n -> "int_least" ^ string_of_int n ^ "_t"
  | Int_fastN_t n  -> "int_fast" ^ string_of_int n ^ "_t"
@@ -159,6 +160,7 @@ let macro_string_of_integerBaseType = function
  | Int_           -> "INT"
  | Long           -> "LONG"
  | LongLong       -> "LLONG"
+ | Int128         -> "INT128" (* NOTE: GCC/clang do not actually define these macros *)
  | IntN_t n       -> "INT" ^ string_of_int n
  | Int_leastN_t n -> "INT_LEAST" ^ string_of_int n
  | Int_fastN_t n  -> "INT_FAST" ^ string_of_int n

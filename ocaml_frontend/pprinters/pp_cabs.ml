@@ -454,9 +454,11 @@ and dtree_of_cabs_type_specifier (TSpec (_, tspec)) =
     | TSpec_unsigned ->
         Dleaf (pp_ctor "TSpec_unsigned")
     | TSpec_Bool ->
-        Dleaf (pp_ctor "TSpec__Bool")
+        Dleaf (pp_ctor "TSpec_Bool")
     | TSpec_Complex ->
-        Dleaf (pp_ctor "TSpec__Complex")
+        Dleaf (pp_ctor "TSpec_Complex")
+    | TSpec_int128 ->
+        Dleaf (pp_ctor "TSpec_int128")
     | TSpec_Atomic tyname ->
         Dnode (pp_ctor "TSpec_Atomic", [dtree_of_type_name tyname])
     | TSpec_struct (attrs, id_opt, s_decls_opt) ->

@@ -6,6 +6,7 @@ Inductive integerBaseType : Type :=
  | Int_: integerBaseType
  | Long: integerBaseType
  | LongLong: integerBaseType
+ | Int128: integerBaseType (* GNU extension: __int128 *)
    (* Things defined in the standard libraries *)
  | IntN_t:  nat  -> integerBaseType
  | Int_leastN_t:  nat  -> integerBaseType

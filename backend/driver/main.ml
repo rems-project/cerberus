@@ -106,6 +106,9 @@ let cerberus debug_level progress core_obj
   Cerb_runtime.specified_runtime := runtime_path_opt;
   let cpp_cmd =
     let cpp_cmd = if syntax_only then cpp_cmd ^ " -D__cerb_syntax_only__" else cpp_cmd in
+    (* NOTE: the macros given with -D come last (they can redefine the ones of the
+       profile) *)
+    let macros = Pipeline.Profile.predefined_macros std @ macros in
     create_cpp_cmd cpp_cmd nostdinc macros macros_undef incl_dirs incl_files nolibc
   in
   let args = match args_opt with

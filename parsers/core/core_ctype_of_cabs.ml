@@ -52,6 +52,7 @@ type base =
   | Base_bool
   | Base_char
   | Base_int
+  | Base_int128 (* GNU extension: __int128 *)
   | Base_float
   | Base_double
   (* a struct or union type, or a typedef name: no other specifier can come with these *)
@@ -98,7 +99,7 @@ let add_specifier loc (seen: seen_specifiers) (TSpec (_, spec))
     invalid loc "invalid combination of type specifiers" in
   let add_sign sign =
     match seen with
-    | { sign= None; base= (None | Some (Base_char | Base_int)); _ } ->
+    | { sign= None; base= (None | Some (Base_char | Base_int | Base_int128)); _ } ->
         Ok { seen with sign= Some sign }
     | _ ->
         bad () in
@@ -109,7 +110,7 @@ let add_specifier loc (seen: seen_specifiers) (TSpec (_, spec))
           false
       | (Base_int, _) ->
           true
-      | (Base_char, { length; _ }) ->
+      | ((Base_char | Base_int128), { length; _ }) ->
           Option.is_none length
       | (Base_double, { sign; length; _ }) ->
           (* `double` and `long double` *)
@@ -147,6 +148,8 @@ let add_specifier loc (seen: seen_specifiers) (TSpec (_, spec))
       add_base Base_char
   | TSpec_int ->
       add_base Base_int
+  | TSpec_int128 ->
+      add_base Base_int128
   | TSpec_float ->
       add_base Base_float
   | TSpec_double ->
@@ -194,6 +197,8 @@ let ctype_of_seen_specifiers loc (seen: seen_specifiers) : (ctype, error) result
       Ok (Ctype ([], Basic (Integer Char)))
   | { base= Some Base_char; sign= Some _; _ } ->
       Ok (mk_integer Ichar)
+  | { base= Some Base_int128; _ } ->
+      Ok (mk_integer Int128)
   | { base= Some Base_float; _ } ->
       Ok (mk_floating Float)
   | { base= Some Base_double; length= None; _ } ->
