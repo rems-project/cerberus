@@ -563,8 +563,6 @@ let rec pp_expression_aux mk_pp_annot a_expr =
             !^ "assert" ^^ P.parens (pp e)
         | AilEoffsetof (ty, ident) ->
             !^ "offsetof" ^^ P.parens (pp_ctype no_qualifiers ty ^^ P.comma ^^^ Pp_symbol.pp_identifier ident)
-        | AilEgeneric (e, _, gas) ->
-            pp_keyword "_Generic" ^^ P.parens (pp e ^^ P.comma ^^^ comma_list (pp_generic_association_aux mk_pp_annot) gas)
         | AilEarray (_, ty, e_opts) ->
             let f i e_opt =
               P.brackets (!^ (string_of_int i)) ^^ P.equals ^^^
@@ -644,12 +642,6 @@ let rec pp_expression_aux mk_pp_annot a_expr =
             pp_ail_keyword "INVALID"
       )) in
   pp None a_expr
-
-and pp_generic_association_aux pp_annot = function
-  | AilGAtype (qs, ty, e) ->
-      pp_ctype qs ty ^^ P.colon ^^^ pp_expression_aux pp_annot e
-  | AilGAdefault e ->
-      pp_keyword "default" ^^ P.colon ^^^ pp_expression_aux pp_annot e
 
 
 and pp_statement_aux pp_annot ~bs {attrs= Annot.Attrs attrs; node; _} =
@@ -1076,7 +1068,6 @@ let pp_genTypeCategory = function
      !^ "GenRValueType" ^^ P.brackets (pp_genType gty)
 
 let pp_expression e = pp_expression_aux (fun _ d -> d) e
-let pp_generic_association ga = pp_generic_association_aux (fun _ d -> d) ga
 let pp_statement ?(bs=[]) s = pp_statement_aux (fun _ d -> d) ~bs s
 
 

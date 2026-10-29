@@ -1,0 +1,5 @@
+ci/0404-generic_unselected_violation.error.c:3:37: error: constraint violation: the * operator expects a pointer operand
+  return _Generic(1, int: 1, long: *2); // the other associations are still typed
+                                   ^~ 
+§6.5.3.2#2: 
+2   The operand of the unary * operator shall have pointer type.

@@ -257,6 +257,17 @@ citests=(
   0392-modifiable_const_array_member.error.c
   0393-modifiable_const_flexible_member.error.c
   0394-modifiable_ok.c
+  0395-generic_selection.c
+  0396-generic_constant_expression.c
+  0397-generic_result_category.c
+  0398-generic_no_match.error.c
+  0399-generic_multiple_default.error.c
+  0400-generic_compatible_associations.error.c
+  0401-generic_incomplete_type.error.c
+  0402-generic_function_type.error.c
+  0403-generic_multiple_match.error.c
+  0404-generic_unselected_violation.error.c
+  0405-generic_non_constant_result.error.c
 )
 
 # TESTS THAT ARE KNOW TO FAIL (for example .error test for which we need to improve the message)

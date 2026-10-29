@@ -1,0 +1,11 @@
+ci/0402-generic_function_type.error.c:3:10: error: constraint violation: type 'signed int ()(void)' in generic association not an object type
+  return _Generic(1, int: 1, int (void): 2);
+         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
+§6.5.1.1#2, sentence 2: 
+2   A generic selection shall have no more than one default generic association. The type
+    name in a generic association shall specify a complete object type other than a variably
+    modified type. No two generic associations in the same generic selection shall specify
+    compatible types. The controlling expression of a generic selection shall have type
+    compatible with at most one of the types named in its generic association list. If a
+    generic selection has no default generic association, its controlling expression shall
+    have type compatible with exactly one of the types named in its generic association list.

@@ -1,0 +1,10 @@
+ci/0405-generic_non_constant_result.error.c:5:27: error: constraint violation: expression is not an integer constant expression
+    case _Generic(1, int: x, default: 2):
+                          ^ 
+§6.8.4.2#3, sentence 1: 
+3   The expression of each case label shall be an integer constant expression and no two of
+    the case constant expressions in the same switch statement shall have the same value
+    after conversion. There may be at most one default label in a switch statement.
+    (Any enclosed switch statement may have a default label or case constant
+    expressions with values that duplicate case constant expressions in the enclosing
+    switch statement.)

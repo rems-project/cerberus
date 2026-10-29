@@ -106,10 +106,10 @@ let string_of_constraint_violation = function
       "type '" ^ string_of_ctype ~qs ty ^ "' in generic association is a variably modified type"
   | GenericSelectionOverlapping ((qs1, ty1), (qs2, ty2)) ->
       "type '" ^ string_of_ctype ~qs:qs2 ty2 ^ "' in generic association compatible with previously specified type '" ^ string_of_ctype ~qs:qs1 ty1 ^ "'"
-  | GenericSelectionMultipleMatch gty ->
-      "type '" ^ string_of_gentype gty ^ "' in generic selection has multiple matches"
-  | GenericSelectionNoMatch gty ->
-      "type '" ^ string_of_gentype gty ^ "' in generic selection no matche"
+  | GenericSelectionMultipleMatch ty ->
+      "type '" ^ string_of_ctype ty ^ "' in generic selection has multiple matches"
+  | GenericSelectionNoMatch ty ->
+      "type '" ^ string_of_ctype ty ^ "' in generic selection no matche"
   | FunctionCallIncompleteReturnType ty ->
       "calling function with incomplete return type '" ^ string_of_ctype ty ^ "'"
   | FunctionCallArrayReturnType ty ->

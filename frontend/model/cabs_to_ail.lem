@@ -70,6 +70,26 @@ let inline typecheckAil expr = typecheckAil_with_ctx GenTyping.CTXother expr
 let inline typecheckAil_promoted expr =
   typecheckAil_promoted_with_ctx GenTyping.CTXother expr
 
+(* Typechecks the Ail expression as an rvalue, after the lvalue, array and function
+ * conversions (STD §6.3.2.1#2-4), as the Ail typing does for the operands of most
+ * operators, and returns its type. *)
+let typecheckAil_rvalue expr =
+  E.get_impl                    >>= fun impl       ->
+  let int_impl = Implementation.integerImpl impl in
+  E.read_config                 >>= fun conf       ->
+  E.get_sigma_sofar             >>= fun sigm       ->
+  E.get_gamma_sofar             >>= fun gamm       ->
+  E.get_current_return_type_opt >>= fun ret_ty_opt ->
+  E.return begin
+    let m =
+      ErrorMonad.bind
+        (GenTyping.annotate_rvalue (fun loc ->
+          GenTyping.annotate_block loc ret_ty_opt) sigm gamm expr)
+        (fun (a_expr, gty) ->
+          GenTypesAux.interpret_genType (Loc.locOf a_expr) int_impl gty) in
+    ErrorMonad.runErrorMonad conf impl m
+  end
+
 
 
 (* STD §6.9.2#2, sentence 1 *)
@@ -649,7 +669,6 @@ let rec is_integer_constant_expression is_constraint (AnnotatedExpression () _ l
     | AilEstr _ ->
         E.return false
 (*
-    | AilEgeneric of expression 'a * list (generic_association 'a)
     | AilEarray of bool * ctype * list (maybe (expression 'a))
     | AilEstruct of Symbol.sym * list (Symbol.identifier * maybe (expression 'a)) (* tag, pairs of member id, expression *)
     | AilEunion of Symbol.sym * Symbol.identifier * maybe (expression 'a)
@@ -1407,15 +1426,33 @@ List.all (function
 
 
 
+(* A desugared generic association (STD §6.5.1.1#1): the type name ([Nothing] for the
+ * default association) and the expression. *)
+type generic_association = <|
+  ga_type: maybe (Ctype.qualifiers * Ctype.ctype);
+  ga_expr: expression unit
+|>
+
+(* [find_compatible_generic_association int_impl (qs, ty) gas] returns the type name of
+ * the first element of [gas] that is compatible with [ty] *)
+val find_compatible_generic_association:
+  IntegerImpl.implementation ->
+  (Ctype.qualifiers * Ctype.ctype) ->
+  list generic_association ->
+  maybe (Ctype.qualifiers * Ctype.ctype)
 let rec find_compatible_generic_association int_impl (qs, ty) = function
-  | [] -> Nothing
-  | AilGAtype qs' ty' _ :: gs' ->
-      if AilTypesAux.are_compatible int_impl (qs, ty) (qs', ty') then
-        Just (qs', ty')
-      else
-        find_compatible_generic_association int_impl (qs, ty) gs'
-  | AilGAdefault _ :: gs' ->
-      find_compatible_generic_association int_impl (qs, ty) gs'
+  | [] ->
+      Nothing
+  | ga :: gas' ->
+      match ga.ga_type with
+        | Just (qs', ty') ->
+            if AilTypesAux.are_compatible int_impl (qs, ty) (qs', ty') then
+              Just (qs', ty')
+            else
+              find_compatible_generic_association int_impl (qs, ty) gas'
+        | Nothing ->
+            find_compatible_generic_association int_impl (qs, ty) gas'
+      end
 end
 
 let invalid_generic_association loc qs_ty kind =
@@ -2527,40 +2564,81 @@ STD_ "§6.5.1#2" $
     | CabsEstring lit ->
         AnnotatedExpression () [] loc <$> E.return (AilEstr $ translate_cabs_string_literal lit)
     | CabsEgeneric e gas ->
-        desugar_expression e >>= fun d_e ->
-        E.foldlM (fun (seen_default, acc) ga ->
-          match ga with
-            | GA_type tyname e ->
-                desugar_type_name tyname >>= fun (qs, ty) ->
-                E.is_complete_object ty >>= fun is_complete_object ->
-                if not (AilTypesAux.is_object ty) then
-                  invalid_generic_association loc (qs, ty) InvalidGenericAssociation_not_object
-                else if not is_complete_object then
-                  invalid_generic_association loc (qs, ty) InvalidGenericAssociation_incomplete
-                else if AilTypesAux.is_vla ty then
-                  invalid_generic_association loc (qs, ty) InvalidGenericAssociation_VLA
-                else E.get_impl >>= fun impl ->
-                match
-                  find_compatible_generic_association
-                    (Implementation.integerImpl impl) (qs, ty) acc
-                with
-                  | Just (qs', ty') ->
-                      E.constraint_violation loc (GenericSelectionOverlapping (qs', ty') (qs, ty))
-                  | Nothing ->
-                      desugar_expression e >>= fun d_e ->
-                      E.return (seen_default, AilGAtype qs ty d_e :: acc)
-                end
-            | GA_default e ->
-                if seen_default then
-                  E.constraint_violation loc GenericSelectionMultipleDefault
-                else
-                  desugar_expression e >>= fun d_e ->
-                  E.return (true, AilGAdefault d_e :: acc)
+        (* The generic selection is resolved here, and replaced by its result expression
+         * following §6.5.1.1#3 and §6.5.1.1#4.
+         * The controlling expression and the other associations are dropped, but they are
+         * typed first, so that their constraint violations are still reported. *)
+        fail_if_agnostic loc "_Generic() is not supported" begin
+          E.get_impl >>= fun impl ->
+          let int_impl = Implementation.integerImpl impl in
+          desugar_expression e >>= fun d_e ->
+          (* the type of the controlling expression, after the lvalue, array and function
+             conversions *)
+          typecheckAil_rvalue d_e >>= function
+            | Left (loc', tcause) -> E.fail_ailtyping loc' tcause
+            | Right ty            -> E.return ty
+          end >>= fun ctrl_ty ->
+          (* STD §6.5.1.1#2, sentences 1 to 3 *)
+          E.foldlM (fun (seen_default, acc) ga ->
+            match ga with
+              | GA_type tyname e ->
+                  desugar_type_name tyname >>= fun (qs, ty) ->
+                  E.is_complete_object ty >>= fun is_complete_object ->
+                  if not (AilTypesAux.is_object ty) then
+                    invalid_generic_association loc (qs, ty)
+                      InvalidGenericAssociation_not_object
+                  else if not is_complete_object then
+                    invalid_generic_association loc (qs, ty)
+                      InvalidGenericAssociation_incomplete
+                  else if AilTypesAux.is_vla ty then
+                    invalid_generic_association loc (qs, ty) InvalidGenericAssociation_VLA
+                  else
+                    match find_compatible_generic_association int_impl (qs, ty) acc with
+                      | Just (qs', ty') ->
+                          E.constraint_violation loc
+                            (GenericSelectionOverlapping (qs', ty') (qs, ty))
+                      | Nothing ->
+                          desugar_expression e >>= fun d_e ->
+                          E.return
+                            (seen_default, <| ga_type= Just (qs, ty); ga_expr= d_e |> :: acc)
+                    end
+              | GA_default e ->
+                  if seen_default then
+                    E.constraint_violation loc GenericSelectionMultipleDefault
+                  else
+                    desugar_expression e >>= fun d_e ->
+                    E.return (true, <| ga_type= Nothing; ga_expr= d_e |> :: acc)
+            end
+          ) (false, []) gas >>= fun (_, rev_d_gas) ->
+          let d_gas = List.reverse rev_d_gas in
+          E.mapM_ (fun d_ga ->
+            typecheckAil d_ga.ga_expr >>= function
+              | Left (loc', tcause) -> E.fail_ailtyping loc' tcause
+              | Right _             -> E.return ()
+            end
+          ) d_gas >>= fun () ->
+          (* STD §6.5.1.1#2, sentences 4 and 5 *)
+          let is_selected d_ga =
+            match d_ga.ga_type with
+              | Just (qs, ty) ->
+                  AilTypesAux.are_compatible int_impl (qs, ty) (Ctype.no_qualifiers, ctrl_ty)
+              | Nothing ->
+                  false
+            end in
+          match
+            ( List.filter is_selected d_gas
+            , List.find (fun d_ga -> isNothing d_ga.ga_type) d_gas )
+          with
+            | ([d_ga], _) ->
+                E.return d_ga.ga_expr
+            | ([], Just d_ga) ->
+                E.return d_ga.ga_expr
+            | ([], Nothing) ->
+                E.constraint_violation loc (GenericSelectionNoMatch ctrl_ty)
+            | (_ :: _, _) ->
+                E.constraint_violation loc (GenericSelectionMultipleMatch ctrl_ty)
           end
-        ) (false, []) gas >>= fun (default_opt, d_gas) ->
-        (* The compability of the controlling expression with exactly one
-           AilGAtype is checked during Ail typing *)
-        E.return (AnnotatedExpression () [] loc (AilEgeneric d_e Nothing d_gas))
+        end
 
     | CabsEsubscript e1 e2 ->
         AnnotatedExpression () [] loc <$> (
