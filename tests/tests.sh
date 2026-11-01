@@ -329,6 +329,7 @@ citests=(
   0469-local_label_goto_from_outside.error.c
   0470-local_label_iso.c
   0471-local_label_not_first.error.c
+  0472-gnu_attributes.c
 )
 
 # Cerberus flags for particular tests (e.g. the profile, for the tests of GNU
@@ -363,6 +364,7 @@ test_flags=(
   "0468-local_label_duplicate_definition.error.c:--std=gnu11"
   "0469-local_label_goto_from_outside.error.c:--std=gnu11"
   "0471-local_label_not_first.error.c:--std=gnu11"
+  "0472-gnu_attributes.c:--std=gnu11"
 )
 
 # TESTS THAT ARE KNOW TO FAIL (for example .error test for which we need to improve the message)

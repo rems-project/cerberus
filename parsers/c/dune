@@ -11,7 +11,6 @@
 (menhir
  (flags (--external-tokens Tokens --exn-carries-state --strict
         ; the C23 and GNU keywords that the grammar does not yet use
-        --unused-token ATTRIBUTE
         --unused-token BITINT
         --unused-token CONSTEXPR
         --unused-token DECIMAL32

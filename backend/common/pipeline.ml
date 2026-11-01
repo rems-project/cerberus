@@ -164,6 +164,7 @@ let c_frontend ?(cn_init_scope=Cn_desugaring.empty_init)
   let module C_parser_driver = C_parser_driver.Make(
     struct
       let allow_extra_semicolon = conf.Config.allow_extra_semicolon
+      let warn_dropped_gnu_attributes = conf.Config.warn_dropped_gnu_attributes
       let cerb_conf = conf
     end
   ) in
@@ -742,6 +743,7 @@ let mk_config
   ~cerb_keywords
   ~cerb_builtins
   ~allow_extra_semicolon
+  ~warn_dropped_gnu_attributes
   ~ignore_bitfields
   ~non_atomic_function_return_types
   ~allow_non_constant_offsetof_designator
@@ -768,6 +770,7 @@ let mk_config
       then '$'
       else '@';
     allow_extra_semicolon;
+    warn_dropped_gnu_attributes;
     ignore_bitfields;
     non_atomic_function_return_types;
     allow_non_constant_offsetof_designator;
@@ -801,6 +804,7 @@ let mk_config_with_profile
   ~asm_keyword
   ~cerb_keywords
   ~cerb_builtins
+  ~warn_dropped_gnu_attributes
   ~ignore_bitfields
   ~allow_distinct_ptr_types_comparison
   ~execution_mode
@@ -823,6 +827,7 @@ let mk_config_with_profile
       then '$'
       else '@';
     allow_extra_semicolon= profile.Profile.allow_extra_semicolon;
+    warn_dropped_gnu_attributes;
     ignore_bitfields;
     non_atomic_function_return_types= profile.Profile.non_atomic_function_return_types;
     allow_non_constant_offsetof_designator= profile.Profile.allow_non_constant_offsetof_designator;

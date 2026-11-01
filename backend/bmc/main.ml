@@ -123,6 +123,7 @@ let cerberus debug_level progress core_obj
         ~asm_keyword:false
         ~cerb_keywords:true
         ~cerb_builtins:true
+        ~warn_dropped_gnu_attributes:true
         ~ignore_bitfields:false
         ~allow_distinct_ptr_types_comparison
         ~execution_mode

@@ -87,6 +87,37 @@ let opt_magic_to_opt_attrs = function
   | None -> None
   | Some magic -> Some (magic_to_attrs [magic])
 
+(* GNU attributes are parsed and then discarded (the Cabs does not yet record them). When
+ * Config.warn_dropped_gnu_attributes is set, this shows a warning for the ones that
+ * change the meaning of a program
+ * (https://gcc.gnu.org/onlinedocs/gcc/Common-Attributes.html):
+ *   - the representation of types and objects;
+ *   - the type rules;
+ *   - code that is run implicitly;
+ *   - what a declaration means across translation units.
+ * As in GCC, a name can be written with two underscores before and after it. *)
+let meaningful_gnu_attributes =
+  [ "aligned"; "packed"; "mode"; "vector_size"; "scalar_storage_order"; "hardbool"
+  ; "may_alias"; "transparent_union"
+  ; "cleanup"; "constructor"; "destructor"; "returns_twice"
+  ; "alias"; "weak"; "weakref"; "ifunc"; "common"; "nocommon"; "gnu_inline" ]
+
+let warn_ignored_gnu_attribute startpos endpos = function
+  | Some (Symbol.Identifier (_, str)) ->
+      let n = String.length str in
+      let name =
+        if n > 4 && String.sub str 0 2 = "__" && String.sub str (n - 2) 2 = "__" then
+          String.sub str 2 (n - 4)
+        else
+          str in
+      if M.warn_dropped_gnu_attributes && List.mem name meaningful_gnu_attributes then
+        prerr_endline (Pp_errors.make_message
+                        (region (startpos, endpos) noCursor)
+                        Errors.(C_PARSING (Cparser_ignored_gnu_attribute name))
+                        Warning)
+  | None ->
+      ()
+
 (* use this to show a warning when a NON-STD 'extra' semicolon was parsed *)
 let warn_extra_semicolon pos ctx =
   if not M.allow_extra_semicolon then
@@ -291,6 +322,7 @@ let warn_extra_semicolon pos ctx =
 %type<Cabs.cabs_statement>
   statement labeled_statement compound_statement expression_statement
   selection_statement iteration_statement jump_statement
+  no_leading_gnu_attribute_statement
 
 %type<Cabs.cabs_statement list>
   block_item_list
@@ -315,6 +347,7 @@ let warn_extra_semicolon pos ctx =
 %parameter<
   M : sig
     val allow_extra_semicolon: bool
+    val warn_dropped_gnu_attributes: bool
   end
 >
 
@@ -846,6 +879,19 @@ declaration:
 | attr= attribute_specifier_sequence decspecs= declaration_specifiers_typedef
     idecls_opt= init_declarator_list(declarator_typedefname)? SEMICOLON
     { Declaration_base (to_attrs (Some attr), decspecs, opt_to_rev_list idecls_opt) }
+(* GNU extension: attributes before the declaration specifiers. They are not
+ * allowed in no_leading_attribute_declaration, which is used for the
+ * declaration list of a K&R function definition: there they would conflict
+ * with the attributes after the declarator of a declaration (GCC parses them
+ * as such, and then rejects the function definition). *)
+| attr_opt= ioption(attribute_specifier_sequence) gnu_attributes
+    decspecs= declaration_specifiers
+    idecls_opt= init_declarator_list(declarator_varname)? SEMICOLON
+    { Declaration_base (to_attrs attr_opt, decspecs, opt_to_rev_list idecls_opt) }
+| attr_opt= ioption(attribute_specifier_sequence) gnu_attributes
+    decspecs= declaration_specifiers_typedef
+    idecls_opt= init_declarator_list(declarator_typedefname)? SEMICOLON
+    { Declaration_base (to_attrs attr_opt, decspecs, opt_to_rev_list idecls_opt) }
 | attribute_declaration
     { (*TODO: this is a dummy declaration*)
       let loc = region($startpos, $endpos) (pointCursor $startpos) in
@@ -861,14 +907,21 @@ declaration_ext:
     { xs_decl }
 ;
 
+(* GNU extension: attributes can follow any declaration specifier. Those
+ * before the first one are in declaration, function_definition1 and
+ * parameter_declaration. *)
 declaration_specifier:
 | sc= storage_class_specifier ioption(attribute_specifier_sequence)
-    { { empty_specs with storage_classes=      [sc]; } }
+  ioption(gnu_attributes)
+    { { empty_specs with storage_classes= [sc]; } }
 | tq= type_qualifier ioption(attribute_specifier_sequence)
-    { { empty_specs with type_qualifiers=      [tq]; } }
+  ioption(gnu_attributes)
+    { { empty_specs with type_qualifiers= [tq]; } }
 | fs= function_specifier ioption(attribute_specifier_sequence)
-    { { empty_specs with function_specifiers=  [fs]; } }
+  ioption(gnu_attributes)
+    { { empty_specs with function_specifiers= [fs]; } }
 | als= alignment_specifier ioption(attribute_specifier_sequence)
+  ioption(gnu_attributes)
     { { empty_specs with alignment_specifiers= [als]; } }
 ;
 
@@ -880,9 +933,9 @@ declaration_specifiers:
 ;
 
 declaration_specifiers_typedef:
-| ts_specs= list_eq1_eq1(TYPEDEF,attribute_type_specifier_unique,
+| ts_specs= list_eq1_eq1(attribute_typedef,attribute_type_specifier_unique,
                          declaration_specifier)
-| ts_specs= list_eq1_ge1(TYPEDEF,attribute_type_specifier_nonunique,
+| ts_specs= list_eq1_ge1(attribute_typedef,attribute_type_specifier_nonunique,
                          declaration_specifier)
     { let (_, ts, ss) = ts_specs in
       let specs = concat_specs ss in
@@ -890,19 +943,22 @@ declaration_specifiers_typedef:
                    type_specifiers= ts; } }
 ;
 
+(* GNU extension: attributes before an non-initial init-declarator applied to the
+ * identifier of that init-declarator *)
 init_declarator_list(declarator): (* NOTE: the list is in reverse *)
 | idecl= init_declarator(declarator)
     { [idecl] }
 | idecls= init_declarator_list(declarator)
-    COMMA idecl= init_declarator(declarator)
+    COMMA ioption(gnu_attributes) idecl= init_declarator(declarator)
     { idecl::idecls }
 ;
 
+(* GNU extension: the optional attributes apply to the identifier of the declarator *)
 init_declarator(declarator):
-| decl= declarator ioption(asm_register)
+| decl= declarator ioption(asm_register) ioption(gnu_attributes)
     { InitDecl (region ($startpos, $endpos) noCursor,
                 LF.cabs_of_declarator decl, None) }
-| decl= declarator ioption(asm_register) EQ init= initializer_
+| decl= declarator ioption(asm_register) ioption(gnu_attributes) EQ init= initializer_
     { InitDecl (region ($startpos, $endpos) noCursor,
                 LF.cabs_of_declarator decl, Some init) }
 ;
@@ -920,6 +976,12 @@ storage_class_specifier:
     { SC_auto }
 | REGISTER
     { SC_register }
+;
+
+(* GNU extension: attributes after typedef *)
+attribute_typedef:
+| TYPEDEF ioption(gnu_attributes)
+    { () }
 ;
 
 (* §6.7.2 Type specifiers *)
@@ -946,8 +1008,13 @@ type_specifier_nonunique:
     { TSpec (region ($startpos, $endpos) noCursor, TSpec_int128) }
 ;
 
+(* GNU extension: after a type specifier GCC reads the GNU attributes before the C23
+ * ones (the other order is the one accepted before GNU attributes were added; clang
+ * accepts both) *)
 attribute_type_specifier_nonunique:
 | ty= type_specifier_nonunique ioption(attribute_specifier_sequence)
+  ioption(gnu_attributes)
+| ty= type_specifier_nonunique gnu_attributes attribute_specifier_sequence
     { ty }
 ;
 
@@ -977,21 +1044,26 @@ type_specifier_unique:
     { TSpec (region ($startpos, $endpos) noCursor, TSpec_auto_type) }
 ;
 
+(* GNU extension: the attributes after a type specifier include those after
+ * the closing brace of a struct, union or enum specifier *)
 attribute_type_specifier_unique:
 | ty= type_specifier_unique ioption(attribute_specifier_sequence)
+  ioption(gnu_attributes)
+| ty= type_specifier_unique gnu_attributes attribute_specifier_sequence
     { ty }
 ;
 
 (* §6.7.2.1 Structure and union specifiers *)
+(* GNU extension: attributes after the struct or union keyword *)
 struct_or_union_specifier:
-| ctor= struct_or_union attr_opt= attribute_specifier_sequence?
+| ctor= struct_or_union attr_opt= attribute_specifier_sequence? ioption(gnu_attributes)
     iopt= general_identifier? LBRACE has_extra= boption(SEMICOLON+) rev_decls= struct_declaration_list RBRACE
     { if has_extra then warn_extra_semicolon $startpos(has_extra) INSIDE_STRUCT;
       ctor (to_attrs attr_opt) iopt (Some (List.rev rev_decls)) $endpos }
-| ctor= struct_or_union attr_opt= attribute_specifier_sequence?
+| ctor= struct_or_union attr_opt= attribute_specifier_sequence? ioption(gnu_attributes)
     i= general_identifier
     { ctor (to_attrs attr_opt) (Some i) None $endpos }
-| ctor= struct_or_union attr_opt= attribute_specifier_sequence?
+| ctor= struct_or_union attr_opt= attribute_specifier_sequence? ioption(gnu_attributes)
     iopt= general_identifier? LBRACE RBRACE
     (* GCC extension *)
     (* TODO: forbid union *)
@@ -1027,37 +1099,49 @@ struct_declaration:
     { decl }
 ;
 
+(* GNU extension: attributes anywhere in the list, as in GCC's grammar
+ *   specifier-qualifier-list:
+ *     ...
+ *     gnu-attributes specifier-qualifier-list[opt]
+ * Those before the first element are here, the others follow each element. *)
 specifier_qualifier_list:
-| tspecs_tquals= list_tuple3_eq1 (attribute_type_specifier_unique,
+| ioption(gnu_attributes)
+  tspecs_tquals= list_tuple3_eq1 (attribute_type_specifier_unique,
                                   attribute_type_qualifier,
                                   attribute_alignment_specifier)
-| tspecs_tquals= list_tuple3_ge1 (attribute_type_specifier_nonunique,
+| ioption(gnu_attributes)
+  tspecs_tquals= list_tuple3_ge1 (attribute_type_specifier_nonunique,
                                   attribute_type_qualifier,
                                   attribute_alignment_specifier)
     { tspecs_tquals }
 ;
 
+(* GNU extension: attributes before a struct-declarator other than the first *)
 struct_declarator_list: (* NOTE: the list is in reverse *)
 | sdelctor= struct_declarator
     { [sdelctor] }
-| sdecltors= struct_declarator_list COMMA sdecltor= struct_declarator
+| sdecltors= struct_declarator_list COMMA ioption(gnu_attributes)
+  sdecltor= struct_declarator
     { sdecltor::sdecltors }
 ;
 
+(* GNU extension: attributes after a struct-declarator *)
 struct_declarator:
-| decltor= declarator
+| decltor= declarator ioption(gnu_attributes)
     { SDecl_simple (LF.cabs_of_declarator decltor) }
-| decltor_opt= declarator? COLON expr= constant_expression
+| decltor_opt= declarator? COLON expr= constant_expression ioption(gnu_attributes)
     { SDecl_bitfield (Option.map LF.cabs_of_declarator decltor_opt, expr) }
 ;
 
 (* §6.7.2.2 Enumeration specifiers *)
+(* GNU extension: attributes after the enum keyword *)
 enum_specifier:
-| ENUM ioption(attribute_specifier_sequence) iopt= general_identifier?
-  LBRACE enums= enumerator_list COMMA? RBRACE
+| ENUM ioption(attribute_specifier_sequence) ioption(gnu_attributes)
+  iopt= general_identifier? LBRACE enums= enumerator_list COMMA? RBRACE
     { TSpec (region ($startpos, $endpos) noCursor,
              TSpec_enum (iopt, Some (List.rev enums))) }
-| ENUM ioption(attribute_specifier_sequence) i= general_identifier
+| ENUM ioption(attribute_specifier_sequence) ioption(gnu_attributes)
+  i= general_identifier
     { TSpec (region ($startpos, $endpos) noCursor,
              TSpec_enum (Some i, None)) }
 ;
@@ -1069,11 +1153,13 @@ enumerator_list: (* NOTE: the list is in reverse *)
     { enum::enums }
 ;
 
+(* GNU extension: attributes applied to an enumeration constant they follow *)
 enumerator:
 | enum_cst= enumeration_constant ioption(attribute_specifier_sequence)
+  ioption(gnu_attributes)
     { (enum_cst, None) }
 | enum_cst= enumeration_constant ioption(attribute_specifier_sequence)
-    EQ expr= constant_expression
+  ioption(gnu_attributes) EQ expr= constant_expression
     { (enum_cst, Some expr) }
 ;
 
@@ -1097,6 +1183,7 @@ type_qualifier:
 
 attribute_type_qualifier:
   tqual= type_qualifier ioption(attribute_specifier_sequence)
+  ioption(gnu_attributes)
     { tqual }
 ;
 
@@ -1118,6 +1205,7 @@ alignment_specifier:
 
 attribute_alignment_specifier:
   aspec= alignment_specifier ioption(attribute_specifier_sequence)
+  ioption(gnu_attributes)
     { aspec }
 ;
 
@@ -1150,12 +1238,19 @@ direct_declarator(ident, paren_ident):
  * see parameter_declarator_varname *)
 | i = ident attr_opt= ioption(attribute_specifier_sequence)
     { LF.identifier_decl (to_attrs attr_opt) i }
-| LPAREN save_context decltor= declarator_(paren_ident, paren_ident) RPAREN
+(* GNU extension: attributes at the start of a parenthesised declarator *)
+| LPAREN save_context ioption(gnu_attributes)
+  decltor= declarator_(paren_ident, paren_ident) RPAREN
     { LF.declarator_decl decltor }
 | decl= array_declarator(ident, paren_ident) ioption(attribute_specifier_sequence)
 | decl= function_declarator(ident, paren_ident) ioption(attribute_specifier_sequence)
     { decl }
 | ddecltor= direct_declarator(ident, paren_ident) LPAREN ctxt=save_context RPAREN
+    { LF.fun_decl (Params ([], false)) ctxt ddecltor }
+(* GNU extension: "if the parentheses of a function declarator contain only attributes
+ * then those attributes are ignored" (as an empty list of parameters) *)
+| ddecltor= direct_declarator(ident, paren_ident) LPAREN ctxt=save_context
+  gnu_attributes RPAREN
     { LF.fun_decl (Params ([], false)) ctxt ddecltor }
 | ddecltor= direct_declarator(ident, paren_ident) LPAREN ctxt=save_context
   rev_ids= identifier_list RPAREN
@@ -1203,11 +1298,17 @@ pointer:
              opt_to_rev_list tquals, ptr_decltor) }
 ;
 
+(* GNU extension: attributes among the type qualifiers of a pointer or of an
+ * array declarator *)
 type_qualifier_list: (* NOTE: the list is in reverse *)
 | tqual= type_qualifier
     { [tqual] }
 | tquals= type_qualifier_list tqual= type_qualifier
     { tqual::tquals }
+| gnu_attribute_specifier
+    { [] }
+| tquals= type_qualifier_list gnu_attribute_specifier
+    { tquals }
 ;
 
 parameter_type_list:
@@ -1224,13 +1325,33 @@ parameter_list: (* NOTE: the list is in reverse *)
     { param_decl::param_decls }
 ;
 
+(* GNU extension: attributes before the declaration specifiers, and after a
+ * declarator or an abstract declarator. GCC also accepts them at the start of
+ * the parameter list, where they are those of the first parameter.
+ * The attributes after an abstract declarator: see
+ * parameter_abstract_declarator. *)
 parameter_declaration:
-| ioption(attribute_specifier_sequence) specifs= declaration_specifiers
-  decltor= parameter_declarator_varname
+| ioption(attribute_specifier_sequence) ioption(gnu_attributes)
+  specifs= declaration_specifiers
+  decltor= parameter_declarator_varname ioption(gnu_attributes)
     { PDeclaration_decl (specifs, LF.cabs_of_declarator decltor) }
-| ioption(attribute_specifier_sequence) specifs= declaration_specifiers
-  abs_decltor_opt= ioption(abstract_declarator)
+| ioption(attribute_specifier_sequence) ioption(gnu_attributes)
+  specifs= declaration_specifiers
+  abs_decltor_opt= ioption(parameter_abstract_declarator)
     { PDeclaration_abs_decl (specifs, abs_decltor_opt) }
+;
+
+(* abstract_declarator, followed by attributes (GNU extension) unless it ends
+ * with a pointer: attributes after a pointer belong to its type qualifier list
+ * (as in GCC), see type_qualifier_list. Not in abstract_declarator itself:
+ * GCC and clang do not accept attributes after the abstract declarator of a
+ * type name. *)
+parameter_abstract_declarator:
+| ptr_decltor= pointer
+    { AbsDecl_pointer ptr_decltor }
+| ptr_decltor_opt= ioption(pointer) dabs_decltor= direct_abstract_declarator
+  ioption(gnu_attributes)
+    { AbsDecl_direct (ptr_decltor_opt, dabs_decltor) }
 ;
 
 (* §6.7.7 Type names *)
@@ -1248,7 +1369,8 @@ abstract_declarator:
 ;
 
 direct_abstract_declarator:
-| LPAREN save_context abs_decltor= abstract_declarator RPAREN
+(* GNU extension: attributes at the start of a parenthesised abstract declarator *)
+| LPAREN save_context ioption(gnu_attributes) abs_decltor= abstract_declarator RPAREN
     { DAbs_abs_declarator abs_decltor }
 | dabs= array_abstract_declarator ioption(attribute_specifier_sequence)
 | dabs= function_abstract_declarator ioption(attribute_specifier_sequence)
@@ -1282,6 +1404,10 @@ function_abstract_declarator:
         DAbs_function (dabs_decltor, param_tys)
       | None ->
         DAbs_function (dabs_decltor, Params ([], false)) }
+(* GNU extension: only attributes in the parentheses (see direct_declarator) *)
+| dabs_decltor= ioption(direct_abstract_declarator) LPAREN save_context
+  gnu_attributes RPAREN
+    { DAbs_function (dabs_decltor, Params ([], false)) }
 ;
 
 (* §6.7.8 Type definitions *)
@@ -1330,6 +1456,28 @@ static_assert_declaration:
 
 (* §6.8 Statements and blocks *)
 statement:
+| stmt= no_leading_gnu_attribute_statement
+    { stmt }
+(* GNU extension: attributes before a null statement, as in
+ * __attribute__((fallthrough)); *)
+| gnu_attributes SEMICOLON
+    { CabsStatement
+        ( region ($startpos, $endpos) noCursor
+        , Annot.no_attributes
+        , CabsSnull ) }
+(* GNU extension: attributes before a return statement, as in
+ * __attribute__((musttail)) return f(x); *)
+| gnu_attributes RETURN expr_opt= expression? SEMICOLON
+    { CabsStatement
+        ( region ($startpos($2), $endpos) noCursor
+        , Annot.no_attributes
+        , CabsSreturn expr_opt ) }
+;
+
+(* NOTE: the statement after a label with GNU attributes cannot start with GNU
+ * attributes: in [L: __attribute__((a)) ;], the attributes are those of the
+ * label (as in GCC), and not those of a null statement. *)
+no_leading_gnu_attribute_statement:
 | stmt= labeled_statement
     { stmt }
 | attr_opt= attribute_specifier_sequence? stmt= scoped(compound_statement)
@@ -1345,9 +1493,10 @@ statement:
 ;
 
 (* §6.8.1 Labeled statements *)
+(* GNU extension: a label statement can have gnu_attributes *)
 labeled_statement:
 | attr_opt= ioption(attribute_specifier_sequence) i= general_identifier COLON
-  stmt= statement
+  ioption(gnu_attributes) stmt= no_leading_gnu_attribute_statement
     { CabsStatement (region ($startpos(i), $endpos) noCursor,
         to_attrs attr_opt,
         CabsSlabel (i, stmt)) }
@@ -1670,9 +1819,11 @@ external_declaration:
 ;
 
 (* §6.9.1 Function definitions *)
+(* GNU extension: attributes before the declaration specifiers (GCC rejects
+ * those after the declarator of a function definition) *)
 function_definition1:
-| attr_opt= ioption(attribute_specifier_sequence) specifs= declaration_specifiers
-  decltor= declarator_varname
+| attr_opt= ioption(attribute_specifier_sequence) ioption(gnu_attributes)
+  specifs= declaration_specifiers decltor= declarator_varname
     { let ctxt = LF.save_context () in
       LF.reinstall_function_context decltor;
       (attr_opt, specifs, decltor, ctxt) }
@@ -1695,6 +1846,66 @@ declaration_list: (* NOTE: the list is in reverse *)
     { [xs_decl] }
 | decls= declaration_list xs_decl= no_leading_attribute_declaration
     { xs_decl :: decls }
+;
+
+(* GCC extension: attributes
+ *   - https://gcc.gnu.org/onlinedocs/gcc/Attribute-Syntax.html
+ *
+ * NOTE: for now they are parsed and then discarded: the Cabs does not record
+ * them.
+ *
+ * The syntax follows GCC's parser (c_parser_gnu_attributes):
+ *   gnu-attribute: __attribute__ ( ( gnu-attribute-list ) )
+ *   gnu-attribute-list: gnu-attrib | gnu-attribute-list , gnu-attrib
+ *   gnu-attrib: empty | any-word | any-word ( gnu-attribute-arguments )
+ * where an any-word is an identifier or one of some keywords. GCC parses the
+ * arguments either as an identifier possibly followed by a comma and an
+ * expression list, or as an expression list. An identifier that is not a
+ * typedef name is also an expression, so here the arguments are a (possibly
+ * empty) list of assignment expressions. *)
+gnu_attributes:
+| gnu_attribute_specifier
+| gnu_attributes gnu_attribute_specifier
+    { () }
+;
+
+gnu_attribute_specifier:
+| ATTRIBUTE LPAREN LPAREN gnu_attribute_list RPAREN RPAREN
+    { () }
+;
+
+gnu_attribute_list:
+| ioption(gnu_attribute)
+| gnu_attribute_list COMMA ioption(gnu_attribute)
+    { () }
+;
+
+gnu_attribute:
+| name= gnu_attribute_name
+| name= gnu_attribute_name LPAREN gnu_attribute_arguments RPAREN
+    { warn_ignored_gnu_attribute $startpos $endpos name }
+;
+
+(* NOTE: an identifier argument can be a typedef name, as in
+ * [typedef int word __attribute__((mode(word)));], where the scope of the
+ * typedef name has begun (STD §6.2.1#7). GCC declares it only after the
+ * attributes, and so takes it as an identifier. *)
+gnu_attribute_arguments:
+| separated_list(COMMA, assignment_expression)
+| typedef_name
+| typedef_name COMMA separated_nonempty_list(COMMA, assignment_expression)
+    { () }
+;
+
+(* The keywords are those of GCC's c_parser_gnu_attribute_any_word that have a
+ * token here *)
+gnu_attribute_name:
+| id= general_identifier
+    { Some id }
+| AUTO | BOOL | CHAR | COMPLEX | CONST | DOUBLE | EXTERN | FLOAT | INLINE | INT
+| LONG | NORETURN | REGISTER | RESTRICT | SHORT | SIGNED | STATIC | THREAD_LOCAL
+| TYPEDEF | UNSIGNED | VOID | VOLATILE | ATOMIC | INT128 | AUTO_TYPE
+    { None }
 ;
 
 (* (N2335) §6.7.11: Attributes  *)

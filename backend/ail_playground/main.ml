@@ -30,6 +30,7 @@ let frontend cpp_str filename =
       ~asm_keyword:true
       ~cerb_keywords:true
       ~cerb_builtins:true
+      ~warn_dropped_gnu_attributes:false
       ~ignore_bitfields:false
       ~allow_distinct_ptr_types_comparison:false
       ~execution_mode:(Some Random)

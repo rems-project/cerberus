@@ -109,6 +109,8 @@ type cparsing_cause =
   | Cparser_unexpected_token of string
   | Cparser_non_standard_string_concatenation
   | Cparser_extra_semi of extra_semi_context
+  | Cparser_ignored_gnu_attribute of string (* a GNU attribute that changes the meaning of
+                                               the program is parsed and discarded *)
   | Cparser_KnR_declaration (* we don't support K&R syntax for declarations *) (* DEAD? *)
 
 type cnparsing_cause =

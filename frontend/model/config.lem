@@ -41,6 +41,8 @@ type config = <|
 
   (* Parsing *)
   allow_extra_semicolon: bool;
+  warn_dropped_gnu_attributes: bool; (* Warns when a GNU attribute that changes the
+                                      * meaning of the program is parsed and discarded *)
 
   (* Desugaring *)
   ignore_bitfields: bool;

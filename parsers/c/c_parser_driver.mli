@@ -1,5 +1,6 @@
 module type Config = sig
   val allow_extra_semicolon : bool
+  val warn_dropped_gnu_attributes : bool
   val cerb_conf : Cerb_frontend.Config.config
 end
 

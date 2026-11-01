@@ -161,6 +161,7 @@ let cerberus debug_level progress core_obj
         ~asm_keyword
         ~cerb_keywords
         ~cerb_builtins
+        ~warn_dropped_gnu_attributes:true
         ~ignore_bitfields
         ~allow_distinct_ptr_types_comparison
         ~execution_mode

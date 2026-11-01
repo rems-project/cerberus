@@ -76,6 +76,8 @@ let string_of_cparsing_cause = function
       "found an extra semicolon inside a struct definition"
   | Cparser_extra_semi INSIDE_UNION ->
       "found an extra semicolon inside a union definition"
+  | Cparser_ignored_gnu_attribute name ->
+      "the GNU attribute '" ^ name ^ "' is ignored (it changes the meaning of the program)"
   | Cparser_KnR_declaration ->
       "found K&R-style declaration (unsupported)"
 

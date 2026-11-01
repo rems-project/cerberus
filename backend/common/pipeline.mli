@@ -116,6 +116,7 @@ val mk_config:
   cerb_keywords:bool ->
   cerb_builtins:bool ->
   allow_extra_semicolon:bool ->
+  warn_dropped_gnu_attributes:bool ->
   ignore_bitfields:bool ->
   non_atomic_function_return_types:bool ->
   allow_non_constant_offsetof_designator:bool ->
@@ -154,6 +155,7 @@ val mk_config_with_profile:
   asm_keyword:bool ->
   cerb_keywords:bool ->
   cerb_builtins:bool ->
+  warn_dropped_gnu_attributes:bool ->
   ignore_bitfields:bool ->
   allow_distinct_ptr_types_comparison:bool ->
   execution_mode:Config.execution_mode option ->
