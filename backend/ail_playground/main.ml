@@ -10,7 +10,7 @@ let io = Pipeline.default_io_helpers
 let impl_name = "gcc_4.9.0_x86_64-apple-darwin10.8.0"
 
 let frontend cpp_str filename =
-  let conf = {
+  let cli_conf = {
       debug_level= 0
     ; pprints= []
     ; astprints= []
@@ -20,11 +20,29 @@ let frontend cpp_str filename =
     ; sequentialise_core= false
     ; cpp_cmd= cpp_str
     ; cpp_stderr= true
+    ; cpp_save= None
+    ; ppouts= []
   } in
-  Cerb_global.(set_cerb_conf "Ail_playground" false Random false Basic false false false false);
+  let conf =
+    mk_config ~backend_name:"Ail_playground"
+      ~agnostic:false
+      ~permissive:false
+      ~lexicon:GNU11
+      ~asm_keyword:true
+      ~cerb_keywords:true
+      ~cerb_builtins:true
+      ~ignore_bitfields:false
+      ~allow_distinct_ptr_types_comparison:false
+      ~allow_void_ptr_arithmetic:false
+      ~allow_void_return:false
+      ~execution_mode:(Some Random)
+      ~concurrency:false
+      ~do_stepping:false
+      ~do_tracing:false
+      ~fs_dump:false in
   load_core_stdlib ()                                  >>= fun stdlib ->
   load_core_impl stdlib impl_name                      >>= fun impl   ->
-  c_frontend_and_elaboration (conf, io) (stdlib, impl) ~filename
+  c_frontend_and_elaboration conf (cli_conf, io) (stdlib, impl) ~filename
 
 
 let cpp_str =
@@ -41,11 +59,11 @@ let cpp_str =
 
 let learn (*out*) filename =
   match frontend cpp_str filename with
-    | Exception.Exception err ->
+    | Error err ->
         prerr_endline (Pp_errors.to_string err)
-    | Exception.Result (_, None, _) ->
+    | Ok (_, None, _) ->
         assert false
-    | Exception.Result (_, Some ail_file, _) ->
+    | Ok (_, Some ail_file, _) ->
         failwith "Do something with the ail_file"
 
 
