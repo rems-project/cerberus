@@ -79,7 +79,7 @@ let playground_core filename =
                       PPrint.ToChannel.pretty 1.0 80 Stdlib.stdout 
                         (Pp_core.Basic.pp_expr e);
                       flush_all ();
-                      let e' = Core_peval.step_peval_expr file e in
+                      let e' = Core_peval.step_peval_expr (Ocaml_implementation.get ()) file e in
                       print_endline "\n===== AFTER =====";
                       PPrint.ToChannel.pretty 1.0 80 Stdlib.stdout 
                         (Pp_core.Basic.pp_expr e');
@@ -112,7 +112,7 @@ let playground filename =
                       PPrint.ToChannel.pretty 1.0 80 Stdlib.stdout 
                         (Pp_core.Basic.pp_expr e);
                       flush_all ();
-                      let e' = Core_peval.step_peval_expr file e in
+                      let e' = Core_peval.step_peval_expr (Ocaml_implementation.get ()) file e in
                       print_endline "\n===== AFTER =====";
                       PPrint.ToChannel.pretty 1.0 80 Stdlib.stdout 
                         (Pp_core.Basic.pp_expr e');

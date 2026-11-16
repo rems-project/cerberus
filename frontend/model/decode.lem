@@ -1,5 +1,5 @@
 open import Pervasives
-import AilSyntax
+import AilSyntax Implementation
 
 declare {ocaml} rename module = Lem_decode
 
@@ -9,7 +9,7 @@ val decode_integer_constant: forall 'a. string -> AilSyntax.basis * integer
 declare ocaml target_rep function decode_integer_constant = `Decode.decode_integer_constant`
 declare hol   target_rep function decode_integer_constant = `pp_ail$decode_num`
 
-val decode_character_constant: string -> integer
+val decode_character_constant: Implementation.implementation -> string -> integer
 declare ocaml target_rep function decode_character_constant = `Decode.decode_character_constant`
 declare hol   target_rep function decode_character_constant = `pp_ail$decode_char`
 

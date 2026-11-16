@@ -419,6 +419,7 @@ module ImplFunctions = struct
     impl_precision   = (fun i -> match sizeof_ity i with
                    | Some x -> x * 8
                    | None   -> assert false );
+    impl_normalise   = Ocaml_implementation.(normalise_integerType (get ()));
     impl_size_t     = Unsigned Long;
     impl_ptrdiff_t  = Signed Long;
     impl_ptraddr_t  = Unsigned Long;

@@ -1705,7 +1705,10 @@ let register_tag_definition loc tag_sym tag_decl =
     | Enum_definition ns_rev ->
         (* NOTE: this function doesn't care about the order of the integers *)
         (* NOTE2: this function is effectful but by its use this shouldn't be observable *)
-        if Implementation.register_enum tag_sym ns_rev then
+        if
+          Implementation.register_enum (Implementation.get_implementation ())
+            tag_sym ns_rev
+        then
           return ()
         else
           (* NOTE: this should have been caught as redefinition just earlier *)
@@ -1946,7 +1949,11 @@ let register_global_object_definition2 loc sym link gdef =
         match (prev_gdef, gdef) with
           | (Tentative _ prev_ty, Tentative loc_def ty) ->
               (* TODO: this function is not correct for desugaring *)
-              match AilTypesAux.make_composite prev_ty ty with
+              match
+                AilTypesAux.make_composite
+                  (Implementation.integerImpl (Implementation.get_implementation ()))
+                  prev_ty ty
+              with
                 | Nothing ->
                     let () = Debug.print_debug 0 [] (fun () ->
                       "  prev_ty: " ^ Pp.stringFromCtype_human Ctype.no_qualifiers prev_ty ^ "\n" ^
@@ -2126,7 +2133,9 @@ let get_alignof =
     | Enum_definition _ ->
         acc
   end) tagDefs Map.empty in
-  return (fun z -> Implementation.alignof_ty tagDefs z)
+  return (fun z ->
+    Implementation.alignof_ty (Implementation.get_implementation ()) tagDefs z
+  )
 
 (* STD §6.7.5#7 *)
 let get_compatible_alignment_requirements loc new_align_opt prev_align_opt =
@@ -2175,6 +2184,8 @@ let register_external_object_declaration sym ((isTentative, loc, attrs, new_dur,
       "' with dur: " ^ string_of_storageDuration new_dur ^ " qs, ty: " ^ Pp.stringFromCtype_human new_qs new_ty)
   ) >>
   
+  let int_impl =
+    Implementation.integerImpl (Implementation.get_implementation ()) in
   read_inner (fun st ->
     Map.lookup sym st.external_object_declarations
   ) >>= function
@@ -2183,7 +2194,7 @@ let register_external_object_declaration sym ((isTentative, loc, attrs, new_dur,
           "has previous decl ==> with dur: " ^ string_of_storageDuration prev_dur ^
           " qs, ty: " ^ Pp.stringFromCtype_human prev_qs prev_ty ^
           " are_compatible ?= " ^
-          (if AilTypesAux.are_compatible (new_qs, new_ty) (prev_qs, prev_ty)
+          (if AilTypesAux.are_compatible int_impl (new_qs, new_ty) (prev_qs, prev_ty)
            then "true" else "false")
         ) in
     
@@ -2191,7 +2202,7 @@ let register_external_object_declaration sym ((isTentative, loc, attrs, new_dur,
           constraint_violation loc Constraint.ThreadLocalShouldAppearInEveryDeclaration
         
         (* TODO: what about the storage duration and isRegister?? *)
-        else if not (AilTypesAux.are_compatible (new_qs, new_ty) (prev_qs, prev_ty)) then
+        else if not (AilTypesAux.are_compatible int_impl (new_qs, new_ty) (prev_qs, prev_ty)) then
 
 (*
 (Ctype.storageDuration * (* isRegister *) bool * Ctype.qualifiers * Ctype.ctype)
@@ -2209,7 +2220,7 @@ let register_external_object_declaration sym ((isTentative, loc, attrs, new_dur,
           (* TODO: check that is ok to use AilTypesAux.make_composite for object types (see comment in AilTypesAux) *)
           (* TODO: what about qualifiers? *)
           if true (* AilTypesAux.is_array prev_ty && AilTypesAux.is_array new_ty *) then
-            match AilTypesAux.make_composite prev_ty new_ty with
+            match AilTypesAux.make_composite int_impl prev_ty new_ty with
               | Just ty' ->
                   (* TODO: what about ty' ?? *)
                   let decl = (isTentative, loc, attrs, new_dur, isRegister, align_opt, new_qs, new_ty) in

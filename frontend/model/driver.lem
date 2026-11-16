@@ -73,6 +73,8 @@ type driver_state = <|
 
   (* TODO: this should be in the env once the monad has one *)
   conf: Config.config;
+  impl: Implementation.implementation;
+  int_impl: IntegerImpl.implementation;
 |>
 
 let driver_state_eq dr_st1 dr_st2 =
@@ -124,6 +126,10 @@ let read_config =
   ND.get >>= fun st ->
   ND.return st.conf
 
+let read_implementation =
+  ND.get >>= fun st ->
+  ND.return (st.impl, st.int_impl)
+
 val liftMem: forall 'a. Mem.memM 'a -> driverM 'a
 let liftMem m =
   ND.liftND (fun dr_st -> dr_st.layout_state)
@@ -143,7 +149,8 @@ let rec print_eval_conv_aux dr_st th_st pe =
   Mem.get_case_funsym_opt >>= fun case_funsym_opt ->
   match
     Core_eval.full_eval_pexpr (Loc.other "Driver.print_eval_conv_aux")
-      Nothing dr_st.core_extern th_st.Core_run_aux.env case_funsym_opt dr_st.core_file pe
+      Nothing dr_st.core_extern th_st.Core_run_aux.env case_funsym_opt
+      (dr_st.impl, dr_st.int_impl) dr_st.core_file pe
   with
   | Exception.Result (Undefined.Defined cval) ->
       ND.return (Right (Undefined.Defined cval))
@@ -186,7 +193,9 @@ val drive_fs_step: Mem.thread_id -> Core_run_aux.thread_state -> driver_state ->
 let drive_fs_step tid th_st dr_st fs_oper =
   (* NOTE: the Core file (and tagDefs) is read-only *)
   let tagDefs = dr_st.core_file.Core.tagDefs in
-  let alignof_ival ty = Mem.integer_ival (Implementation.alignof_ty dr_st.core_file.Core.tagDefs ty) in
+  let alignof_ival ty =
+    Mem.integer_ival
+      (Implementation.alignof_ty dr_st.impl dr_st.core_file.Core.tagDefs ty) in
   let th_st_from_int n =
     let (Core.Expr arena_annots _) = th_st.Core_run_aux.arena in
     <| th_st with Core_run_aux.arena= Core.Expr arena_annots (Core.Epure (Caux.mk_specified_pe (Caux.mk_integer_pe n))) |>
@@ -232,7 +241,7 @@ let drive_fs_step tid th_st dr_st fs_oper =
       | Right buf ->
         let n = integerFromNat (List.length buf) in
         (* TODO: store chars is wrong here!! it adds a \0 in the end of the array *)
-        liftMem (Formatted.store_chars_in_array false ptr buf) >>
+        liftMem (Formatted.store_chars_in_array dr_st.impl false ptr buf) >>
         update fs_st (th_st_from_int n)
     end
   in
@@ -244,7 +253,7 @@ let drive_fs_step tid th_st dr_st fs_oper =
       | Right buf ->
         let buf_trunc = List.take (natFromInteger max) buf in
         let n = integerFromNat (List.length buf_trunc) in
-        liftMem (Formatted.store_chars_in_array false ptr buf_trunc) >>
+        liftMem (Formatted.store_chars_in_array dr_st.impl false ptr buf_trunc) >>
         update fs_st (th_st_from_int n)
     end
   in
@@ -295,8 +304,8 @@ let drive_fs_step tid th_st dr_st fs_oper =
     let update_mem dir_name =
       Mem.bind (Mem.allocate_object tid (Symbol.PrefOther "dirent") (alignof_ival dirent_cty) dirent_cty Nothing Nothing) (fun dirent_ptr ->
         let d_name_ptr = Mem.member_shift_ptrval tagDefs dirent_ptr sym (Symbol.Identifier loc "d_name") in
-        Mem.bind (Formatted.store_chars_in_array true d_name_ptr dir_name) (fun _ ->
-          (Mem.return dirent_ptr)))
+        Mem.bind (Formatted.store_chars_in_array dr_st.impl true d_name_ptr dir_name)
+          (fun _ -> Mem.return dirent_ptr))
     in
     match res with
     | Left e ->
@@ -403,7 +412,9 @@ let drive_fs_step tid th_st dr_st fs_oper =
     | Core_run.FS_CLOSEDIR dir ->
       return (Fs.fs_closedir dr_st.fs_state dir)
     | Core_run.FS_PRINTF fmt args ->
-      liftMem (Formatted.printf th_st.Core_run_aux.current_loc (printf_eval_conv dr_st th_st) fmt args) >>= function
+      liftMem (Formatted.printf th_st.Core_run_aux.current_loc dr_st.impl
+        (printf_eval_conv dr_st th_st) fmt args) >>=
+      function
         | Left err ->
           Utils.error "TODO: printf error"
         | Right (Undefined.Defined buf) ->
@@ -414,7 +425,9 @@ let drive_fs_step tid th_st dr_st fs_oper =
           ND.kill (ND.Undef loc ubs)
       end
     | Core_run.FS_VPRINTF fd fmt ap ->
-      liftMem (Formatted.vprintf th_st.Core_run_aux.current_loc (printf_eval_conv dr_st th_st) fmt ap) >>= function
+      liftMem (Formatted.vprintf th_st.Core_run_aux.current_loc dr_st.impl
+        (printf_eval_conv dr_st th_st) fmt ap) >>=
+      function
         | Left err ->
           Utils.error "TODO: vprintf error"
         | Right (Undefined.Defined buf) ->
@@ -435,7 +448,9 @@ let drive_fs_step tid th_st dr_st fs_oper =
           ND.kill (ND.Undef loc ubs)
       end
     | Core_run.FS_VSNPRINTF ptr size fmt ap ->
-      liftMem (Formatted.vsnprintf th_st.Core_run_aux.current_loc (printf_eval_conv dr_st th_st) ptr size fmt ap) >>= function
+      liftMem (Formatted.vsnprintf th_st.Core_run_aux.current_loc
+        dr_st.impl (printf_eval_conv dr_st th_st) ptr size fmt ap) >>=
+      function
         | Left err ->
           Utils.error "TODO: vprintf error"
         | Right (Undefined.Defined n) ->
@@ -612,7 +627,7 @@ let rec drive_core_thread2 tid =
     | (Core_reduction.Step_memop_request _ _ _ _ _ _ as step) -> 
         ( SK_memop_request
         , ND.return (Just step) )
-  end) (Core_reduction.step_ctx dr_st.layout_state dr_st.core_file dr_st.core_extern tid th_info)
+  end) (Core_reduction.step_ctx dr_st.layout_state dr_st.impl dr_st.core_file dr_st.core_extern tid th_info)
 *)
 
 
@@ -877,11 +892,14 @@ let perform_memop_request loc memop cvals tid mk_th_st =
 
     | (Mem_common.CHERI_intrinsic str (ret_ty, tys), cvals) ->
         ND.read (fun st -> st.core_file.Core.tagDefs) >>= fun tagDefs ->
+        read_implementation >>= fun (impl, int_impl) ->
         if List.length tys <> List.length cvals then
           ND.kill (ND.Other (DErr_other "CHERI_intrinsic: wrong numbers of arguments"))
         else
           ND.mapM (fun (ty, cval) ->
-            match Caux.memValueFromValue tagDefs ty cval with
+            match
+              Caux.memValueFromValue int_impl tagDefs ty cval
+            with
               | Just mval -> ND.return mval
               | Nothing -> ND.kill (ND.Other (DErr_other "CHERI_intrinsic: an argument did not have object type"))
             end
@@ -1125,7 +1143,8 @@ let rec drive_nonmemory_steps_aux2 (acc: map Mem.thread_id (list Core_reduction.
           | [_] -> true
           | _ -> false
           end
-        , Core_reduction.step_ctx case_funsym_opt dr_st.core_file dr_st.core_extern tid th_info )
+        , Core_reduction.step_ctx case_funsym_opt (dr_st.impl, dr_st.int_impl)
+            dr_st.core_file dr_st.core_extern tid th_info )
       ) >>= fun (single_thread, steps) ->
       match find_can_advance single_thread steps with
         | Nothing ->
@@ -1182,7 +1201,7 @@ let rec drive_nonmemory_steps_aux (acc: map Mem.thread_id (list Core_reduction.c
                 | Nothing ->
                     Utils.error "Driver.drive_nonmemory_steps_aux => invalid tid"
               end in
-            Core_reduction.step_ctx dr_st.layout_state dr_st.core_file dr_st.core_extern tid th_info
+            Core_reduction.step_ctx dr_st.layout_state dr_st.impl dr_st.core_file dr_st.core_extern tid th_info
           )
       end >>= function
         | [] ->
@@ -1495,22 +1514,23 @@ val hack:
   map Symbol.sym Symbol.sym ->
   list (map Symbol.sym Core.value) ->
   (Mem.pointer_value -> maybe Symbol.sym) ->
+  (Implementation.implementation * IntegerImpl.implementation) ->
   Core.file Core_run_aux.core_run_annotation ->
   map Symbol.sym Core.object_value ->
   Core.pexpr ->
   Core.value
-let rec hack core_extern env case_funsym_opt core_file concur_sym_map pexpr =
+let rec hack core_extern env case_funsym_opt impls core_file concur_sym_map pexpr =
   let () = Debug.print_debug 2 [] (fun () -> "ENTERING Driver.hack") in
   match
     Core_eval.step_eval_pexpr 0 (Loc.other "Driver.hack")
-      Nothing core_extern env case_funsym_opt core_file pexpr
+      Nothing core_extern env case_funsym_opt impls core_file pexpr
   with
     | Exception.Result (Undefined.Defined pexpr') ->
         match Core_aux.valueFromPexpr pexpr' with
           | Just cval ->
               cval
           | Nothing ->
-              hack core_extern env case_funsym_opt core_file concur_sym_map pexpr'
+              hack core_extern env case_funsym_opt impls core_file concur_sym_map pexpr'
         end
     | _ ->
         Utils.error ("Driver.hack, UNDEF/ERROR:" ^ Pp.stringFromCore_pexpr pexpr)
@@ -1533,7 +1553,9 @@ val finalize:
 let finalize debug_str case_funsym_opt dr_st =
   match dr_st.core_state.Core_run_aux.thread_states with
     | [(tid, (_, th_st))] ->
-        let cval = hack dr_st.core_extern th_st.Core_run_aux.env case_funsym_opt dr_st.core_file dr_st.symbolic_assoc
+        let cval =
+          hack dr_st.core_extern th_st.Core_run_aux.env case_funsym_opt
+            (dr_st.impl, dr_st.int_impl) dr_st.core_file dr_st.symbolic_assoc
             match Core_aux.to_pure th_st.Core_run_aux.arena with
               | Just pe ->
                   pe
@@ -1561,7 +1583,7 @@ let finalize debug_str case_funsym_opt dr_st =
 
 (* TODO: it is problematic for proofy backend that this function may diverge *)
 (* TODO: HACK *)
-let initial_driver_state file fs_state conf =
+let initial_driver_state file fs_state conf impl =
   <|
     core_file=         file;
     core_extern=       Core_linking.create_extern_symmap file;
@@ -1574,7 +1596,9 @@ let initial_driver_state file fs_state conf =
     symbolic_assoc=    Map.empty;
     blocked=           false;
     dr_step_counter=   0;
-    conf=              conf
+    conf=              conf;
+    impl=              impl;
+    int_impl=          Implementation.integerImpl impl;
   |>
 
 
@@ -1680,14 +1704,17 @@ declare ocaml target_rep function pp_exeState = `Pp_cmm.pp_execState`
 
 
 
-let prepare_main_args loc callconv alignof_ival tid0 main_sym arg_strs argc_sym argv_sym =
+let prepare_main_args impl loc callconv alignof_ival tid0 main_sym arg_strs
+  argc_sym argv_sym
+=
   (* memory_values to be stored in memory objects pointed to by the element of main.argv *)
   let args_mem_val_tys =
     List.map (fun arg_str ->
       let mem_vals =
         List.map (fun c ->
           (* TODO: fixing impl choice here (ASCII) *)
-          Mem.integer_mval Ctype.Char (Decode.decode_character_constant (String.toString [c]))
+          Mem.integer_mval Ctype.Char
+            (Decode.decode_character_constant impl (String.toString [c]))
         ) (String.toCharList arg_str) in
       (* NOTE: adding a null termination to the char array *)
       ( Mem.array_mval (mem_vals ++ [Mem.integer_mval Ctype.Char 0])
@@ -1758,7 +1785,9 @@ let prepare_main_args loc callconv alignof_ival tid0 main_sym arg_strs argc_sym 
 
 val drive: bool -> Core.file Core_run_aux.core_run_annotation -> list string -> driverM driver_result
 let drive (with_concurrency: bool) file (arg_strs: list string) =
-  let alignof_ival ty = Mem.integer_ival (Implementation.alignof_ty file.Core.tagDefs ty) in
+  read_implementation >>= fun (impl, _) ->
+  let alignof_ival ty =
+    Mem.integer_ival (Implementation.alignof_ty impl file.Core.tagDefs ty) in
   (* Setting the read-only tag definitions (used by the memory model) *)
   (* first we execute the body of global definitions and remove their symbols
      from the rest of the program *)
@@ -1866,7 +1895,7 @@ let drive (with_concurrency: bool) file (arg_strs: list string) =
                 ))))
               ) >>= fun argv_cval ->
 *)
-              prepare_main_args loc file.Core.callconv alignof_ival tid0 main_sym
+              prepare_main_args impl loc file.Core.callconv alignof_ival tid0 main_sym
                 arg_strs argc_sym argv_sym >>= fun (argc_cval, argv_cval) ->
 
               (* Adding the values of argc and argv to the Core symbol environment *)

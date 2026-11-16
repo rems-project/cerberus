@@ -92,10 +92,12 @@ end
 
 module IntMap = Map.Make(Z)
 
-let offsetsof = Ocaml_implementation.offsetsof
+(* NOTE: the memory model still relies on OCaml_implementation reference *)
+let offsetsof ?ignore_flexible tagDefs tag_sym =
+  Ocaml_implementation.offsetsof ?ignore_flexible (Ocaml_implementation.get ()) tagDefs tag_sym
 (* TODO(state-removal) *)
-let sizeof ~tagDefs ty = Ocaml_implementation.sizeof tagDefs ty
-let alignof ~tagDefs ty = Ocaml_implementation.alignof tagDefs ty
+let sizeof ~tagDefs ty = Ocaml_implementation.sizeof (Ocaml_implementation.get ()) tagDefs ty
+let alignof ~tagDefs ty = Ocaml_implementation.alignof (Ocaml_implementation.get ()) tagDefs ty
 
 module Concrete : Memory = struct
   let name = "concrete"
@@ -788,7 +790,7 @@ module Concrete : Memory = struct
           , begin match extract_unspec bs1' with
               | Some cs ->
                   MVinteger ( ity
-                            , mk_ival prov (int_of_bytes (AilTypesAux.is_signed_ity ity) cs))
+                            , mk_ival prov (int_of_bytes ((Ocaml_implementation.get ()).is_signed_ity ity) cs))
               | None ->
                   MVunspecified cty
             end , bs2)
@@ -979,7 +981,7 @@ module Concrete : Memory = struct
       | MVinteger (ity, IV (prov, n)) ->
           ret @@List.map (AbsByte.v prov) begin
             bytes_of_int
-              (AilTypesAux.is_signed_ity ity)
+              ((Ocaml_implementation.get ()).is_signed_ity ity)
               (Z.to_int (sizeof ~tagDefs (Ctype ([], Basic (Integer ity))))) n
           end
       | MVfloating (fty, fval) ->

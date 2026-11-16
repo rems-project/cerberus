@@ -23,12 +23,13 @@ let lookup_tag_definition s sym =
 (* NOTE: move in_range and try_ranges inside gen_typing_type_of_constant if Lem ever
  * allows recursive functions inside other functions... *)
 let in_range loc (n: integer) ity =
-  match Implementation.precision_ity ity with
+  E.read_implementation >>= fun (impl, _) ->
+  match Implementation.precision_ity impl ity with
     | Nothing ->
         E.fail loc (TError_MiscError UnableToTypeIntegerConstant)
     | Just prec ->
         let (min, max) =
-          if Implementation.is_signed_ity ity then
+          if Implementation.is_signed_ity impl ity then
             (* NOTE: we are assuming two's complement integer. Which will be the only
              * allowed implementation in case in C2X anyways *)
             (~(2 ** prec), (2 ** prec) - 1)
@@ -182,6 +183,7 @@ let well_typed_assignment s is_init f loc ty1 gty2 e2 =
   let throw err =
     E.constraint_violation (with_cursor_from (locOf e2) loc) (f err ty1 gty2)
   in
+  E.read_implementation >>= fun (_, int_impl) ->
   if AAux.atomic_qualified_unqualified AAux.is_arithmetic ty1 then
     if GAux.is_arithmetic gty2 then
       let () = Debug.print_debug 2 [Debug.DB_ail_typing] (fun () ->
@@ -247,7 +249,8 @@ let well_typed_assignment s is_init f loc ty1 gty2 e2 =
              the unqualified referenced type with no qualifiers *)
           (* NOTE: for the left operand, we are looking at the qualifiers before
              conversion (since the lvalue conversion removes the qualifiers) *)
-          if    AAux.are_compatible (no_qualifiers, conv_ref_ty1) (no_qualifiers, ref_ty2)
+          if    AAux.are_compatible int_impl
+                  (no_qualifiers, conv_ref_ty1) (no_qualifiers, ref_ty2)
              && AAux.sub_qualifiers ref_qs2 ref_qs1 then
             let _ = Debug.print_debug 2 [Debug.DB_ail_typing] (fun () ->
               "[well_typed_assignment] OK: bullet 3"
@@ -278,7 +281,10 @@ let well_typed_assignment s is_init f loc ty1 gty2 e2 =
               Pp.stringFromCtype_human ref_qs1 conv_ref_ty1 ^ ", (ref_qs2, ref_ty2)= " ^
               Pp.stringFromCtype_human ref_qs2 ref_ty2
             ) in (* DEBUG *)
-            if AAux.are_compatible (no_qualifiers, conv_ref_ty1) (no_qualifiers, ref_ty2) then
+            if
+              AAux.are_compatible int_impl
+                (no_qualifiers, conv_ref_ty1) (no_qualifiers, ref_ty2)
+            then
               throw DiscardsQualifiers
             else
               throw IncompatiblePointerType
@@ -294,7 +300,10 @@ let well_typed_assignment s is_init f loc ty1 gty2 e2 =
     (* TODO: check *)
     match (proj_ctype_ ty1, gty2) with
       | (Array elem_ty1 n1_opt, GenArray elem_ty2 n2_opt) ->
-          if AAux.are_compatible (no_qualifiers, elem_ty1) (no_qualifiers, elem_ty2) then
+          if
+            AAux.are_compatible int_impl
+              (no_qualifiers, elem_ty1) (no_qualifiers, elem_ty2)
+          then
             match (n1_opt, n2_opt) with
               | (Just n1, Just n2) ->
                   if n1 <> n2 then
@@ -317,12 +326,13 @@ let well_typed_assignment s is_init f loc ty1 gty2 e2 =
 
 
 (* STD §6.5.9#2 *)
-val well_typed_equality: genType -> genType -> bool -> bool -> bool
-let well_typed_equality gty1 gty2 is_null1 is_null2 =
+val well_typed_equality:
+  IntegerImpl.implementation -> genType -> genType -> bool -> bool -> bool
+let well_typed_equality int_impl gty1 gty2 is_null1 is_null2 =
      (* STD §6.5.9#2, item 1 *)
      GAux.is_arithmetic gty1 && GAux.is_arithmetic gty2
      (* STD §6.5.9#2, item 2 *)
-  || GAux.are_pointers_to_qualifiedOrUnqualified_compatible_types gty1 gty2
+  || GAux.are_pointers_to_qualifiedOrUnqualified_compatible_types int_impl gty1 gty2
      (* STD §6.5.9#2, item 3 *)
   || GAux.is_pointer_to_void gty1 && GAux.is_pointer_to_object gty2
      (* STD §6.5.9#2, item 3 *)
@@ -381,6 +391,7 @@ val well_typed_conditional:
 let well_typed_conditional (loc_cond, loc_e1, loc_e2, loc_e3)
   gty1 gty2 gty3 is_null2 is_null3
 =
+  E.read_implementation >>= fun (_, int_impl) ->
   if GAux.is_scalar gty1 && not (GAux.is_byte gty1) then
     E.add "§6.5.15#2" >>= fun () ->
     if GAux.is_arithmetic gty2 && GAux.is_arithmetic gty3 then
@@ -398,7 +409,7 @@ let well_typed_conditional (loc_cond, loc_e1, loc_e2, loc_e3)
       E.add "§6.5.15#5, sentence 3" >>= fun () ->
       E.return (GenRValueType GenVoid)
 
-    else match GAux.composite_pointer gty2 gty3 with
+    else match GAux.composite_pointer int_impl gty2 gty3 with
       | Just gty ->
           E.add "§6.5.15#3, bullet 4" >>= fun () ->
             E.add "§6.5.15#6" >>= fun () ->
@@ -574,8 +585,9 @@ let rec find_generic_association_aux idx (select_opt, default_opt, rev_gas')
 end
 
 let find_generic_association annotate_expression ctrl_ty gas =
+  E.read_implementation >>= fun (_, int_impl) ->
   let are_compatible qs ty =
-    AilTypesAux.are_compatible (qs, ty) (no_qualifiers, ctrl_ty) in
+    AilTypesAux.are_compatible int_impl (qs, ty) (no_qualifiers, ctrl_ty) in
   find_generic_association_aux 0 (Nothing, Nothing, []) annotate_expression
     are_compatible gas
 
@@ -628,6 +640,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
         E.internal_error loc "annotate_and_cast_arguments ==> no proto"
   end in
   E.read_config >>= fun conf ->
+  E.read_implementation >>= fun (_, int_impl) ->
   match expr_ with
     | AilEunary (Plus as uop) e ->
         (* STD §6.5.3.3#1, sentence 1 *)
@@ -1080,14 +1093,14 @@ let rec annotate_expression annotate_block sigm gamm ctx
                   else
                     E.mapM annotate_rvalue args >>= fun xs ->
                     E.mapM (fun (e, gty) ->
-                      GenTypesAux.interpret_genType loc (Implementation.integerImpl ()) gty >>= fun ty ->
+                      GenTypesAux.interpret_genType loc int_impl gty >>= fun ty ->
                       E.return (ty, AilSyntaxAux.is_null_pointer_constant e)
                     ) xs >>= fun tys ->
                     (* let () = Debug.print_debug 0 [] (fun () ->
                       "===> tys: " ^ (stringFromList (Pp.stringFromCtype_human no_qualifiers) tys) ^
                       "--- specs: " ^ show specs
                     ) in *)
-                    match Mem_common.derive_intrinsic_signature tys spec with
+                    match Mem_common.derive_intrinsic_signature int_impl tys spec with
                       | Right (ret_ty, args_tys) ->
                           (* let () = Debug.print_debug 0 [] (fun () ->
                             "===> args_tys: " ^ (stringFromList (Pp.stringFromCtype_human no_qualifiers) args_tys)
@@ -1174,7 +1187,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
         if conf.agnostic then
           E.fail loc (TError_AgnosticFailure "_Generic() is not supported")
         else
-          GenTypesAux.interpret_genType loc (Implementation.integerImpl ()) gty >>= fun ty ->
+          GenTypesAux.interpret_genType loc int_impl gty >>= fun ty ->
           find_generic_association (annotate_expression CTXother) ty gas >>= function
             | GA_match gtc idx gas' ->
                 E.return (AilEgeneric e' (Just idx) gas', gtc)
@@ -1444,7 +1457,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
         let a_expr = AilEbinary e1' bop e2' in
         if
           GAux.are_pointers_to_qualifiedOrUnqualified_compatible_complete_objects
-            sigm gty1 gty2
+            int_impl sigm gty1 gty2
               (* GNU extension: arithmetic on void pointers *)
           ||  (conf.allow_void_ptr_arithmetic &&
                 GAux.is_pointer_to_void gty1 && GAux.is_pointer_to_void gty2)
@@ -1481,7 +1494,9 @@ let rec annotate_expression annotate_block sigm gamm ctx
     | AilEbinary e1 (Lt as bop) e2 ->
         annotate_rvalue e1 >>= fun (e1', gty1) ->
         annotate_rvalue e2 >>= fun (e2', gty2) ->
-        if GAux.are_pointers_to_qualifiedOrUnqualified_compatible_types gty1 gty2 then
+        if
+          GAux.are_pointers_to_qualifiedOrUnqualified_compatible_types int_impl gty1 gty2
+        then
           E.return (AilEbinary e1' bop e2', GenRValueType signed_int_gty)
         else if GAux.is_real gty1 && GAux.is_real gty2 then
           E.return (AilEbinary e1' bop e2', GenRValueType signed_int_gty)
@@ -1491,7 +1506,9 @@ let rec annotate_expression annotate_block sigm gamm ctx
     | AilEbinary e1 (Gt as bop) e2 ->
         annotate_rvalue e1 >>= fun (e1', gty1) ->
         annotate_rvalue e2 >>= fun (e2', gty2) ->
-        if GAux.are_pointers_to_qualifiedOrUnqualified_compatible_types gty1 gty2 then
+        if
+          GAux.are_pointers_to_qualifiedOrUnqualified_compatible_types int_impl gty1 gty2
+        then
           E.return (AilEbinary e1' bop e2', GenRValueType signed_int_gty)
         else if GAux.is_real gty1 && GAux.is_real gty2 then
           E.return (AilEbinary e1' bop e2', GenRValueType signed_int_gty)
@@ -1501,7 +1518,9 @@ let rec annotate_expression annotate_block sigm gamm ctx
     | AilEbinary e1 (Le as bop) e2 ->
         annotate_rvalue e1 >>= fun (e1', gty1) ->
         annotate_rvalue e2 >>= fun (e2', gty2) ->
-        if GAux.are_pointers_to_qualifiedOrUnqualified_compatible_types gty1 gty2 then
+        if
+          GAux.are_pointers_to_qualifiedOrUnqualified_compatible_types int_impl gty1 gty2
+        then
           E.return (AilEbinary e1' bop e2', GenRValueType signed_int_gty)
         else if GAux.is_real gty1 && GAux.is_real gty2 then
           E.return (AilEbinary e1' bop e2', GenRValueType signed_int_gty)
@@ -1511,7 +1530,9 @@ let rec annotate_expression annotate_block sigm gamm ctx
     | AilEbinary e1 (Ge as bop) e2 ->
         annotate_rvalue e1 >>= fun (e1', gty1) ->
         annotate_rvalue e2 >>= fun (e2', gty2) ->
-        if GAux.are_pointers_to_qualifiedOrUnqualified_compatible_types gty1 gty2 then
+        if
+          GAux.are_pointers_to_qualifiedOrUnqualified_compatible_types int_impl gty1 gty2
+        then
           E.return (AilEbinary e1' bop e2', GenRValueType signed_int_gty)
         else if GAux.is_real gty1 && GAux.is_real gty2 then
           E.return (AilEbinary e1' bop e2', GenRValueType signed_int_gty)
@@ -1522,7 +1543,10 @@ let rec annotate_expression annotate_block sigm gamm ctx
         (* STD §6.5.9#2 *)
         annotate_rvalue e1 >>= fun (e1', gty1) ->
         annotate_rvalue e2 >>= fun (e2', gty2) ->
-        if well_typed_equality gty1 gty2 (is_null_pointer_constant e1') (is_null_pointer_constant e2') then
+        if
+          well_typed_equality int_impl gty1 gty2
+            (is_null_pointer_constant e1') (is_null_pointer_constant e2')
+          then
           E.return (AilEbinary e1' bop e2', GenRValueType signed_int_gty)
         else if
           conf.allow_distinct_ptr_types_comparison &&
@@ -1535,7 +1559,10 @@ let rec annotate_expression annotate_block sigm gamm ctx
     | AilEbinary e1 (Ne as bop) e2 ->
         annotate_rvalue e1 >>= fun (e1', gty1) ->
         annotate_rvalue e2 >>= fun (e2', gty2) ->
-        if well_typed_equality gty1 gty2 (is_null_pointer_constant e1') (is_null_pointer_constant e2') then
+        if
+          well_typed_equality int_impl gty1 gty2
+            (is_null_pointer_constant e1') (is_null_pointer_constant e2')
+          then
           E.return (AilEbinary e1' bop e2', GenRValueType signed_int_gty)
         else if
           conf.allow_distinct_ptr_types_comparison &&
@@ -2046,6 +2073,7 @@ and annotate_arguments_aux add_casts annotate_block sigm gamm n_args n_params lo
 
 
 and annotate_definition_aux loc annotate_block sigm gamm (ty, e) =
+  E.read_implementation >>= fun (_, int_impl) ->
   if    (AAux.is_array ty --> AAux.has_unknown_size sigm ty)
      || (AAux.is_complete_object sigm ty --> not (AAux.is_vla ty)) then
     if AAux.atomic_qualified_unqualified AAux.is_scalar ty then
@@ -2066,7 +2094,10 @@ and annotate_definition_aux loc annotate_block sigm gamm (ty, e) =
       E.return a_e *)
 
     (* STD §6.7.9#15 *)
-    else if AAux.compatibleWithQualifiedUnqualifiedVersionOf ty [wchar_t; char16_t; char32_t] then
+    else if
+      AAux.compatibleWithQualifiedUnqualifiedVersionOf int_impl ty
+        [wchar_t; char16_t; char32_t]
+    then
       E.internal_error loc "WIP: annotate_definition_aux, compatibleWithQualifiedUnqualifiedVersionOf ty [wchar_t; char16_t; char32_t]"
 
           (* STD §6.7.9#16 *)
@@ -2086,13 +2117,20 @@ and annotate_definition_aux loc annotate_block sigm gamm (ty, e) =
           (fun () -> "(UNSURE) for the definition of arrays the compatilibity of types is checked for they unqualified versions and ignoring the elem_qs") in
       match (ty, GenTypes.genTypeCategoryOf a_e) with
         | (Ctype _ (Array elem_ty1 Nothing), GenRValueType (GenArray elem_ty2 (Just n))) ->
-            if AAux.are_compatible (no_qualifiers, elem_ty1) (no_qualifiers, elem_ty2) then
+            if
+              AAux.are_compatible int_impl
+                (no_qualifiers, elem_ty1) (no_qualifiers, elem_ty2)
+            then
               E.return a_e (* (e', GenArray elem_ty1 (Just n)) *)
             else
               E.internal_error loc ("TODO(annotate_definition_aux, 1): error message: array object definition, types didn't match ==> " ^
                       Pp.stringFromCtype_human no_qualifiers elem_ty1 ^ " <-> " ^ Pp.stringFromCtype_human no_qualifiers elem_ty2)
         | (Ctype _ (Array elem_ty1 (Just n1)), GenRValueType (GenArray elem_ty2 (Just n2))) ->
-            if AAux.are_compatible (no_qualifiers, elem_ty1) (no_qualifiers, elem_ty2) && n1 = n2 then
+            if
+                 AAux.are_compatible int_impl
+                  (no_qualifiers, elem_ty1) (no_qualifiers, elem_ty2)
+              && n1 = n2
+            then
               E.return a_e (* (e', GenArray elem_ty1 (Just n1)) *)
             else
               E.internal_error loc ("TODO(annotate_definition_aux, 2): error message: array object definition, types didn't match ==> " ^
@@ -2102,7 +2140,7 @@ and annotate_definition_aux loc annotate_block sigm gamm (ty, e) =
             (* TODO: isRegister? *)
             (* TODO: what if n1 < n2? *)
             (* TODO: check std *)
-            if AAux.are_compatible (no_qualifiers, elem_ty1) (no_qualifiers, elem_ty2) && n1 >= n2 then
+            if AAux.are_compatible int_impl (no_qualifiers, elem_ty1) (no_qualifiers, elem_ty2) && n1 >= n2 then
               E.return a_e
             else
               E.internal_error loc ("TODO(annotate_definition_aux, 3): error message: array object definition, types didn't match ==> " ^

@@ -47,16 +47,19 @@ val get: unit -> implementation
 
 val offsetsof :
   ?ignore_flexible:bool ->
+  implementation ->
   (Symbol.sym, (Cerb_location.t * Ctype.tag_definition)) Pmap.map ->
   Symbol.sym ->
   (Symbol.identifier * Ctype.ctype * Z.t) list * Z.t
 
 val sizeof :
+  implementation ->
   (Symbol.sym, (Cerb_location.t * Ctype.tag_definition)) Pmap.map ->
   Ctype.ctype ->
   Z.t
 
 val alignof :
+  implementation ->
   (Symbol.sym, (Cerb_location.t * Ctype.tag_definition)) Pmap.map ->
   Ctype.ctype ->
   Z.t

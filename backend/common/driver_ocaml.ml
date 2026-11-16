@@ -164,7 +164,7 @@ let batch_drive ~conf (file: 'a Core.file) args fs_state =
   (* changing the annotations type from unit to core_run_annotation *)
   let file = Core_run_aux.convert_file file in
   (* computing the value (or values if exhaustive) *)
-  let initial_dr_st = Driver.initial_driver_state file fs_state conf in
+  let initial_dr_st = Driver.initial_driver_state file fs_state conf (Ocaml_implementation.get ()) in
   let values = Smt2.runND exec_mode Impl_mem.cs_module
     (Driver.drive conf.Config.concurrency file args) initial_dr_st in
   List.mapi (fun i (res, z3_strs, nd_st) ->
@@ -202,7 +202,7 @@ let drive ~conf file args fs_state : execution_result =
   (* changing the annotations type from unit to core_run_annotation *)
   let file = Core_run_aux.convert_file file in
   (* computing the value (or values if exhaustive) *)
-  let initial_dr_st = Driver.initial_driver_state file fs_state conf in
+  let initial_dr_st = Driver.initial_driver_state file fs_state conf (Ocaml_implementation.get ()) in
   let values = Smt2.runND exec_mode Impl_mem.cs_module
       (Driver.drive conf.Config.concurrency file args) initial_dr_st in
   let n_actives = List.length (List.filter isActive values) in

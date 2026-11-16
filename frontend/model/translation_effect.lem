@@ -1,6 +1,6 @@
 (* Effects for Translation: state *)
 open import Pervasives Utils Show Show_extra State
-import Config Boot Symbol Undefined Ctype AilTypesAux
+import Config Boot Symbol Undefined Ctype AilTypesAux Implementation
 import Core Core_aux Ctype
 
 module C    = Core
@@ -18,6 +18,12 @@ type compound_literal_info =
   * Symbol.sym
   * bool (* is const *)
   * Ctype.ctype )
+
+type elab_ro_state = <|
+  conf: Config.config;
+  elab_impl: Implementation.implementation;
+  elab_int_impl: IntegerImpl.implementation;
+|>
 
 type elab_state = <|
   visible_objects_types: map Symbol.sym (Ctype.qualifiers * Ctype.ctype);
@@ -47,36 +53,36 @@ let elab_initial_state = <|
 |>
 
 type elabM 'a =
-  Config.config -> elab_state -> ('a * elab_state)
+  elab_ro_state -> elab_state -> ('a * elab_state)
 
 val elab_return: forall 'a. 'a -> elabM 'a
 let elab_return x = fun _ st -> (x, st)
 
 val elab_bind: forall 'a 'b. elabM 'a -> ('a -> elabM 'b) -> elabM 'b
 let elab_bind m f =
-  fun conf st ->
-    let (a, st') = m conf st in
-    f a conf st'
+  fun ro st ->
+    let (a, st') = m ro st in
+    f a ro st'
 
-let rec elab_mapM_aux f conf acc st = function
+let rec elab_mapM_aux f ro acc st = function
   | [] -> (List.reverse acc, st)
   | x :: xs ->
-      let (y, st') = f x conf st in
+      let (y, st') = f x ro st in
       (* NOTE: this MUST remain in tail position *)
-      elab_mapM_aux f conf (y :: acc) st' xs
+      elab_mapM_aux f ro (y :: acc) st' xs
 end
 val elab_mapM: forall 'a 'b. ('a -> elabM 'b) -> list 'a -> elabM (list 'b)
 let elab_mapM f xs =
-  fun conf st -> elab_mapM_aux f conf [] st xs
+  fun ro st -> elab_mapM_aux f ro [] st xs
 
-let rec elab_foldlM_aux f conf acc st = function
+let rec elab_foldlM_aux f ro acc st = function
   | [] -> (acc, st)
   | x :: xs ->
-      let (acc', st') = f acc x conf st in
-      elab_foldlM_aux f conf acc' st' xs
+      let (acc', st') = f acc x ro st in
+      elab_foldlM_aux f ro acc' st' xs
 end
 val elab_foldlM: forall 'a 'b. ('a -> 'b -> elabM 'a) -> 'a -> list 'b -> elabM 'a
-let elab_foldlM f init xs = fun conf st -> elab_foldlM_aux f conf init st xs
+let elab_foldlM f init xs = fun ro st -> elab_foldlM_aux f ro init st xs
 
 
 val elab_update: forall 'a. (elab_state -> elab_state) -> elabM unit
@@ -92,7 +98,12 @@ let inline foldlM = elab_foldlM
 
 val read_config: elabM Config.config
 let read_config =
-  fun conf st -> (conf, st)
+  fun ro st -> (ro.conf, st)
+
+val read_implementation:
+  elabM (Implementation.implementation * IntegerImpl.implementation)
+let read_implementation =
+  fun ro st -> ((ro.elab_impl, ro.elab_int_impl), st)
 
 
 (* TODO: this does not need to be in the monad, but it is useful to unsure
@@ -119,7 +130,7 @@ val with_block_objects:
     ( list (Symbol.sym * (Ctype.qualifiers * Ctype.ctype * Symbol.sym))
     * list compound_literal_info
     * 'a )
-let with_block_objects binds ma = fun conf st ->
+let with_block_objects binds ma = fun ro st ->
   let (new_aliases, cheri_const_alias) = List.foldl (fun (xs_acc, map_acc) (sym, (qs, ty)) ->
     (* TODO: fail if sym IN acc *)
     if qs.Ctype.const then
@@ -134,7 +145,7 @@ let with_block_objects binds ma = fun conf st ->
     compound_literals= [];
     cheri_const_alias = cheri_const_alias;
   |> in
-  let (a, st'') = ma conf st' in
+  let (a, st'') = ma ro st' in
   ((new_aliases, st''.compound_literals, a), <| st'' with
     visible_objects=
       match st''.visible_objects with
@@ -146,11 +157,11 @@ let with_block_objects binds ma = fun conf st ->
 
 val track_temporary_objects: forall 'a. elabM 'a -> elabM (list (wrapped_symbol * Ctype.ctype) * 'a)
 let track_temporary_objects ma =
-  fun conf st ->
+  fun ro st ->
     if st.temporary_objects <> [] then
       error "[Translation.E.track_temporary_objects]"
     else
-      let (a, st') = ma conf st in
+      let (a, st') = ma ro st in
       ((st'.temporary_objects, a), <| st' with temporary_objects= [] |>)
 
 val register_temporary_object: wrapped_symbol -> Ctype.ctype -> elabM unit
@@ -236,14 +247,19 @@ let runStateM m st =
 
 *)
 
-val runElabM: forall 'a. Config.config -> elabM 'a -> elab_state -> ('a * elab_state)
-let runElabM conf m st =
-  m conf st
+val runElabM:
+  forall 'a. Config.config -> Implementation.implementation -> elabM 'a -> elab_state ->
+  ('a * elab_state)
+let runElabM conf impl m st =
+  m <| conf= conf; elab_impl= impl; elab_int_impl= Implementation.integerImpl impl |> st
 
 val runElabM_errors:
-  forall 'a. Config.config -> elabM 'a -> elab_state -> 'a * elab_state
-let runElabM_errors conf m st =
-  let (rv, st) = m conf st in
+  forall 'a. Config.config -> Implementation.implementation -> elabM 'a -> elab_state ->
+  'a * elab_state
+let runElabM_errors conf impl m st =
+  let ro =
+    <| conf= conf; elab_impl= impl; elab_int_impl= Implementation.integerImpl impl |> in
+  let (rv, st) = m ro st in
   match List.reverse st.errors with
     | [] -> (rv, st)
     | (err1 :: _) -> error err1

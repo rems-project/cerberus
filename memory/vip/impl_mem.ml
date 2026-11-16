@@ -311,6 +311,7 @@ end else
  )
 
 let rec repr ~tagDefs funptrmap mval : ((Digest.t * string) IntMap.t * AbsByte.t list) =
+  let impl = Ocaml_implementation.get () in
   let repr = repr ~tagDefs in
   let ret bs = (funptrmap, bs) in
   match mval with
@@ -330,7 +331,7 @@ let rec repr ~tagDefs funptrmap mval : ((Digest.t * string) IntMap.t * AbsByte.t
         (* TODO(fix-missing-impl) *)
         let sz = Option.get (Ocaml_implementation.(get ()).sizeof_ity ity) in
         ret @@ List.map (fun value -> AbsByte.{prov; value; ptrfrag_idx= None}) begin
-          bytes_of_int (AilTypesAux.is_signed_ity ity) sz z
+          bytes_of_int (impl.is_signed_ity ity) sz z
         end
     | MVfloating (fty, fval) ->
       (* TODO(state-removal) *)
@@ -465,7 +466,7 @@ match ty with
      let (bs1, bs2) = L.split_at sz bs in
      ( begin match interp_bytes bs1 with
          | `SPECIFIED (prov_status, _, cs, _) ->
-             let n = int_of_bytes (AilTypesAux.is_signed_ity ity) cs in
+             let n = int_of_bytes ((Ocaml_implementation.get ()).is_signed_ity ity) cs in
              MVinteger ( ity
                        , match prov_status with
                            | `NOPROV ->

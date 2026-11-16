@@ -95,8 +95,8 @@ let valueFromMemValue mem_val =
     (fun sym xs            -> Vloaded (LVspecified (OVstruct sym xs)))
     (fun sym ident mem_val -> Vloaded (LVspecified (OVunion sym ident mem_val)))
 
-val     memValueFromValue: Ctype.tag_definitions -> ctype -> value -> maybe Mem.mem_value
-let rec memValueFromValue tagDefs ty cval =
+val     memValueFromValue: IntegerImpl.implementation -> Ctype.tag_definitions -> ctype -> value -> maybe Mem.mem_value
+let rec memValueFromValue impl tagDefs ty cval =
   let (Ctype annots ty_) = unatomic ty in
   match (ty_, cval) with
     | (_, Vunit) ->
@@ -133,7 +133,7 @@ let rec memValueFromValue tagDefs ty cval =
         (* TODO: check that the sizes match? *)
         maybe Nothing (fun z -> Just (Mem.array_mval z)) $
           List.foldr (fun lval acc_opt ->
-            match (memValueFromValue tagDefs elem_ty (Vloaded lval), acc_opt) with
+            match (memValueFromValue impl tagDefs elem_ty (Vloaded lval), acc_opt) with
               | (Just mem_val, Just acc) ->
                   Just (mem_val :: acc)
               | _ ->
@@ -142,7 +142,7 @@ let rec memValueFromValue tagDefs ty cval =
           ) (Just []) lvals
     | (Struct tag_sym1, Vloaded (LVspecified (OVstruct tag_sym2 xs))) ->
         let () = Debug.print_debug 2 [] (fun () -> "Comparing struct tag symbols: " ^ Symbol.show_raw tag_sym1 ^ " = " ^ Symbol.show_raw tag_sym2) in
-        if Ctype_aux.are_compatible tagDefs
+        if Ctype_aux.are_compatible impl tagDefs
           (no_qualifiers, Ctype [] (Struct tag_sym1))
           (no_qualifiers, Ctype [] (Struct tag_sym2))
         then

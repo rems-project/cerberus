@@ -325,14 +325,19 @@ val step_eval_pexpr:
   nat -> Loc.t -> maybe Loc.t ->
   map Symbol.sym Symbol.sym ->
   list (map Symbol.sym Core.value) ->
-  (Mem.pointer_value -> maybe Symbol.sym) -> Core.file Core_run_aux.core_run_annotation ->
+  (Mem.pointer_value -> maybe Symbol.sym) ->
+  (Implementation.implementation * IntegerImpl.implementation) ->
+  Core.file Core_run_aux.core_run_annotation ->
   Core.pexpr ->
   EU.t Core.pexpr (Loc.t * core_run_cause)
-let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_opt file pexpr =
+let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_opt
+  (impl, int_impl) file pexpr
+=
   match pexpr with Pexpr _ () pexpr_ ->
   let strip (Pexpr _ _ pe_) = pe_ in
   let self pe =
-    step_eval_pexpr (n+1) loc parent_call_loc_opt core_extern env case_funsym_opt file pe in
+    step_eval_pexpr (n+1) loc parent_call_loc_opt core_extern env case_funsym_opt
+      (impl, int_impl) file pe in
   Pexpr [] () <$> match pexpr_ with
     | PEsym sym ->
         let sym = match Map.lookup sym core_extern with
@@ -416,10 +421,10 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
               end
           | (Civsizeof, Just [Vctype ty]) ->
               EU.return (PEval (Vobject (OVinteger (Mem.integer_ival
-                (Implementation.sizeof_ty file.tagDefs ty)))))
+                (Implementation.sizeof_ty impl file.tagDefs ty)))))
           | (Civalignof, Just [Vctype ty]) ->
               EU.return (PEval (Vobject (OVinteger (Mem.integer_ival
-                (Implementation.alignof_ty file.tagDefs ty)))))
+                (Implementation.alignof_ty impl file.tagDefs ty)))))
           | (CivCOMPL, Just [Vctype ty; Vobject (OVinteger ival)]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
@@ -595,7 +600,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
                 >>= fun (_, membrs, flexible_opt) ->
               EU.mapM (fun (membr_ident, cval) ->
                 fetch_member_type loc tag_sym membr_ident membrs >>= fun membr_ty ->
-                match Caux.memValueFromValue file.tagDefs membr_ty cval with
+                match Caux.memValueFromValue int_impl file.tagDefs membr_ty cval with
                   | Just mval ->
                       EU.return (membr_ident, membr_ty, mval)
                   | Nothing ->
@@ -612,7 +617,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
           | Just cval ->
               fetch_uniondef loc file.tagDefs tag_sym          >>= fun (_, membrs) ->
               fetch_member_type loc tag_sym membr_ident membrs >>= fun membr_ty    ->
-              match Caux.memValueFromValue file.tagDefs membr_ty cval with
+              match Caux.memValueFromValue int_impl file.tagDefs membr_ty cval with
                 | Just mval ->
                     EU.return (PEval (Vobject (OVunion tag_sym membr_ident mval)))
                 | Nothing ->
@@ -761,8 +766,13 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
         self pe >>= fun pe' ->
         match Caux.valueFromPexpr pe' with
           | Just (Vctype ty) ->
+              let cval =
+                if AilTypesAux.is_signed_integer_type int_impl ty then
+                  Vtrue
+                else
+                  Vfalse in
               EU.return
-                (PEval (if AilTypesAux.is_signed_integer_type ty then Vtrue else Vfalse))
+                (PEval cval)
           | Just _ ->
               EU.fail (loc, Illformed_program "PEis_signed")
           | Nothing ->
@@ -772,8 +782,13 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
         self pe >>= fun pe' ->
         match Caux.valueFromPexpr pe' with
           | Just (Vctype ty) ->
+              let cval =
+                if AilTypesAux.is_unsigned_integer_type int_impl ty then
+                  Vtrue
+                else
+                  Vfalse in
               EU.return
-                (PEval (if AilTypesAux.is_unsigned_integer_type ty then Vtrue else Vfalse))
+                (PEval cval)
           | Just _ ->
               EU.fail (loc, Illformed_program "PEis_unsigned")
           | Nothing ->
@@ -788,7 +803,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
         match (Caux.valueFromPexpr pe1, Caux.valueFromPexpr pe2) with
           | (Just (Vctype ty1), Just (Vctype ty2)) ->
               let are_compatible =
-                AilTypesAux.are_compatible
+                AilTypesAux.are_compatible int_impl
                   (Ctype.no_qualifiers, ty1)
                   (Ctype.no_qualifiers, ty2) in
               EU.return (PEval (if are_compatible then Vtrue else Vfalse))
@@ -806,15 +821,19 @@ val full_eval_pexpr:
   map Symbol.sym Symbol.sym ->
   list (map Symbol.sym Core.value) ->
   (Mem.pointer_value -> maybe Symbol.sym) ->
+  (Implementation.implementation * IntegerImpl.implementation) ->
   Core.file Core_run_aux.core_run_annotation ->
   Core.pexpr ->
   EU.t Core.value (Loc.t * core_run_cause)
-let rec full_eval_pexpr loc current_call_loc_opt core_extern env case_funsym_opt file pe =
-  step_eval_pexpr 0 loc current_call_loc_opt core_extern env case_funsym_opt file pe
+let rec full_eval_pexpr loc current_call_loc_opt core_extern env
+  case_funsym_opt impls file pe
+=
+  step_eval_pexpr 0 loc current_call_loc_opt core_extern env case_funsym_opt impls file pe
     >>= fun pe' ->
   match Caux.valueFromPexpr pe' with
     | Just cval ->
         EU.return cval
     | Nothing ->
-        full_eval_pexpr loc current_call_loc_opt core_extern env case_funsym_opt file pe'
+        full_eval_pexpr loc current_call_loc_opt core_extern env
+          case_funsym_opt impls file pe'
   end

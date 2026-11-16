@@ -450,7 +450,7 @@ let config_unfold_stdlib : (Symbol.sym -> bool) ref =
 
 
 (* Rewriter doing partial evaluation for Core (pure) expressions *)
-let core_peval file : 'bty RW.rewriter =
+let core_peval impl file : 'bty RW.rewriter =
 
   let stdlib_unfold_pred fsym fdecl = (! config_unfold_stdlib) fsym in
 
@@ -464,7 +464,7 @@ let core_peval file : 'bty RW.rewriter =
   let eval_pexpr pexpr =
     let emp = Pmap.empty Symbol.instance_Basic_classes_Ord_Symbol_sym_dict.compare_method in
     let loc = Cerb_location.unknown in
-    match Core_eval.full_eval_pexpr loc None emp [] (fun _ -> None) file pexpr with
+    match Core_eval.full_eval_pexpr loc None emp [] (fun _ -> None) impl file pexpr with
     | Ok z ->
         Either.Right z
     | Error (loc, err) ->
@@ -790,22 +790,22 @@ let core_peval file : 'bty RW.rewriter =
 
 
 (* This does one step of partial evaluation on an expression *)
-let step_peval_expr file expr =
-  Identity.unwrap RW.(rewriteExpr (core_peval file) expr)
+let step_peval_expr impl file expr =
+  Identity.unwrap RW.(rewriteExpr (core_peval impl file) expr)
 
 (* This does one step of partial evaluation on an expression *)
-let step_peval_pexpr file expr =
-  Identity.unwrap RW.(rewritePexpr (core_peval file) expr)
+let step_peval_pexpr impl file expr =
+  Identity.unwrap RW.(rewritePexpr (core_peval impl file) expr)
 
 (* CURRENTLY BROKEN, this fully applies the partial evaluator on an expression *)
-let steps_peval_expr file expr =
+let steps_peval_expr impl file expr =
   (* HACK: this currently only tried up to 100 steps *)
-  Identity.unwrap RW.(repeat (100) (rewriteExpr (core_peval file)) expr)
+  Identity.unwrap RW.(repeat (100) (rewriteExpr (core_peval impl file)) expr)
 
 (* CURRENTLY BROKEN, this fully applies the partial evaluator on an expression *)
-let steps_peval_pexpr file expr =
+let steps_peval_pexpr impl file expr =
   (* HACK: this currently only tried up to 100 steps *)
-  Identity.unwrap RW.(repeat (100) (rewritePexpr (core_peval file)) expr)
+  Identity.unwrap RW.(repeat (100) (rewritePexpr (core_peval impl file)) expr)
 
 
 
@@ -817,10 +817,10 @@ let steps_peval_pexpr file expr =
 
 
 
-let rewrite_file file = 
+let rewrite_file impl file =
 
-  let rw_pexpr = steps_peval_pexpr file in
-  let rw_expr = steps_peval_expr file in
+  let rw_pexpr = steps_peval_pexpr impl file in
+  let rw_expr = steps_peval_expr impl file in
 
 
   let rewrite_impl_decl (is : 'bty generic_impl_decl) : 'bty generic_impl_decl =

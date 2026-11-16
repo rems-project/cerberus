@@ -387,26 +387,33 @@ let load_character_array loc elem_ty ptrval prec_n_opt =
 val format_string_of_float: nat -> Float.float -> string
 declare ocaml target_rep function format_string_of_float = `Decode.format_string_of_float`
 
-let is_illtyped_conversion expected_ty arg_ty =
-  let arg_ty' = Implementation.normalise_ctype arg_ty in
+let is_illtyped_conversion impl expected_ty arg_ty =
+  let arg_ty' = Implementation.normalise_ctype impl arg_ty in
   if expected_ty = arg_ty' then
     false
   else
     match (expected_ty, arg_ty') with
       | (Ctype.Ctype _ (Ctype.Basic (Ctype.Integer expected_ity)), Ctype.Ctype _ (Ctype.Basic (Ctype.Integer Ctype.Size_t))) ->
-          not (Implementation.is_compatible_with_size_t expected_ity)
+          not (Implementation.is_compatible_with_size_t impl expected_ity)
       | (Ctype.Ctype _ (Ctype.Basic (Ctype.Integer expected_ity)), Ctype.Ctype _ (Ctype.Basic (Ctype.Integer Ctype.Ptrdiff_t))) ->
-          not (Implementation.is_compatible_with_ptrdiff_t expected_ity)
+          not (Implementation.is_compatible_with_ptrdiff_t impl expected_ity)
       | _ ->
           true
     end
 
 (* TODO: need the length modifier to perform the loads using the proper ctype *)
-val convert: Loc.t ->
-             (Ctype.ctype -> (*Ctype.ctype -> *)Mem.mem_value -> Mem.memM (either Errors.error (Undefined.t Core.value))) ->
-             maybe precision -> maybe length_modifier -> conversion_specifier -> flags -> list (Ctype.ctype * Mem.pointer_value) ->
-             Mem.memM (either Errors.error (U.t (bool * list char * list (Ctype.ctype * Mem.pointer_value))))
-let convert loc eval_conv prec_opt lm_opt cspec flags args =
+val convert:
+  Loc.t ->
+  Implementation.implementation ->
+  (Ctype.ctype -> Mem.mem_value ->
+    Mem.memM (either Errors.error (Undefined.t Core.value))) ->
+  maybe precision ->
+  maybe length_modifier ->
+  conversion_specifier ->
+  flags ->
+  list (Ctype.ctype * Mem.pointer_value) ->
+  Mem.memM (either Errors.error (U.t (bool * list char * list (Ctype.ctype * Mem.pointer_value))))
+let convert loc impl eval_conv prec_opt lm_opt cspec flags args =
   let prec = match prec_opt with
     | Just (P_num z) ->
         z
@@ -429,7 +436,7 @@ let convert loc eval_conv prec_opt lm_opt cspec flags args =
                 let () = Debug.print_debug 0 [] (fun () -> "arg_ty'= " ^ Pp.stringFromCtype (Implementation.normalise_ctype arg_ty)) in *)
                 (* (expected_ty <> Implementation.normalise_ctype arg_ty, _conv_ty_opt) *)
                 (* (is_illtyped_conversion expected_ty arg_ty, _conv_ty_opt) *)
-                (not (expected_pred (Implementation.normalise_ctype arg_ty)), _conv_ty_opt)
+                (not (expected_pred (Implementation.normalise_ctype impl arg_ty)), _conv_ty_opt)
             | Nothing ->
                 (false, _conv_ty_opt)
           end in
@@ -503,15 +510,15 @@ let convert loc eval_conv prec_opt lm_opt cspec flags args =
       | Just LM_h ->
           (Nothing, Just h_ty)
       | Just LM_l ->
-          (Just (Implementation.is_signed_or_unsigned Ctype.Long), Nothing)
+          (Just (Implementation.is_signed_or_unsigned impl Ctype.Long), Nothing)
       | Just LM_ll ->
-          (Just (Implementation.is_signed_or_unsigned Ctype.LongLong), Nothing)
+          (Just (Implementation.is_signed_or_unsigned impl Ctype.LongLong), Nothing)
       | Just LM_j ->
-          (Just (Implementation.is_signed_or_unsigned Ctype.Intmax_t), Nothing)
+          (Just (Implementation.is_signed_or_unsigned impl Ctype.Intmax_t), Nothing)
       | Just LM_z ->
-          (Just (wrap_is_compatible Implementation.is_compatible_with_size_t), Nothing)
+          (Just (wrap_is_compatible (Implementation.is_compatible_with_size_t impl)), Nothing)
       | Just LM_t ->
-          (Just (wrap_is_compatible Implementation.is_compatible_with_ptrdiff_t), Nothing)
+          (Just (wrap_is_compatible (Implementation.is_compatible_with_ptrdiff_t impl)), Nothing)
       | Nothing ->
           (Just (fun z -> z = default_ty), Nothing)
     end in
@@ -682,15 +689,21 @@ let convert loc eval_conv prec_opt lm_opt cspec flags args =
   end
 
 
-val     printf_aux: Loc.t ->
-                    (Ctype.ctype -> (*Ctype.ctype -> *)Mem.mem_value -> Mem.memM (either Errors.error (Undefined.t Core.value))) ->
-                    list char -> format -> list (Ctype.ctype * Mem.pointer_value) -> Mem.memM (either Errors.error (Undefined.t (list char)))
-let rec printf_aux loc eval_conv acc fs ty_ptrvals =
+val printf_aux:
+  Loc.t ->
+  Implementation.implementation ->
+  (Ctype.ctype -> Mem.mem_value ->
+    Mem.memM (either Errors.error (Undefined.t Core.value))) ->
+  list char ->
+  format ->
+  list (Ctype.ctype * Mem.pointer_value) ->
+  Mem.memM (either Errors.error (Undefined.t (list char)))
+let rec printf_aux loc impl eval_conv acc fs ty_ptrvals =
   match (fs, ty_ptrvals) with
     | (F_text str :: fs, ty_ptrvals) ->
-        printf_aux loc eval_conv (acc ++ str) fs ty_ptrvals
+        printf_aux loc impl eval_conv (acc ++ str) fs ty_ptrvals
     | (F_conv cp :: fs, ty_ptrvals) ->
-        convert loc eval_conv cp.cp_precision cp.cp_length_modifier cp.cp_conversion_specifier cp.cp_flags ty_ptrvals >>= function
+        convert loc impl eval_conv cp.cp_precision cp.cp_length_modifier cp.cp_conversion_specifier cp.cp_flags ty_ptrvals >>= function
           | Right (U.Defined (is_zero, str, ty_ptrvals')) ->
               let hash_CSs =
                 if Global.is_CHERI () then
@@ -720,7 +733,7 @@ let rec printf_aux loc eval_conv acc fs ty_ptrvals =
                   | Just FW_asterisk ->
                       error "TODO: formatted.lem 6"
                 end in
-                printf_aux loc eval_conv (acc ++ justified) fs ty_ptrvals'
+                printf_aux loc impl eval_conv (acc ++ justified) fs ty_ptrvals'
           | Right (U.Error loc str) ->
               Mem.return $ Right (U.Error loc str)
           | Right (U.Undef loc ubs) ->
@@ -735,8 +748,9 @@ let rec printf_aux loc eval_conv acc fs ty_ptrvals =
   end
 
 
-val     store_chars_in_array: bool -> Mem.pointer_value -> list char -> Mem.memM unit
-let rec store_chars_in_array zero_terminated ptrval =
+val store_chars_in_array:
+  Implementation.implementation -> bool -> Mem.pointer_value -> list char -> Mem.memM unit
+let rec store_chars_in_array impl zero_terminated ptrval =
   let loc = Loc.other "store_chars_in_array()" in
   function
   | [] ->
@@ -749,19 +763,26 @@ let rec store_chars_in_array zero_terminated ptrval =
   | c::cs ->
       let c_mval =
         Mem.integer_value_mval Ctype.Char
-          (Mem.integer_ival (Decode.decode_character_constant (Decode.escaped_char c))) in
+          (Mem.integer_ival
+            (Decode.decode_character_constant impl (Decode.escaped_char c))) in
       (* TODO: maybe needs to be unsigned char *)
       Mem.store loc Ctype.char false ptrval c_mval >>= fun _ ->
       Mem.eff_array_shift_ptrval loc ptrval Ctype.char (Mem.integer_ival 1) >>= fun ptrval' ->
-      store_chars_in_array zero_terminated ptrval' cs
+      store_chars_in_array impl zero_terminated ptrval' cs
   end
 
 
-val vsnprintf: Loc.t ->
-              (Ctype.ctype -> (*Ctype.ctype -> *)Mem.mem_value -> Mem.memM (either Errors.error (Undefined.t Core.value))) ->
-              Mem.pointer_value -> Mem.integer_value -> list char -> integer ->
-              Mem.memM (either Errors.error (Undefined.t integer))
-let vsnprintf loc eval_conv s_ptrval n_ival frmt ap_idx =
+val vsnprintf:
+  Loc.t ->
+  Implementation.implementation ->
+  (Ctype.ctype -> Mem.mem_value ->
+    Mem.memM (either Errors.error (Undefined.t Core.value))) ->
+  Mem.pointer_value ->
+  Mem.integer_value ->
+  list char ->
+  integer ->
+  Mem.memM (either Errors.error (Undefined.t integer))
+let vsnprintf loc impl eval_conv s_ptrval n_ival frmt ap_idx =
   let n = Mem.integer_of_integer_value n_ival in
   (* TODO: overlap undefined behaviour *)
   if n = 0 then
@@ -769,10 +790,10 @@ let vsnprintf loc eval_conv s_ptrval n_ival frmt ap_idx =
   else match parse format frmt with
     | [(fs, [])] ->
         Mem.va_list ap_idx >>= fun args ->
-        printf_aux loc eval_conv [] fs args >>= function
+        printf_aux loc impl eval_conv [] fs args >>= function
           | Right (U.Defined cs) ->
               let cs' = List.take (natFromInteger (n-1)) cs in
-              store_chars_in_array true s_ptrval cs' >>= fun () ->
+              store_chars_in_array impl true s_ptrval cs' >>= fun () ->
               Mem.return (Right (U.return (integerFromNat (List.length cs'))))
           | _ ->
               error "TODO: snprintf()"
@@ -784,13 +805,18 @@ let vsnprintf loc eval_conv s_ptrval n_ival frmt ap_idx =
 
 
 (* TODO: return -1, if "encoding error" *)
-val printf: Loc.t ->
-            (Ctype.ctype -> (*Ctype.ctype -> *)Mem.mem_value -> Mem.memM (either Errors.error (Undefined.t Core.value))) ->
-            list char -> list (Ctype.ctype * Mem.pointer_value) -> Mem.memM (either Errors.error (Undefined.t (list char)))
-let printf loc eval_conv frmt args =
+val printf:
+  Loc.t ->
+  Implementation.implementation ->
+  (Ctype.ctype -> Mem.mem_value ->
+    Mem.memM (either Errors.error (Undefined.t Core.value))) ->
+  list char ->
+  list (Ctype.ctype * Mem.pointer_value) ->
+  Mem.memM (either Errors.error (Undefined.t (list char)))
+let printf loc impl eval_conv frmt args =
   match parse format frmt with
     | [(fs, [])] ->
-        printf_aux loc eval_conv [] fs args
+        printf_aux loc impl eval_conv [] fs args
     | _ ->
         Mem.return $
           Right (U.undef loc [U.Invalid_format (String.toString frmt)])
@@ -798,14 +824,19 @@ let printf loc eval_conv frmt args =
 
 
 (* TODO: return -1, if "encoding error" *)
-val vprintf: Loc.t ->
-             (Ctype.ctype -> (*Ctype.ctype -> *)Mem.mem_value -> Mem.memM (either Errors.error (Undefined.t Core.value))) ->
-             list char -> integer -> Mem.memM (either Errors.error (Undefined.t (list char)))
-let vprintf loc eval_conv frmt ap_idx =
+val vprintf:
+  Loc.t ->
+  Implementation.implementation ->
+  (Ctype.ctype -> Mem.mem_value ->
+    Mem.memM (either Errors.error (Undefined.t Core.value))) ->
+  list char ->
+  integer ->
+  Mem.memM (either Errors.error (Undefined.t (list char)))
+let vprintf loc impl eval_conv frmt ap_idx =
   match parse format frmt with
     | [(fs, [])] ->
         Mem.va_list ap_idx >>= fun args ->
-        printf_aux loc eval_conv [] fs args
+        printf_aux loc impl eval_conv [] fs args
     | _ ->
         Mem.return $
           Right (U.undef loc [U.Invalid_format (String.toString frmt)])

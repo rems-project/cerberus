@@ -57,15 +57,19 @@ let is_memberof tagDefs tag_sym membr_ident =
   end
 
 
-val     are_compatible_aux: (map Symbol.sym (Loc.t * tag_definition) * map Symbol.sym (Loc.t * tag_definition)) -> (qualifiers * ctype) -> (qualifiers * ctype) -> bool
-let rec are_compatible_aux ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1) (qs2, Ctype _ ty2) =
-  let are_compatible_aux qs_ty1 qs_ty2 = are_compatible_aux (tagDefs1, tagDefs2) qs_ty1 qs_ty2 in
+val are_compatible_aux:
+  IntegerImpl.implementation ->
+  (map Symbol.sym (Loc.t * tag_definition) * map Symbol.sym (Loc.t * tag_definition)) ->
+  (qualifiers * ctype) -> (qualifiers * ctype) ->
+  bool
+let rec are_compatible_aux impl ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1) (qs2, Ctype _ ty2) =
+  let are_compatible_aux qs_ty1 qs_ty2 = are_compatible_aux impl (tagDefs1, tagDefs2) qs_ty1 qs_ty2 in
   (* qualifiers need to be equal (see §6.7.3#10) *)
   qs1 = qs2 && match (ty1, ty2) with
     | (Void, Void) ->
         true
     | (Basic bty1, Basic bty2) ->
-        AilTypesAux.are_compatible (qs1, Ctype [] (Basic bty1)) (qs2, Ctype [] (Basic bty2))
+        AilTypesAux.are_compatible impl (qs1, Ctype [] (Basic bty1)) (qs2, Ctype [] (Basic bty2))
     | (Array elem_ty1 n1_opt, Array elem_ty2 n2_opt) ->
         (* STD §6.7.6.2#6 *)
            are_compatible_aux (no_qualifiers, elem_ty1) (no_qualifiers, elem_ty2)
@@ -79,7 +83,7 @@ let rec are_compatible_aux ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1) (qs2
         (* STD §6.7.6.3#15 *)
         (* TODO: when the two types do not both have a param list *)
            are_compatible_aux (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)
-        && are_compatible_params env params1 params2
+        && are_compatible_params impl env params1 params2
         && isVariadic1 = isVariadic2
     | (Pointer ref_qs1 ref_ty1, Pointer ref_qs2 ref_ty2) ->
         (* STD §6.7.6.1#2 *)
@@ -166,24 +170,24 @@ let rec are_compatible_aux ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1) (qs2
         false
   end
 
-and are_compatible_params_aux env acc = function
+and are_compatible_params_aux impl env acc = function
   | ([], []) ->
       acc
   | (((qs1, ty1, _) :: params1), ((qs2, ty2, _) :: params2)) ->
-      are_compatible_params_aux env (
+      are_compatible_params_aux impl env (
         (* STD (§6.7.6.3#15) the unqualified versions of the parameters types are compared *)
-        acc && are_compatible_aux env (no_qualifiers, ty1) (no_qualifiers, ty2)
+        acc && are_compatible_aux impl env (no_qualifiers, ty1) (no_qualifiers, ty2)
       ) (params1, params2)
   | _ ->
       (* the list of params must have the same length to be compatible *)
       false
 end
 
-and are_compatible_params env params1 params2 =
-  are_compatible_params_aux env true (params1, params2)
+and are_compatible_params impl env params1 params2 =
+  are_compatible_params_aux impl env true (params1, params2)
 
 
-let are_compatible tagDefs qs_ty1 qs_ty2 =
+let are_compatible impl tagDefs qs_ty1 qs_ty2 =
   (* let tagDefs = Map_extra.fold (fun k v acc ->
     match k with
       | Symbol.Symbol _ _ (Symbol.SD_Id str) ->
@@ -192,7 +196,7 @@ let are_compatible tagDefs qs_ty1 qs_ty2 =
           error "Ctype_aux.are_compatible"
     end
   ) (tagDefs ()) Map.empty in *)
-  are_compatible_aux (tagDefs, tagDefs) qs_ty1 qs_ty2
+  are_compatible_aux impl (tagDefs, tagDefs) qs_ty1 qs_ty2
 
 (*
 val tags_are_compatible: Symbol.sym -> Symbol.sym -> bool
@@ -234,10 +238,10 @@ type integer_type_match =
   | MatchedItyUnsigned of integerType
   | NotMatchedIty
 
-let match_integer_ctype (Ctype _ ty_) =
+let match_integer_ctype impl (Ctype _ ty_) =
   match ty_ with
     | Basic (Integer ity) ->
-        if AilTypesAux.is_signed_ity ity then
+        if AilTypesAux.is_signed_ity impl ity then
           MatchedItySigned ity
         else
           MatchedItyUnsigned ity

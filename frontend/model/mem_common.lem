@@ -617,27 +617,28 @@ let rec either_sequence xs =
   of types. The first one is the type of return value and
   the remaining ones are types of arguments.
 *)
-let try_usual_arithmetic (Ctype.Ctype _ ty1) (Ctype.Ctype _ ty2) =
+let try_usual_arithmetic impl (Ctype.Ctype _ ty1) (Ctype.Ctype _ ty2) =
   match (ty1, ty2) with
     | (Ctype.Basic (Ctype.Integer ity1), Ctype.Basic (Ctype.Integer ity2)) ->
-        Just (Ctype.Ctype [] (Ctype.Basic (Ctype.Integer (AilTypesAux.usual_arithmetic_integer (Implementation.integerImpl ()) ity1 ity2))))
+        Just (Ctype.Ctype [] (Ctype.Basic (Ctype.Integer (AilTypesAux.usual_arithmetic_integer impl ity1 ity2))))
     | _ ->
         Nothing
   end
 
 val resolve_arg:
+  IntegerImpl.implementation ->
   nat ->
   (nat -> maybe (Ctype.ctype * bool)) ->
   (nat -> maybe intrinsics_arg_spec) ->
   ((Ctype.ctype * bool) * intrinsics_arg_spec) ->
   either string Ctype.ctype
-let rec resolve_arg n get_arg get_spec ((arg, is_null_pointer_constant), spec) =
-  let resolve_arg = resolve_arg n get_arg get_spec in
+let rec resolve_arg impl n get_arg get_spec ((arg, is_null_pointer_constant), spec) =
+  let resolve_arg = resolve_arg impl n get_arg get_spec in
   match spec with
     | ExactArg ty ->
         if Ctype.ctypeEqual arg ty then
           Right arg
-        else match try_usual_arithmetic ty arg with
+        else match try_usual_arithmetic impl ty arg with
           | Just usual_ty ->
               if Ctype.ctypeEqual usual_ty ty then
                 Right usual_ty
@@ -697,14 +698,14 @@ let inline get xs idx =
         (* error "Mem_common.derive_intrinsic_signature: internal error (get)" *)
   end 
 
-val derive_intrinsic_signature: list (Ctype.ctype * bool) -> intrinsics_signature -> either string (Ctype.ctype * list Ctype.ctype)
-let derive_intrinsic_signature args (ret_spec, specs) =
+val derive_intrinsic_signature: IntegerImpl.implementation -> list (Ctype.ctype * bool) -> intrinsics_signature -> either string (Ctype.ctype * list Ctype.ctype)
+let derive_intrinsic_signature impl args (ret_spec, specs) =
   let n = List.length args in
   if n <> List.length specs then Left "|args| <> |specs|"
   else
     match
       either_sequence
-        (List.map (resolve_arg n (get args) (get specs)) (List.zip args specs))
+        (List.map (resolve_arg impl n (get args) (get specs)) (List.zip args specs))
     with
       | Left msg ->
           Left msg

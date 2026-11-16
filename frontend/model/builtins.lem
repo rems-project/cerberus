@@ -193,8 +193,8 @@ let decode_memory_order  = function
   | _ -> Nothing
 end
 
-val translate_builtin_varnames: Symbol.identifier -> maybe (expression_ unit)
-let translate_builtin_varnames (Symbol.Identifier _ str) =
+val translate_builtin_varnames: Implementation.implementation -> Symbol.identifier -> maybe (expression_ unit)
+let translate_builtin_varnames impl (Symbol.Identifier _ str) =
   let const_int ic: maybe(expression_ unit) =
     Just (AilEconst (ConstantInteger ic))
   in
@@ -202,7 +202,7 @@ let translate_builtin_varnames (Symbol.Identifier _ str) =
   match str with
     (* stddef.h *)
     | "__cerbvar_NULL" -> Just (AilEconst ConstantNull)
-    | "__cerbvar_MAX_ALIGNMENT" -> const_ic (integerFromNat Implementation.max_alignment)
+    | "__cerbvar_MAX_ALIGNMENT" -> const_ic (integerFromNat (Implementation.max_alignment impl))
     
     (* errno.h *)
     | "__cerbvar_EDOM" -> const_ic $ translate_errno str

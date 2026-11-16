@@ -210,7 +210,7 @@ let c_frontend ?(cn_init_scope=Cn_desugaring.empty_init)
   let ail_typechecking ail_prog =
     let* ailtau_prog, _ =
     ErrorMonad.to_exception (fun (loc, err) -> (loc, Errors.AIL_TYPING err))
-      conf
+      conf (Ocaml_implementation.get ())
       (GenTyping.annotate_program ail_prog) in
     let* () = io.pass_message "Ail typing completed!" in
     let* () = whenM (pipeline_conf.debug_level <= 4 && List.mem Ail pipeline_conf.astprints) begin
@@ -248,7 +248,9 @@ let c_frontend_and_elaboration
   let* cabs_tunit, (markers_env, ailtau_prog) =
     c_frontend ~cn_init_scope conf (pipeline_conf, io)
       (core_stdlib, core_impl) ~filename in
-  let core_file = Translation.translate core_stdlib conf core_impl ailtau_prog in
+  let core_file =
+    Translation.translate core_stdlib conf (Ocaml_implementation.get ())
+      core_impl ailtau_prog in
   let* () = io.set_progress "ELABO" in
   let* () = io.pass_message "Translation to Core completed!" in
   Result.ok (Some cabs_tunit, Some (markers_env, ailtau_prog), core_file)

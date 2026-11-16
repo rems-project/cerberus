@@ -34,7 +34,8 @@ let fail_if_agnostic loc msg m_else =
 
 let typecheckAil_with_ctx ctx expr =
   (* TODO: this will move to a read-only config in the monad *)
-  let impl = Implementation.integerImpl () in
+  let impl = Implementation.get_implementation () in
+  let int_impl = Implementation.integerImpl impl in
   E.read_config                 >>= fun conf       ->
   E.get_sigma_sofar             >>= fun sigm       ->
   E.get_gamma_sofar             >>= fun gamm       ->
@@ -45,9 +46,9 @@ let typecheckAil_with_ctx ctx expr =
       (GenTyping.annotate_expression (fun loc ->
         GenTyping.annotate_block loc ret_ty_opt) sigm gamm ctx expr)
       (fun a_expr ->
-        GenTypesAux.interpret_genTypeCategory (Loc.locOf a_expr) impl
+        GenTypesAux.interpret_genTypeCategory (Loc.locOf a_expr) int_impl
           (GenTypes.genTypeCategoryOf a_expr)) in
-    match ErrorMonad.runErrorMonad conf m with
+    match ErrorMonad.runErrorMonad conf impl m with
     | Left z -> Left z
     | Right (GenTypes.LValueType qs ty _) -> Right (qs, ty)
     | Right (GenTypes.RValueType ty) -> Right (Ctype.no_qualifiers, ty)
@@ -59,10 +60,10 @@ let typecheckAil_with_ctx ctx expr =
  * it failed to typecheck *)
 let typecheckAil_promoted_with_ctx ctx expr =
   (* TODO: this will move to a read-only config in the monad *)
-  let impl = Implementation.integerImpl () in
+  let int_impl = (Implementation.integerImpl (Implementation.get_implementation ())) in
   typecheckAil_with_ctx ctx expr >>= function
   | Left x -> E.return (Left x)
-  | Right (_, ty) -> E.return (Right (AilTypesAux.promotion impl ty))
+  | Right (_, ty) -> E.return (Right (AilTypesAux.promotion int_impl ty))
   end
 
 let inline typecheckAil expr = typecheckAil_with_ctx GenTyping.CTXother expr
@@ -1436,6 +1437,7 @@ let rec find_compatible_generic_association (qs, ty) = function
   | [] -> Nothing
   | AilGAtype qs' ty' _ :: gs' ->
       if AilTypesAux.are_compatible
+        (Implementation.integerImpl (Implementation.get_implementation ()))
         (qs, ty) (qs', ty') then
         Just (qs', ty')
       else
@@ -1584,7 +1586,7 @@ val desugar_direct_abstract_declarator:
 (*
 val arrayFromStringLiteral: maybe int -> stringLiteral -> expression unit
 let arrayFromStringLiteral size_opt (pref_opt, strs) =
-  let ns = List.map Decode.decode_character_constant strs in
+  let ns = List.map (Decode.decode_character_constant (Implementation.get_implementation ())) strs in
   error "TODO"
   *)
 
@@ -2518,7 +2520,10 @@ STD_ "§6.5.1#2" $
                       E.return (AilEident sym)
                 end
           | Nothing ->
-              match Builtins.translate_builtin_varnames ident with
+              match
+                Builtins.translate_builtin_varnames
+                  (Implementation.get_implementation ()) ident
+              with
                 | Just d_e ->
                     E.return d_e
                 | Nothing ->
@@ -2755,7 +2760,11 @@ STD_ "§6.5.2.1#2, sentence 2" $
               The result of this built-in function can be used in integer constant expressions. *)
           (desugar_type_name tyname1 >>= fun (_, ty1) ->
           desugar_type_name tyname2 >>= fun (_, ty2) ->
-          if AilTypesAux.are_compatible (Ctype.no_qualifiers, ty1) (Ctype.no_qualifiers, ty2) then
+          if
+            AilTypesAux.are_compatible
+              (Implementation.integerImpl (Implementation.get_implementation ()))
+              (Ctype.no_qualifiers, ty1) (Ctype.no_qualifiers, ty2)
+          then
             E.return (AilEconst (ConstantInteger (IConstant 1 Decimal Nothing)))
           else
             E.return (AilEconst (ConstantInteger (IConstant 0 Octal Nothing))))
@@ -3047,7 +3056,11 @@ and desugar_alignment_specifiers loc decl_ty xs =
             | (Nothing, _) ->
                 E.return (Just al)
             | (Just (Ctype.AlignType prev_ty), Ctype.AlignType new_ty) ->
-                match AilTypesAux.agnostic_alignment_requirement_ord prev_ty new_ty with
+                match
+                  AilTypesAux.agnostic_alignment_requirement_ord
+                    (Implementation.integerImpl (Implementation.get_implementation ()))
+                    prev_ty new_ty
+                with
                   | Nothing ->
                       fail_if_agnostic loc "alignment specifiers are too complicated"
                         (common (alignof_ty prev_ty) (alignof_ty new_ty))
@@ -3081,7 +3094,11 @@ and desugar_alignment_specifiers loc decl_ty xs =
               E.return (Just al)
           end
     | Just ((Ctype.AlignType al_ty) as al) ->
-        match AilTypesAux.agnostic_alignment_requirement_ord decl_ty al_ty with
+        match
+          AilTypesAux.agnostic_alignment_requirement_ord
+            (Implementation.integerImpl (Implementation.get_implementation ()))
+            decl_ty al_ty
+        with
           | Nothing ->
               fail_if_agnostic loc "alignment specifiers are too complicated" begin
                 if (alignof_ty decl_ty) > (alignof_ty al_ty) then

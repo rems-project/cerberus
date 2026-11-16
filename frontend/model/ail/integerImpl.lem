@@ -37,20 +37,23 @@ type implementation = <|
   impl_binary_mode: binaryMode;
   impl_signed:      integerType -> bool;
   impl_precision:   integerType -> nat;
+  impl_normalise:   integerType -> integerType;
   impl_size_t:      integerType;
   impl_ptrdiff_t:   integerType;
   impl_ptraddr_t:   integerType;
 |>
 
 val make_implementation: binaryMode -> (integerType -> bool) -> (integerType -> nat)
+                         -> (integerType -> integerType)
                          -> integerType -> integerType -> integerType -> implementation
-let make_implementation binary_mode signed precision size_ity ptrdiff_ity ptraddr_ity = <|
+let make_implementation binary_mode signed precision normalise size_ity ptrdiff_ity ptraddr_ity = <|
   impl_binary_mode= binary_mode;
   impl_signed=      signed;
   impl_precision=   precision;
+  impl_normalise=   normalise;
   impl_size_t=      size_ity;
   impl_ptrdiff_t=   ptrdiff_ity;
-  impl_ptraddr_t=     ptraddr_ity;
+  impl_ptraddr_t=   ptraddr_ity;
 |>
 
 val integer_range: implementation -> integerType -> range
@@ -152,6 +155,7 @@ let min_implementation_signed_char =
         | Ptraddr_t -> error "TODO: min_implementation_signed_char, Ptraddr_t 2"
       end
     )
+    (fun ity -> ity)
     (Unsigned Long)
     (Signed   Long)
     (Unsigned Long)
@@ -214,6 +218,7 @@ let min_implementation_unsigned_char =
         | Ptraddr_t -> error "TODO: min_implementation_unsigned_char, Ptraddr_t 2"
       end
     )
+    (fun ity -> ity)
     (Unsigned Long)
     (Signed   Long)
     (Unsigned Long)

@@ -72,8 +72,12 @@ val evalIntegerConstantExpressionAux:
   eval_mode -> A.expression unit -> Eff.exceptM C.value Errors.error
 
 let evalIntegerConstantExpressionAux
-  conf (*TODO*)(ailnames, stdlib_fun_map, impl) sigm typing_guard mode d_expr
+  conf (*TODO*)(ailnames, stdlib_fun_map, core_impl) sigm typing_guard mode d_expr
 =
+  (* NOTE: the desugaring still relies on the OCaml reference in OCaml_implementation *)
+  let impl = Implementation.get_implementation () in
+  let int_impl = Implementation.integerImpl impl in
+  let impls = (impl, int_impl) in
   let toAilTau: A.expression unit -> ErrorMonad.errorM (A.expression GenTypes.genTypeCategory) =
     GenTyping.annotate_expression (fun loc -> GenTyping.annotate_block loc Nothing) sigm [] (*TODO: check*)GenTyping.CTXother in
   
@@ -87,11 +91,11 @@ let evalIntegerConstantExpressionAux
     let (ty, conv_ty_opt) = match mode with
       | Own_type ->
           (* TODO/NOTE: this should correspond to constants from array sizes and such *)
-          (Translation_aux.ctype_of conf a_e, Nothing)
+          (Translation_aux.ctype_of conf impls a_e, Nothing)
       | Check_representable_in ty ->
           (ty, Nothing)
       | Convert_to conv_ty ->
-          (Translation_aux.ctype_of conf a_e, Just conv_ty)
+          (Translation_aux.ctype_of conf impls a_e, Just conv_ty)
     end in
     let oTy = force_core_object_type_of_ctype ty in
     TranslateEff.elab_bind (translate_expression Nothing true ECTX_other
@@ -123,7 +127,7 @@ let evalIntegerConstantExpressionAux
     end))) in
   
   (* typechecks the expression *)
-  match ErrorMonad.runErrorMonad conf (toAilTau d_expr) with
+  match ErrorMonad.runErrorMonad conf impl (toAilTau d_expr) with
     | Left (loc, err) ->
         Eff.fail (loc, Errors.DESUGAR Errors.Desugar_illtypedIntegerConstant)
     | Right a_expr ->
@@ -131,7 +135,7 @@ let evalIntegerConstantExpressionAux
         typing_guard (GenTypes.genTypeCategoryOf a_expr) >>= fun () ->
         (* elaborate the typed expression into Core *)
         let (core_expr, translate_final_st) =
-          TranslateEff.runElabM conf (toCore a_expr) TranslateEff.elab_initial_state in
+          TranslateEff.runElabM conf impl (toCore a_expr) TranslateEff.elab_initial_state in
         let core_tagDefs = Translation.translate_tag_definitions sigm.A.tag_definitions in
         let dr_st =
           (* this just builds the shell of the driver state *)
@@ -139,7 +143,7 @@ let evalIntegerConstantExpressionAux
             <| C.main= Nothing
              ; C.callconv= conf.Config.calling_convention
              ; C.stdlib= stdlib_fun_map
-             ; C.impl= impl
+             ; C.impl= core_impl
              ; C.globs= []
              ; C.funs= Map.empty
              ; C.tagDefs= core_tagDefs
@@ -160,7 +164,8 @@ let evalIntegerConstantExpressionAux
             Driver.initial_driver_state
               dummy_core_file
               Fs.fs_initial_state
-              conf_for_mini_driver in
+              conf_for_mini_driver
+              impl in
           (* spawning a thread with the Core expression we just generated as it's arena *)
           let ((tid, core_st), run_st) = State.runStateM (
             Core_run.spawn_thread Nothing <|

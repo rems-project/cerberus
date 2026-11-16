@@ -73,11 +73,15 @@ end
 
 
 (* NOTE: it does not depend on the annotation state *)
-val ctype_of: Config.config -> AilSyntax.expression GenTypes.genTypeCategory -> ctype
-let ctype_of conf a_expr =
+val ctype_of:
+  Config.config ->
+  (Implementation.implementation * IntegerImpl.implementation) ->
+  AilSyntax.expression GenTypes.genTypeCategory ->
+  ctype
+let ctype_of conf (impl, int_impl) a_expr =
   match
-    ErrorMonad.runErrorMonad conf
-      (GenTypesAux.interpret_genTypeCategory (Loc.locOf a_expr) (Implementation.integerImpl ())
+    ErrorMonad.runErrorMonad conf impl
+      (GenTypesAux.interpret_genTypeCategory (Loc.locOf a_expr) int_impl
         (GenTypes.genTypeCategoryOf a_expr))
   with
     | Right (GenTypes.LValueType _ ty _) -> ty
@@ -88,11 +92,15 @@ let ctype_of conf a_expr =
   end
 
 (* NOTE: it does not depend on the annotation state *)
-val qualified_ctype_of: Config.config -> AilSyntax.expression GenTypes.genTypeCategory -> qualifiers * ctype
-let qualified_ctype_of conf a_expr =
+val qualified_ctype_of:
+  Config.config ->
+  (Implementation.implementation * IntegerImpl.implementation) ->
+  AilSyntax.expression GenTypes.genTypeCategory ->
+  qualifiers * ctype
+let qualified_ctype_of conf (impl, int_impl) a_expr =
   match
-    ErrorMonad.runErrorMonad conf
-      (GenTypesAux.interpret_genTypeCategory (Loc.locOf a_expr) (Implementation.integerImpl ())
+    ErrorMonad.runErrorMonad conf impl
+      (GenTypesAux.interpret_genTypeCategory (Loc.locOf a_expr) int_impl
         (GenTypes.genTypeCategoryOf a_expr))
   with
     | Right (GenTypes.LValueType qs ty _) -> (qs, ty)

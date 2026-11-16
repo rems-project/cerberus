@@ -57,8 +57,10 @@ let floating_conversion_TODO to_ty from_ty z =
   z
 
 
-let with_wrapI_or_catch_exceptional_condition result_ty iop promoted1_pe promoted2_pe default_pe_opt =
-  match Cty.match_integer_ctype result_ty with
+let with_wrapI_or_catch_exceptional_condition int_impl result_ty iop
+  promoted1_pe promoted2_pe default_pe_opt
+=
+  match Cty.match_integer_ctype int_impl result_ty with
     | Cty.MatchedItySigned ity ->
         Caux.mk_catch_exceptional_condition_pe ity iop promoted1_pe promoted2_pe
     | Cty.MatchedItyUnsigned ity ->
@@ -135,9 +137,13 @@ type test_operator =
   | TestNe
 
 val mkTestExpression:
-  forall 'a. Config.config -> test_operator -> A.expression GenTypes.genTypeCategory ->
+  forall 'a.
+  Config.config ->
+  (Implementation.implementation * IntegerImpl.implementation) ->
+  test_operator ->
+  A.expression GenTypes.genTypeCategory ->
   A.expression GenTypes.genTypeCategory
-let mkTestExpression conf op (A.AnnotatedExpression gty annots _ _ as a_expr) =
+let mkTestExpression conf impls op (A.AnnotatedExpression gty annots _ _ as a_expr) =
   let loc = locOf a_expr in
   let gtc =
     (* STD §6.5.9#3, sentence 1 *)
@@ -146,7 +152,7 @@ let mkTestExpression conf op (A.AnnotatedExpression gty annots _ _ as a_expr) =
     | TestEq -> A.Eq
     | TestNe -> A.Ne
   end in
-  let ty = ctype_of conf a_expr in
+  let ty = ctype_of conf impls a_expr in
   let scalar_class = match classify_scalar ty with
     | Just x -> x
     | Nothing ->
@@ -218,8 +224,8 @@ let translate_linux_memory_order (A.AnnotatedExpression _ _ _ expr as a_expr) =
   end
 
 
-val     translate_constant: A.constant -> C.pexpr
-let rec translate_constant cst =
+val     translate_constant: Implementation.implementation -> A.constant -> C.pexpr
+let rec translate_constant impl cst =
   match cst with
     | A.ConstantIndeterminate ty ->
         (* NOTE: we assume the lack of trap representation *)
@@ -237,17 +243,21 @@ let rec translate_constant cst =
         Caux.mk_value_pe (C.Vloaded (C.LVspecified (C.OVfloating (Mem.str_fval str))))
     | A.ConstantCharacter (_, str) ->
         (* NOTE: making an implementation fix here (ASCII) *)
-        Caux.mk_value_pe (C.Vloaded (C.LVspecified (C.OVinteger (Mem.integer_ival (Decode.decode_character_constant str)))))
+        Caux.mk_value_pe (C.Vloaded (C.LVspecified (C.OVinteger
+          (Mem.integer_ival (Decode.decode_character_constant impl str)))))
     | A.ConstantArray _ csts ->
-        Caux.mk_specified_pe (Caux.mk_array_pe (List.map translate_constant csts))
+        Caux.mk_specified_pe (Caux.mk_array_pe (List.map (translate_constant impl) csts))
     | A.ConstantStruct tag_sym xs ->
         Caux.mk_specified_pe begin
           Caux.mk_struct_pe tag_sym begin
-            List.map (fun (memb_ident, cst) -> (memb_ident, translate_constant cst)) xs
+            List.map (fun (memb_ident, cst) ->
+              (memb_ident, translate_constant impl cst)
+            ) xs
           end
         end
     | A.ConstantUnion tag_sym memb_ident pe ->
-        Caux.mk_specified_pe (Caux.mk_union_pe tag_sym memb_ident (translate_constant pe))
+        Caux.mk_specified_pe
+          (Caux.mk_union_pe tag_sym memb_ident (translate_constant impl pe))
     | A.ConstantPredefined A.PConstantFalse ->
         (* STD C23 §6.4.4.5#3 *)
         Caux.mk_value_pe (C.Vloaded (C.LVspecified (C.OVinteger (Mem.integer_ival 0))))
@@ -264,7 +274,8 @@ val translate_function_designator:
   E.elabM (C.expr unit)
 let translate_function_designator translate_expr stdlib (A.AnnotatedExpression _ _ _ expr as a_expr) =
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
+  E.read_implementation >>= fun impls ->
+  let ctype_of = ctype_of conf impls in
   let (Ctype.Ctype _ cty as ty) = ctype_of a_expr in
   match (cty, expr) with
     | (Ctype.Function _ params is_variadic, A.AilEunary A.Indirection e) ->
@@ -302,7 +313,8 @@ val translate_mul_operator:
   E.elabM (C.expr unit)
 let translate_mul_operator loc translate_expr usual_arithmetic_conversion stdlib result_ty e1 e2 =
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
+  E.read_implementation >>= fun ((_, int_impl) as impls) ->
+  let ctype_of = ctype_of conf impls in
   let oTy1 = force_core_object_type_of_ctype (ctype_of e1) in
   let oTy2 = force_core_object_type_of_ctype (ctype_of e2) in
   translate_expr e1                                   >>= fun core_e1  ->
@@ -327,7 +339,7 @@ let translate_mul_operator loc translate_expr usual_arithmetic_conversion stdlib
                Caux.mk_specified_pe begin
 if conf.Config.is_CHERI && Ctype.is_ptr_t result_ty then
                   Caux.mk_let_pe cap_wrp.E.sym_pat
-                    (Caux.mk_memop_pe (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Mul)) (AilTypesAux.is_signed_integer_type result_ty))
+                    (Caux.mk_memop_pe (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Mul)) (AilTypesAux.is_signed_integer_type int_impl result_ty))
                       [obj1_wrp.E.sym_pe; obj2_wrp.E.sym_pe])
                     (Caux.mk_memop_pe Mem_common.CapAssignValue
                       [cap_wrp.E.sym_pe; stdlib.mkcall_wrapI result_ty core_mul])
@@ -340,7 +352,7 @@ else
                  core_mul *)
 else
                   Caux.mk_std_pe "§6.5.5#4" begin
-                    with_wrapI_or_catch_exceptional_condition result_ty C.IOpMul
+                    with_wrapI_or_catch_exceptional_condition int_impl result_ty C.IOpMul
                       promoted1_pe promoted2_pe (Just core_mul)
                   end
                end )
@@ -348,7 +360,7 @@ else
                (* If either operand is unspecified, the result is also unspecified is the
                   result type of unsigned. Otherwise it is undef, since the multiplication
                   may overflow *)
-if AilTypesAux.is_unsigned_integer_type result_ty then
+if AilTypesAux.is_unsigned_integer_type int_impl result_ty then
                Caux.mk_unspecified_pe result_ty
 else
                Caux.mk_undef_exceptional_condition loc) ]
@@ -370,7 +382,8 @@ val translate_div_mod_operator:
   E.elabM (C.expr unit)
 let translate_div_mod_operator loc translate_expr usual_arithmetic_conversion stdlib result_ty aop e1 e2 =
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
+  E.read_implementation >>= fun ((impl, int_impl) as impls) ->
+  let ctype_of = ctype_of conf impls in
   (* STD "§6.5.5" *)
   let oTy1    = force_core_object_type_of_ctype (ctype_of e1) in
   let oTy2    = force_core_object_type_of_ctype (ctype_of e2) in
@@ -418,7 +431,7 @@ let translate_div_mod_operator loc translate_expr usual_arithmetic_conversion st
               , Caux.mk_let_pe conv2_wrp.E.sym_pat promoted2_pe (
                   Caux.mk_if_pe (Caux.mk_op_pe C.OpEq conv2_wrp.E.sym_pe zero_pe)
                     (Caux.mk_std_undef_pe loc "§6.5.5#5, sentence 2" ub)
-begin if AilTypesAux.is_signed_integer_type result_ty then
+begin if AilTypesAux.is_signed_integer_type int_impl result_ty then
                     Caux.mk_undef_exceptional_condition loc
 else
                     Caux.mk_unspecified_pe result_ty
@@ -441,7 +454,7 @@ end
                           begin
                             Caux.mk_specified_pe (Caux.mk_std_pe "§6.5.5#5, sentence 1" begin
   if conf.Config.is_CN then
-                              match Cty.match_integer_ctype result_ty with
+                              match Cty.match_integer_ctype int_impl result_ty with
                                 | Cty.MatchedItySigned ity ->
                                     Caux.mk_wrapI_pe ity iop conv1_wrp.E.sym_pe conv2_wrp.E.sym_pe
                                 | Cty.MatchedItyUnsigned ity ->
@@ -472,7 +485,8 @@ val translate_relational_operator:
   E.elabM (C.expr unit)
 let translate_relational_operator translate_expr usual_arithmetic_conversion result_ty bop e1 e2 =
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
+  E.read_implementation >>= fun impls ->
+  let ctype_of = ctype_of conf impls in
   (* STD "§6.5.8" *)
   let oTy1 = force_core_object_type_of_ctype (ctype_of e1) in
   let oTy2 = force_core_object_type_of_ctype (ctype_of e2) in
@@ -550,7 +564,8 @@ let translate_equality_operator_aux loc usual_arithmetic_conversion
   result_ty bop (e1, core_e1) (e2, core_e2)
 =
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
+  E.read_implementation >>= fun impls ->
+  let ctype_of = ctype_of conf impls in
       (* STD §6.5.9 *)
 if    Aaux.is_null_pointer_constant e1 && AilTypesAux.is_pointer (ctype_of e2)
    || AilTypesAux.is_pointer (ctype_of e1) && Aaux.is_null_pointer_constant e2 then
@@ -667,7 +682,8 @@ val translate_bitwise_operator:
   E.elabM (C.expr unit)
 let translate_bitwise_operator loc translate_expr usual_arithmetic_conversion stdlib result_ty aop e1 e2 =
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
+  E.read_implementation >>= fun ((impl, int_impl) as impls) ->
+  let ctype_of = ctype_of conf impls in
   let (std_id, stdlib_call) = match aop with
     | A.Band -> ("§6.5.10", (fun ty pe1 pe2 -> C.Pexpr [] () (C.PEctor C.CivAND [Caux.mk_ail_ctype_pe ty; pe1; pe2])))
     | A.Bxor -> ("§6.5.11", (fun ty pe1 pe2 -> C.Pexpr [] () (C.PEctor C.CivXOR [Caux.mk_ail_ctype_pe ty; pe1; pe2])))
@@ -695,7 +711,7 @@ let translate_bitwise_operator loc translate_expr usual_arithmetic_conversion st
                 Caux.mk_specified_pe (Caux.mk_std_pe (std_id ^ "#4") begin
                   if conf.Config.is_CHERI && Ctype.is_ptr_t result_ty then
                     mk_cheri_derive_and_assign_cap
-                      (AilTypesAux.is_signed_integer_type result_ty)
+                      (AilTypesAux.is_signed_integer_type int_impl result_ty)
                       (Mem_common.DCbinary (A.Arithmetic aop))
                       (obj1_wrp.E.sym_pe, obj2_wrp.E.sym_pe)
                       core_bop
@@ -720,7 +736,8 @@ val translate_postfix:
   E.elabM (C.expr unit)
 let translate_postfix loc translate_expr stdlib result_ty op e =
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
+  E.read_implementation >>= fun ((impl, int_impl) as impls) ->
+  let ctype_of = ctype_of conf impls in
   (* TODO: use atomic RMW if the type is atomic *)
   (* NOTE: if I read N2329 correctly, in C2X this will not be an RMW for the atomic case (but a do while
            with compare_exchange_weak with seq_cst, seq_cst) *)
@@ -770,7 +787,7 @@ match Ctype.unatomic_ ty with
   | Ctype.Basic (Ctype.Integer _) ->
                       (* TODO: check again *)
                       let mk_cheri pe =
-                        let is_signed = AilTypesAux.is_signed_integer_type result_ty in
+                        let is_signed = AilTypesAux.is_signed_integer_type int_impl result_ty in
                         if conf.Config.is_CHERI && Ctype.is_ptr_t result_ty then
                           mk_cheri_derive_and_assign_cap is_signed
                           (Mem_common.DCunary op)
@@ -781,11 +798,11 @@ match Ctype.unatomic_ ty with
                       let core_postfix = Caux.mk_op_pe core_op obj_wrp.E.sym_pe (Caux.mk_integer_pe 1) in
                       let promoted_ty =
                         fromJust "Translation.translate_postfix promotion"
-                          (AilTypesAux.promotion (Implementation.integerImpl ()) (ctype_of e)) in
+                          (AilTypesAux.promotion int_impl (ctype_of e)) in
                       let promoted_e = stdlib.mkcall_conv_int promoted_ty obj_wrp.E.sym_pe in
                       stdlib.mkcall_conv_int result_ty begin
       mk_cheri begin
-        with_wrapI_or_catch_exceptional_condition promoted_ty int_op
+        with_wrapI_or_catch_exceptional_condition int_impl promoted_ty int_op
           promoted_e (Caux.maybe_annotate_integer_type_pexpr promoted_ty (Caux.mk_integer_pe 1))
           (Just core_postfix)
       end
@@ -847,7 +864,8 @@ val translate_assignment_conversion:
   E.elabM (C.core_object_type * C.expr unit * (C.pexpr -> C.pexpr))
 let translate_assignment_conversion translate_expr stdlib ty1 e2 =
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
+  E.read_implementation >>= fun impls ->
+  let ctype_of = ctype_of conf impls in
   let ty2 = Ctype.unatomic (ctype_of e2) in
   begin
     if AilTypesAux.atomic_qualified_unqualified AilTypesAux.is_array ty1 then
@@ -909,7 +927,8 @@ val translate_function_call:
   E.elabM (C.expr unit)
 let translate_function_call loc annots is_used translate_expr stdlib e es =
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
+  E.read_implementation >>= fun impls ->
+  let ctype_of = ctype_of conf impls in
   (* TODO: is_used_pe is commented out because it requires some changes to CN to support it.
       But as a result currently a non-void function missing a return statement is deemed UB even when
       the value of the function call is NOT used by the caller. (which is explicitly excluded from the UB by the STD) *)
@@ -929,6 +948,7 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
           false
     end in
   E.read_config >>= fun conf ->
+  E.read_implementation >>= fun (impl, int_impl) ->
   (* TODO: This is ignoring has_proto, §6.5.2.2#6 is not being considered! *)
   (* STD §6.5.2.2 *)
   E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_pointer) >>= fun fun_wrp         ->
@@ -1050,7 +1070,7 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
   E.foldlM (fun (rev_arg_tys, rev_arg_ty_pes, rev_variadic_core_creates) (arg_ty, arg_is_null, arg_sym_pe) ->
     let (conv_ty, conv_value) =
       if AilTypesAux.is_integer arg_ty then
-        let prom_ty = fromJust "translation: default arguments promotion" (AilTypesAux.promotion (Implementation.integerImpl ()) arg_ty) in
+        let prom_ty = fromJust "translation: default arguments promotion" (AilTypesAux.promotion int_impl arg_ty) in
         (prom_ty, stdlib.mkcall_conv_loaded_int prom_ty arg_sym_pe)
       else if AilTypesAux.is_floating arg_ty then
         (Ctype.Ctype [] (Ctype.Basic (Ctype.Floating (Ctype.RealFloating Ctype.Double))), arg_sym_pe)
@@ -1233,7 +1253,8 @@ type atomic_explicit =
 
 let translate_atomic_explicit loc translate_expr atomic_op args =
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
+  E.read_implementation >>= fun impls ->
+  let ctype_of = ctype_of conf impls in
   match (atomic_op, args) with
     | (AtomicStoreExplicit, [lobject_e; desired_e; order_e]) ->
         let mo = translate_memory_order order_e in
@@ -1452,8 +1473,9 @@ let translate_conditional loc ctx translate_expr usual_arithmetic_conversion
   stdlib result_ty e1 e2_opt e3
 =
   E.read_config >>= fun conf ->
+  E.read_implementation >>= fun impls ->
   let apply_implicit_conversions expr core_e =
-    let e_ty = ctype_of conf expr in
+    let e_ty = ctype_of conf impls expr in
     if AilTypesAux.is_integer result_ty then
       let e_oTy = force_core_object_type_of_ctype e_ty in
       E.wrapped_fresh_symbol (C.BTy_loaded e_oTy) >>= fun e_wrp ->
@@ -1497,7 +1519,7 @@ let translate_conditional loc ctx translate_expr usual_arithmetic_conversion
   in
   (* STD §6.5.15 *)
   (* NOTE: Ail's typing guarantees that e1 is scalar *)
-  let e1_ty = ctype_of conf e1 in
+  let e1_ty = ctype_of conf impls e1 in
   let scalar_class = match classify_scalar e1_ty with
   | Just x -> x
   | Nothing -> illTypedAil loc "AilEcond, e1 NOT scalar"
@@ -1569,6 +1591,7 @@ val translate_expression:
   A.expression GenTypes.genTypeCategory ->
   E.elabM (C.expr unit)
 let rec translate_expression translate_block_opt is_used ctx variadic_env stdlib tagDefs a_expr =
+  E.read_implementation >>= fun ((impl, int_impl) as impls) ->
   let self = translate_expression translate_block_opt true ctx variadic_env stdlib tagDefs in
   let translate_expression = translate_expression translate_block_opt in
   let is_lvalue = match GenTypes.genTypeCategoryOf a_expr with
@@ -1578,7 +1601,7 @@ let rec translate_expression translate_block_opt is_used ctx variadic_env stdlib
         false
   end in
   let integer_promotion_and_type (ty: Ctype.ctype) : (C.pexpr -> C.pexpr) * Ctype.integerType =
-    let promoted_ty = fromJust "Translation_aux.integer_promotion" (AilTypesAux.promotion (Implementation.integerImpl ()) ty) in
+    let promoted_ty = fromJust "Translation_aux.integer_promotion" (AilTypesAux.promotion int_impl ty) in
     let promoted_ity = match promoted_ty with
       | Ctype.Ctype _ (Ctype.Basic (Ctype.Integer ity)) -> ity
       | _ -> Assert_extra.failwith "impossible"
@@ -1608,7 +1631,7 @@ let rec translate_expression translate_block_opt is_used ctx variadic_env stdlib
            * the integer promotions) *)
           match (ty1, ty2) with
             | (Ctype.Ctype _ (Ctype.Basic (Ctype.Integer ity1)), Ctype.Ctype _ (Ctype.Basic (Ctype.Integer ity2))) ->
-                let ity = AilTypesAux.usual_arithmetic_integer (Implementation.integerImpl ()) ity1 ity2 in
+                let ity = AilTypesAux.usual_arithmetic_integer int_impl ity1 ity2 in
                 (mk_conv_int ity e1, mk_conv_int ity e2)
             | _ ->
                 error "Translation.usual_arithmetic_conversion: not (integer vs integer)"
@@ -1617,8 +1640,8 @@ let rec translate_expression translate_block_opt is_used ctx variadic_env stdlib
   let usual_arithmetic_conversion = usual_arithmetic_conversion_aux false in
   let usual_arithmetic_conversion_TMP_new = usual_arithmetic_conversion_aux true in
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
-  let mkTestExpression = mkTestExpression conf in
+  let ctype_of = ctype_of conf impls in
+  let mkTestExpression = mkTestExpression conf impls in
   let result_ty = ctype_of a_expr in
   if AilTypesAux.is_pointer result_ty && Aaux.is_null_pointer_constant a_expr then
     (* NOTE: this is a bit tasteless as it makes the case AilEconst, ConstantNull unreachable *)
@@ -1682,7 +1705,7 @@ let rec translate_expression translate_block_opt is_used ctx variadic_env stdlib
                       , let expr =
                           Caux.mk_op_pe C.OpSub zero_pe (mk_conversion obj_wrp.E.sym_pe) in
                         Caux.mk_specified_pe (
-                          with_wrapI_or_catch_exceptional_condition result_ty C.IOpSub
+                          with_wrapI_or_catch_exceptional_condition int_impl result_ty C.IOpSub
                             zero_pe (mk_conversion obj_wrp.E.sym_pe) (Just expr)
                         ) )
                     ; ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
@@ -1701,15 +1724,15 @@ let rec translate_expression translate_block_opt is_used ctx variadic_env stdlib
           let promoted_e = Caux.mk_std_pe "§6.5.3.3#4, sentence 2" (integer_promotion (ctype_of e) obj_wrp.E.sym_pe) in
           let core_bnot =
             (* NOTE: result_ty == promoted type of e *)
-            if AilTypesAux.is_unsigned_integer_type result_ty then begin
+            if AilTypesAux.is_unsigned_integer_type int_impl result_ty then begin
               (* STD §6.5.3.3#4, sentence 3 *)
               let max_pe = Caux.mk_ivmax_pe (Caux.mk_ail_ctype_pe result_ty) in
               Caux.mk_std_pe "§6.5.3.3#4, sentence 3"
-                (with_wrapI_or_catch_exceptional_condition result_ty C.IOpSub
+                (with_wrapI_or_catch_exceptional_condition int_impl result_ty C.IOpSub
                   max_pe promoted_e (Just (Caux.mk_op_pe C.OpSub max_pe promoted_e)))
             end else
               Caux.bitwise_complement_pe (Caux.mk_ail_ctype_pe result_ty) promoted_e in
-          let is_signed = AilTypesAux.is_signed_integer_type result_ty in
+          let is_signed = AilTypesAux.is_signed_integer_type int_impl result_ty in
           E.return begin
             Caux.add_std "§6.5.3.3#4" begin
               Caux.mk_wseq_e e_wrp.E.sym_pat core_e begin
@@ -1728,7 +1751,7 @@ let rec translate_expression translate_block_opt is_used ctx variadic_env stdlib
                         end )
                       (* , let promoted_e = Caux.mk_std_pe "§6.5.3.3#4, sentence 2" (integer_promotion (ctype_of e) obj_wrp.E.sym_pe) in
                         (* NOTE: result_ty == promoted type of e *)
-                        Caux.mk_specified_pe begin if AilTypesAux.is_unsigned_integer_type result_ty then
+                        Caux.mk_specified_pe begin if AilTypesAux.is_unsigned_integer_type int_impl result_ty then
                           (* STD §6.5.3.3#4, sentence 3 *)
                           Caux.mk_std_pe "§6.5.3.3#4, sentence 3" (Caux.mk_op_pe C.OpSub (Caux.mk_ivmax_pe (Caux.mk_ail_ctype_pe result_ty)) promoted_e)
                         else
@@ -1812,7 +1835,7 @@ end
           (* (STD §6.5.7#3 and #4) the PROMOTED type of the left operand is used as the result
              type of the left shift, and decides whether the shift has signed semantics
              (overflow is undefined) or unsigned (overflow is defined as wrapping). *)
-          let is_unsigned_shift = AilTypesAux.is_unsigned_integer_type result_ty in
+          let is_unsigned_shift = AilTypesAux.is_unsigned_integer_type int_impl result_ty in
           E.return begin
             Caux.add_std "§6.5.7" begin
               Caux.mk_wseq_e (Caux.mk_tuple_pat [ e1_wrp.E.sym_pat; e2_wrp.E.sym_pat ]) (Caux.mk_unseq [core_e1; core_e2]) begin
@@ -1860,7 +1883,7 @@ if is_unsigned_shift then
                           Caux.mk_specified_pe begin
                             Caux.mk_memop_pe Mem_common.CapAssignValue
                               [ Caux.mk_memop_pe
-                                  (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Shl)) (AilTypesAux.is_signed_integer_type result_ty))
+                                  (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Shl)) (AilTypesAux.is_signed_integer_type int_impl result_ty))
                                   [obj1_wrp.E.sym_pe; obj2_wrp.E.sym_pe]
                               ; core_shl ]
                           end
@@ -1883,7 +1906,7 @@ else
                           Caux.mk_specified_pe begin
                             Caux.mk_memop_pe Mem_common.CapAssignValue
                               [ Caux.mk_memop_pe
-                                  (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Shl)) (AilTypesAux.is_signed_integer_type result_ty))
+                                  (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Shl)) (AilTypesAux.is_signed_integer_type int_impl result_ty))
                                   [obj1_wrp.E.sym_pe; obj2_wrp.E.sym_pe]
                               ; res_wrp.E.sym_pe ]
                           end
@@ -1941,7 +1964,7 @@ begin if conf.Config.is_CHERI && Ctype.is_ptr_t result_ty then
     fun z ->
       Caux.mk_memop_pe Mem_common.CapAssignValue
       [ Caux.mk_memop_pe
-          (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Shr)) (AilTypesAux.is_signed_integer_type result_ty))
+          (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Shr)) (AilTypesAux.is_signed_integer_type int_impl result_ty))
           [obj1_wrp.E.sym_pe; obj2_wrp.E.sym_pe]
       ; z ]
   else
@@ -1952,7 +1975,7 @@ let result_ity = match result_ty with
   | Cty.Ctype _ (Cty.Basic (Cty.Integer ity)) -> ity
   | _ -> illTypedAil loc "A.Shr result type should be an integer type"
 end in
-if AilTypesAux.is_unsigned_integer_type result_ty then
+if AilTypesAux.is_unsigned_integer_type int_impl result_ty then
                               Caux.mk_std_pe "6.5.7#5, sentence 2"
   begin if conf.Config.is_CN then
                                 Caux.mk_wrapI_pe result_ity C.IOpShr promoted1_wrp.E.sym_pe promoted2_wrp.E.sym_pe
@@ -2030,7 +2053,7 @@ else if AilTypesAux.is_arithmetic cast_ty && AilTypesAux.is_arithmetic e_ty then
                   Caux.mk_case_pe e_wrp.E.sym_pe
                     [ ( Caux.mk_specified_pat obj_wrp.E.sym_pat
                       , Caux.mk_specified_pe begin
-                          let is_signed = AilTypesAux.is_signed_integer_type cast_ty in
+                          let is_signed = AilTypesAux.is_signed_integer_type int_impl cast_ty in
                           Caux.mk_memop_pe Mem_common.CapAssignValue [Caux.mk_nullcap_pe is_signed; stdlib.mkcall_conv_int cast_ty obj_wrp.E.sym_pe]
                         end )
                     ; ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
@@ -2188,7 +2211,7 @@ if AilTypesAux.is_arithmetic (ctype_of e1) && AilTypesAux.is_arithmetic (ctype_o
                           Caux.mk_specified_pe (
   if conf.Config.is_CHERI && Ctype.is_ptr_t result_ty then
                             Caux.mk_let_pe cap_wrp.E.sym_pat
-                              (Caux.mk_memop_pe (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Add)) (AilTypesAux.is_signed_integer_type result_ty))
+                              (Caux.mk_memop_pe (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Add)) (AilTypesAux.is_signed_integer_type int_impl result_ty))
                                 [obj1_wrp.E.sym_pe; obj2_wrp.E.sym_pe])
                               (Caux.mk_memop_pe Mem_common.CapAssignValue
                                 [cap_wrp.E.sym_pe; stdlib.mkcall_wrapI result_ty core_add])
@@ -2200,7 +2223,7 @@ if AilTypesAux.is_arithmetic (ctype_of e1) && AilTypesAux.is_arithmetic (ctype_o
                             core_add) ) *)
   else
                             Caux.mk_std_pe "§6.5.6#5" begin
-                              with_wrapI_or_catch_exceptional_condition result_ty C.IOpAdd
+                              with_wrapI_or_catch_exceptional_condition int_impl result_ty C.IOpAdd
                                 promoted1_pe promoted2_pe (Just core_add)
                             end
                           ) )
@@ -2209,7 +2232,7 @@ if AilTypesAux.is_arithmetic (ctype_of e1) && AilTypesAux.is_arithmetic (ctype_o
                         , (* If either operand is unspecified, the result is also unspecified is the
                             result type of unsigned. Otherwise it is undef, since the addition
                             may overflow *)
-  if AilTypesAux.is_unsigned_integer_type result_ty then
+  if AilTypesAux.is_unsigned_integer_type int_impl result_ty then
                           Caux.mk_unspecified_pe (result_ty)
   else
                           Caux.mk_undef_exceptional_condition loc) ]
@@ -2287,7 +2310,7 @@ if AilTypesAux.is_arithmetic (ctype_of e1) && AilTypesAux.is_arithmetic (ctype_o
                         Caux.mk_specified_pe $
   if conf.Config.is_CHERI && Ctype.is_ptr_t result_ty then
                           Caux.mk_let_pe cap_wrp.E.sym_pat
-                            (Caux.mk_memop_pe (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Sub)) (AilTypesAux.is_signed_integer_type result_ty))
+                            (Caux.mk_memop_pe (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Sub)) (AilTypesAux.is_signed_integer_type int_impl result_ty))
                               [obj1_wrp.E.sym_pe; obj2_wrp.E.sym_pe])
                             (Caux.mk_memop_pe Mem_common.CapAssignValue
                               [cap_wrp.E.sym_pe; stdlib.mkcall_wrapI result_ty core_sub])
@@ -2299,14 +2322,14 @@ if AilTypesAux.is_arithmetic (ctype_of e1) && AilTypesAux.is_arithmetic (ctype_o
                           core_sub ) *)
 else
                           Caux.mk_std_pe "§6.5.5#6" begin
-                            with_wrapI_or_catch_exceptional_condition result_ty C.IOpSub
+                            with_wrapI_or_catch_exceptional_condition int_impl result_ty C.IOpSub
                               promoted1_pe promoted2_pe (Just core_sub)
                           end )
                     ; ( Caux.mk_empty_pat (C.BTy_tuple [C.BTy_loaded oTy1; C.BTy_loaded oTy2])
                       , (* If either operand is unspecified, the result is also unspecified is the
                            result type of unsigned. Otherwise it is undef, since the addition
                            may overflow *)
-  if AilTypesAux.is_signed_integer_type result_ty then
+  if AilTypesAux.is_signed_integer_type int_impl result_ty then
                         Caux.mk_undef_exceptional_condition loc
   else
                         Caux.mk_unspecified_pe (result_ty) ) ]
@@ -2361,7 +2384,7 @@ else
               else
                 (ctype_of e1, core_e1, ctype_of e2, core_e2) in
             let ity =
-              match Cty.match_integer_ctype integer_ty with
+              match Cty.match_integer_ctype int_impl integer_ty with
                 | Cty.MatchedItySigned ity -> ity
                 | Cty.MatchedItyUnsigned ity -> ity
                 | Cty.NotMatchedIty ->
@@ -3035,7 +3058,7 @@ end
           end
       
       | A.AilEconst cst ->
-          E.return (Caux.mk_pure_e (translate_constant cst))
+          E.return (Caux.mk_pure_e (translate_constant impl cst))
       
       | A.AilEbuiltin b ->
         match b with
@@ -3077,7 +3100,7 @@ end
           let elem_pes = List.map (fun c_str ->
              Caux.mk_specified_pe (
                stdlib.mkcall_conv_int elem_ty
-                 (Caux.mk_integer_pe (Decode.decode_character_constant c_str))
+                 (Caux.mk_integer_pe (Decode.decode_character_constant impl c_str))
              )
           ) strs ++ [Caux.mk_specified_pe (Caux.mk_integer_pe 0)] in
           E.register_string_literal loc lit_wrp.E.sym_sym (Cty.Ctype [] (Cty.Array elem_ty (Just (integerFromNat (List.length elem_pes)))))
@@ -3170,7 +3193,7 @@ end
           end
       
       | A.AilEprint_type e ->
-          let (qs, ty) = qualified_ctype_of conf e in
+          let (qs, ty) = qualified_ctype_of conf impls e in
           let () = Debug.print_debug_located 0 [] loc (fun () ->
             "PRINT_TYPE: " ^ Pp.stringFromCtype_human qs ty
           ) in
@@ -3644,7 +3667,8 @@ let wrapped_translate_expression translate_block_opt is_used ctx variadic_env st
             ) xs
           end in
         E.read_config >>= fun conf ->
-        E.wrapped_fresh_symbol (maybe C.BTy_unit C.BTy_loaded (Caux.core_object_type_of_ctype (ctype_of conf e))) >>= fun e_wrp ->
+        E.read_implementation >>= fun impls ->
+        E.wrapped_fresh_symbol (maybe C.BTy_unit C.BTy_loaded (Caux.core_object_type_of_ctype (ctype_of conf impls e))) >>= fun e_wrp ->
         E.return begin
           Caux.add_std "§6.2.4#8" begin
             Caux.mk_sseqs core_creates begin
@@ -3677,7 +3701,8 @@ let translate_block translate_expr_opt self loc f binds ss =
                 match last_s.A.node with
                   | A.AilSexpr e ->
                       E.read_config >>= fun conf ->
-                      let ty = ctype_of conf e in
+                      E.read_implementation >>= fun impls ->
+                      let ty = ctype_of conf impls e in
                       let bTy =
                         if AilTypesAux.is_void ty then
                           C.BTy_unit
@@ -3775,8 +3800,9 @@ val translate_stmt:
 
 let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
-  let mkTestExpression = mkTestExpression conf in
+  E.read_implementation >>= fun ((_, int_impl) as impls) ->
+  let ctype_of = ctype_of conf impls in
+  let mkTestExpression = mkTestExpression conf impls in
   let loc = stmt.A.loc in
   let self = translate_stmt stdlib tagDefs f env in
   let translate_expression is_used =
@@ -4087,7 +4113,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
         let promoted_pe =
           Caux.mk_std_pe "§6.8.4.2#5, sentence 1" (
             stdlib.mkcall_conv_int (fromJust "Translation.translate_stmt: switch expr promotion"
-              (AilTypesAux.promotion (Implementation.integerImpl ()) (ctype_of e))
+              (AilTypesAux.promotion int_impl (ctype_of e))
             ) control_wrp.E.sym_pe
           ) in
         (* Create case symbols and translate cases block *)
@@ -4282,7 +4308,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
                             Caux.mk_case_e e_wrp.E.sym_pe
                               [ ( Caux.mk_specified_pat obj_wrp.E.sym_pat
                                 , mk_store begin
-                                    let is_signed = AilTypesAux.is_signed_integer_type ty in
+                                    let is_signed = AilTypesAux.is_signed_integer_type int_impl ty in
                                     Caux.mk_specified_pe begin
                                       Caux.mk_memop_pe Mem_common.CapAssignValue
                                         [Caux.mk_nullcap_pe is_signed; conv_arith stdlib (ctype_of e) ty obj_wrp.E.sym_pe]
@@ -4379,7 +4405,8 @@ val translate_program:
 
 let translate_program stdlib (startup_sym_opt, sigm) =
   E.read_config >>= fun conf ->
-  let ctype_of = ctype_of conf in
+  E.read_implementation >>= fun impls ->
+  let ctype_of = ctype_of conf impls in
   let core_tagDefs = translate_tag_definitions sigm.A.tag_definitions in
   E.foldlM (fun (gacc, facc, finfoacc) (sym, (loc, decl_attrs, decl)) ->
     (* for each Ail declaration *)
@@ -4686,13 +4713,14 @@ let translate_extern_map (_, sigm) =
 val translate:
     (map string Symbol.sym) * C.fun_map unit ->
     Config.config ->
+    Implementation.implementation ->
     C.impl ->
     A.ail_program GenTypes.genTypeCategory ->
     C.file unit
-let translate (ailnames, stdlib_fun_map) conf impl prog =
+let translate (ailnames, stdlib_fun_map) conf impl core_impl prog =
   let translation_stdlib = mk_translation_stdlib (ailnames, stdlib_fun_map) in
   let ((core_tagDefs, cglobs, (*cdecls, *) cfuns, funinfo), st) =
-    E.runElabM_errors conf
+    E.runElabM_errors conf impl
       (translate_program translation_stdlib prog)
       E.elab_initial_state
   in
@@ -4700,7 +4728,7 @@ let translate (ailnames, stdlib_fun_map) conf impl prog =
      C.callconv= conf.Config.calling_convention;
      C.tagDefs= core_tagDefs;
      C.stdlib= stdlib_fun_map;
-     C.impl= impl;
+     C.impl= core_impl;
      C.globs= Core_linking.merge_globs cglobs [] []; (* topological sort *)
      C.funs= cfuns;
      C.extern = translate_extern_map prog;

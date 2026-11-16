@@ -404,6 +404,7 @@ let hafniumIntImpl: IntegerImpl.implementation =
     match HafniumImpl.impl.precision_ity ity with
       | Some n -> n
       | None   -> assert false)
+  (normalise_integerType HafniumImpl.impl)
   (Size_t)
   (Ptrdiff_t)
   (Ptraddr_t)
@@ -434,7 +435,7 @@ exception Missing_implementation_detail of string
 
 (* TODO: memoise this, it's stupid to recompute this every time... *)
 (* NOTE: returns ([(memb_ident, type, offset)], last_offset) *)
-let rec offsetsof ?(ignore_flexible=false) tagDefs tag_sym =
+let rec offsetsof ?(ignore_flexible=false) impl tagDefs tag_sym =
   let open Z in
   match Pmap.find tag_sym tagDefs with
   | _, StructDef (membrs_, flexible_opt) ->
@@ -449,12 +450,12 @@ let rec offsetsof ?(ignore_flexible=false) tagDefs tag_sym =
             membrs_ @ [(ident, (attrs, None, qs, ty))] in
       let (xs, maxoffset) =
         List.fold_left (fun (xs, last_offset) (membr, (_, align_opt, _, ty)) ->
-          let size = sizeof tagDefs ty in
+          let size = sizeof impl tagDefs ty in
           let align =
             match align_opt with
-            | None -> alignof tagDefs ty
+            | None -> alignof impl tagDefs ty
             | Some (AlignInteger al_n) -> al_n
-            | Some (AlignType al_ty) -> alignof tagDefs al_ty in
+            | Some (AlignType al_ty) -> alignof impl tagDefs al_ty in
           let x = modulus last_offset align in
           let pad = if equal x zero then zero else sub align x in
           ((membr, ty, add last_offset pad) :: xs, add (add last_offset pad) size)
@@ -464,38 +465,38 @@ let rec offsetsof ?(ignore_flexible=false) tagDefs tag_sym =
       (List.map (fun (ident, (_, _, _, ty)) -> (ident, ty, zero)) membrs, zero)
 
 
-and sizeof tagDefs (Ctype (_, ty) as cty) : Z.t =
+and sizeof impl tagDefs (Ctype (_, ty) as cty) : Z.t =
   let open Z in
   match ty with
   | Void | Array (_, None) | Function _ | FunctionNoParams _ ->
       assert false
   | Basic (Integer ity) ->
-      begin match (get ()).sizeof_ity ity with
+      begin match impl.sizeof_ity ity with
       | Some n -> of_int n
       | None -> raise @@ Missing_implementation_detail "sizeof an ITY"
       end
   | Basic (Floating fty) ->
-      begin match (get ()).sizeof_fty fty with
+      begin match impl.sizeof_fty fty with
       | Some n -> of_int n
       | None -> raise @@ Missing_implementation_detail "sizeof a FLOAT"
       end
   | Array (elem_ty, Some n) ->
-      mul n (sizeof tagDefs elem_ty)
+      mul n (sizeof impl tagDefs elem_ty)
   | Pointer _ ->
-      begin match (get ()).sizeof_pointer with
+      begin match impl.sizeof_pointer with
       | Some n -> of_int n
       | None -> raise @@ Missing_implementation_detail "sizeof a POINTER"
       end
   | Atomic atom_ty ->
-      sizeof tagDefs atom_ty
+      sizeof impl tagDefs atom_ty
   | Struct tag_sym ->
       (* NOTE: the potential flexible array member indirectly take part in the size
           by potentially introducing trailling padding bytes if its presence increases
           the alignment requirement. This is done by the call the to alignof here.
           But other than for these padding bytes, it is not counted in the size
           (hence the `ignore_flexible` in the call to offsetof) *)
-      let (_, max_offset) = offsetsof ~ignore_flexible:true tagDefs tag_sym in
-      let align = alignof tagDefs cty in
+      let (_, max_offset) = offsetsof ~ignore_flexible:true impl tagDefs tag_sym in
+      let align = alignof impl tagDefs cty in
       let x = modulus max_offset align in
       if equal x zero then max_offset else Z.add max_offset (Z.sub align x)
   | Union tag_sym ->
@@ -506,10 +507,10 @@ and sizeof tagDefs (Ctype (_, ty) as cty) : Z.t =
             List.fold_left (fun (acc_size, acc_align) (_, (_, align_opt, _, ty)) ->
               let align =
                 match align_opt with
-                | None -> alignof tagDefs ty
+                | None -> alignof impl tagDefs ty
                 | Some (AlignInteger al_n) -> al_n
-                | Some (AlignType al_ty) -> alignof tagDefs al_ty in
-              (max acc_size (sizeof tagDefs ty), max acc_align align)
+                | Some (AlignType al_ty) -> alignof impl tagDefs al_ty in
+              (max acc_size (sizeof impl tagDefs ty), max acc_align align)
             ) (zero, zero) membrs in
           (* NOTE: adding padding at the end to satisfy the alignment constraints *)
           let x = modulus max_size max_align in
@@ -518,29 +519,29 @@ and sizeof tagDefs (Ctype (_, ty) as cty) : Z.t =
   | Byte ->
       of_int 1
 
-and alignof tagDefs (Ctype (_, ty)) : Z.t =
+and alignof impl tagDefs (Ctype (_, ty)) : Z.t =
   match ty with
   | Void -> assert false
   | Basic (Integer ity) ->
-      begin match (get ()).alignof_ity ity with
+      begin match impl.alignof_ity ity with
       | Some n -> Z.of_int n
       | None -> raise @@ Missing_implementation_detail "alignof an INTEGER"
       end
   | Basic (Floating fty) ->
-      begin match (get ()).alignof_fty fty with
+      begin match impl.alignof_fty fty with
       | Some n -> Z.of_int n
       | None -> raise @@ Missing_implementation_detail "alignof a FLOATING"
       end
-  | Array (elem_ty, _) -> alignof tagDefs elem_ty
+  | Array (elem_ty, _) -> alignof impl tagDefs elem_ty
   | Function _
   | FunctionNoParams _ -> assert false
   | Pointer _ ->
-      begin match (get ()).alignof_pointer with
+      begin match impl.alignof_pointer with
       | Some n -> Z.of_int n
       | None -> raise @@ Missing_implementation_detail "alignof a POINTER"
       end
   | Atomic atom_ty ->
-      alignof tagDefs atom_ty
+      alignof impl tagDefs atom_ty
   | Struct tag_sym ->
       begin match Pmap.find tag_sym tagDefs with
       | _, UnionDef _ -> assert false
@@ -550,15 +551,15 @@ and alignof tagDefs (Ctype (_, ty)) : Z.t =
           let init = match flexible_opt with
             | None -> Z.zero
             | Some (FlexibleArrayMember (_, _, _, elem_ty)) ->
-                alignof tagDefs (Ctype ([], Array (elem_ty, None))) in
+                alignof impl tagDefs (Ctype ([], Array (elem_ty, None))) in
           (* NOTE: Structs (and unions) alignment is that of the maximum alignment
               of any of their components. *)
           List.fold_left (fun acc (_, (_, align_opt, _, ty)) ->
             let memb_align =
               match align_opt with
-              | None -> alignof tagDefs ty
+              | None -> alignof impl tagDefs ty
               | Some (AlignInteger al_n) -> al_n
-              | Some (AlignType al_ty) -> alignof tagDefs al_ty in
+              | Some (AlignType al_ty) -> alignof impl tagDefs al_ty in
             max memb_align acc
           ) init membrs
       end
@@ -572,11 +573,11 @@ and alignof tagDefs (Ctype (_, ty)) : Z.t =
             let memb_align =
               match align_opt with
               | None ->
-                  alignof tagDefs ty
+                  alignof impl tagDefs ty
               | Some (AlignInteger al_n) ->
                   al_n
               | Some (AlignType al_ty) ->
-                alignof tagDefs al_ty in
+                alignof impl tagDefs al_ty in
             max memb_align acc
           ) Z.zero membrs
       end
