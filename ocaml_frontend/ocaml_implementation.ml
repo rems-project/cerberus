@@ -24,7 +24,14 @@ type t = {
   sizeof_fty: floatingType -> int option;
   alignof_ity: integerType -> int option;
   alignof_fty: floatingType -> int option;
-  register_enum: Symbol.sym -> Z.t list -> bool;
+  (* the integer type compatible with an enumerated type whose enumeration constants have
+   * the given values (STD §6.7.2.2#4) *)
+  integer_type_for_enum: Z.t list -> integerType;
+  (* the integer types compatible with the enumerated types of the program (they are known
+   * to the desugaring, which builds the implementation with them) *)
+  enum_types: (Symbol.sym, integerType) Pmap.map;
+  (* builds the same implementation with the given enumerated types *)
+  with_enum_types: (Symbol.sym, integerType) Pmap.map -> t;
   typeof_enum: Symbol.sym -> integerType;
   type_alias_map: type_alias_map;
 }
@@ -32,6 +39,9 @@ type t = {
 module type Implementation = sig
   val impl: t
 end
+
+(* TODO: move this to Symbol.ml once it has been transfered from Lem *)
+let empty_sym_map = Pmap.empty Symbol.compare_sym
 
 module Common = struct
   let normalise_integerType_ type_alias_map typeof_enum ity =
@@ -106,6 +116,16 @@ module Common = struct
           true
       | Ptraddr_t ->
           false
+
+  let typeof_enum enum_types tag_sym =
+    match Pmap.lookup tag_sym enum_types with
+    | None ->
+        failwith @@
+          "Ocaml_implementation.typeof_enum: '" ^
+          Symbol.instance_Show_Show_Symbol_sym_dict.show_method tag_sym ^
+          "' was not registered"
+    | Some z ->
+        z
 end
 
 let normalise_integerType impl =
@@ -121,33 +141,15 @@ module DefaultImpl = struct
   let alignof_pointer =
     Some 8
 
-  (* INTERNAL *)
-  let registered_enums =
-    ref []
-
   (* NOTE: for enums implementation we follow GCC, since Clang doesn't document
      it's implementation details... *)
-  let register_enum tag_sym ns =
+  let integer_type_for_enum ns =
     (* NOTE: we don't support GCC's -fshort-enums option *)
-    let ity =
-      if List.exists (fun n -> Z.lt n Z.zero) ns then
-        Signed Int_
-      else
-        Unsigned Int_ in
-    if List.exists (fun (z, _) -> Symbol.symbol_compare z tag_sym = 0) !registered_enums then
-      false
-    else begin
-      registered_enums := (tag_sym, ity) :: !registered_enums;
-      true
-    end
+    if List.exists (fun n -> Z.lt n Z.zero) ns then
+      Signed Int_
+    else
+      Unsigned Int_
 
-  let typeof_enum tag_sym =
-    match List.find_opt (fun (z, _) -> Symbol.symbol_compare z tag_sym = 0) !registered_enums with
-      | None ->
-          failwith ("Ocaml_implementation.typeof_enum: '" ^
-                    Symbol.instance_Show_Show_Symbol_sym_dict.show_method tag_sym ^ "' was not registered")
-      | Some (_, z) ->
-          z
   let max_alignment =
     8
   
@@ -170,7 +172,7 @@ module DefaultImpl = struct
     ptrdiff_t_alias= Signed Long;
   }
 
-  let sizeof_ity ity =
+  let sizeof_ity typeof_enum ity =
     match Common.normalise_integerType_ type_alias_map typeof_enum ity with
       | Char
       | Bool ->
@@ -211,7 +213,7 @@ module DefaultImpl = struct
     | RealFloating LongDouble ->
         Some 8 (* TODO:hack ==> 16 *)
 
-  let alignof_ity ity =
+  let alignof_ity typeof_enum ity =
     match Common.normalise_integerType_ type_alias_map typeof_enum ity with
       | Char
       | Bool ->
@@ -253,8 +255,10 @@ module DefaultImpl = struct
         Some 8 (* TODO:hack ==> 16 *)
   
   (* CAUTION!! new implementions based on DefaultImpl should redefine this *)
-  let impl: t =
+  let rec mk enum_types : t =
+    let typeof_enum = Common.typeof_enum enum_types in
     let is_signed_ity = Common.is_signed_ity ~typeof_enum ~char_is_signed:true in
+    let sizeof_ity = sizeof_ity typeof_enum in
     {
       name;
       details;
@@ -265,12 +269,17 @@ module DefaultImpl = struct
       sizeof_ity;
       precision_ity= Common.precision_ity ~sizeof_ity ~is_signed_ity;
       sizeof_fty;
-      alignof_ity;
+      alignof_ity= alignof_ity typeof_enum;
       alignof_fty;
-      register_enum;
+      integer_type_for_enum;
+      enum_types;
+      with_enum_types= mk;
       typeof_enum;
       type_alias_map;
     }
+
+  let impl: t =
+    mk empty_sym_map
 end
 
 
@@ -314,26 +323,27 @@ module MorelloImpl = struct
     intptr_t_alias= LongLong;
   }
 
-  let register_enum = DefaultImpl.register_enum
-  let typeof_enum = DefaultImpl.typeof_enum
-  
+  let integer_type_for_enum = DefaultImpl.integer_type_for_enum
+
   (* NOTE: (u)intptr_t hold capabilities; they are tested before the normalisation,
      because their alias (long long) has the size of the default implementation *)
-  let alignof_ity = function
+  let alignof_ity typeof_enum = function
     | Signed Intptr_t
     | Unsigned Intptr_t -> Some 16
-    | ity ->  DefaultImpl.alignof_ity ity
+    | ity ->  DefaultImpl.alignof_ity typeof_enum ity
 
-  let sizeof_ity = function
+  let sizeof_ity typeof_enum = function
     | Signed Intptr_t
     | Unsigned Intptr_t -> Some 16
-    | ity ->  DefaultImpl.sizeof_ity ity
+    | ity ->  DefaultImpl.sizeof_ity typeof_enum ity
   
   let sizeof_fty = DefaultImpl.sizeof_fty
   let alignof_fty = DefaultImpl.alignof_fty
 
-  let impl: t =
+  let rec mk enum_types : t =
+    let typeof_enum = Common.typeof_enum enum_types in
     let is_signed_ity = Common.is_signed_ity ~typeof_enum ~char_is_signed:true in
+    let sizeof_ity = sizeof_ity typeof_enum in
     {
       name;
       details;
@@ -344,12 +354,17 @@ module MorelloImpl = struct
       sizeof_ity;
       precision_ity= Common.precision_ity ~sizeof_ity ~is_signed_ity;
       sizeof_fty;
-      alignof_ity;
+      alignof_ity= alignof_ity typeof_enum;
       alignof_fty;
-      register_enum;
+      integer_type_for_enum;
+      enum_types;
+      with_enum_types= mk;
       typeof_enum;
       type_alias_map;
     }
+
+  let impl: t =
+    mk empty_sym_map
 end
 
 
@@ -374,9 +389,10 @@ module HafniumImpl = struct
     | RealFloating LongDouble ->
         Some 16 *)
   
-  let impl: t =
-    let is_signed_ity = Common.is_signed_ity ~typeof_enum:DefaultImpl.typeof_enum ~char_is_signed:false in
-    let sizeof_ity= DefaultImpl.sizeof_ity in
+  let rec mk enum_types : t =
+    let typeof_enum = Common.typeof_enum enum_types in
+    let is_signed_ity = Common.is_signed_ity ~typeof_enum ~char_is_signed:false in
+    let sizeof_ity= DefaultImpl.sizeof_ity typeof_enum in
     {
       name;
       details;
@@ -387,12 +403,17 @@ module HafniumImpl = struct
       sizeof_ity;
       precision_ity= Common.precision_ity ~sizeof_ity ~is_signed_ity;
       sizeof_fty= DefaultImpl.sizeof_fty;
-      alignof_ity= DefaultImpl.alignof_ity;
+      alignof_ity= DefaultImpl.alignof_ity typeof_enum;
       alignof_fty= DefaultImpl.alignof_fty;
-      register_enum= DefaultImpl.register_enum;
-      typeof_enum= DefaultImpl.typeof_enum;
+      integer_type_for_enum= DefaultImpl.integer_type_for_enum;
+      enum_types;
+      with_enum_types= mk;
+      typeof_enum;
       type_alias_map= DefaultImpl.type_alias_map;
     }
+
+  let impl: t =
+    mk empty_sym_map
 end
 
 
@@ -410,8 +431,22 @@ let hafniumIntImpl: IntegerImpl.implementation =
   (Ptraddr_t)
 
 
+let with_enum_types impl enum_types =
+  impl.with_enum_types enum_types
+
+(* [add_enum_types impl enum_types] is [impl] with the enumerated types of [enum_types]
+   in addition to its own *)
+let add_enum_types impl enum_types =
+  impl.with_enum_types
+    (Pmap.fold (fun tag_sym ity acc -> Pmap.add tag_sym ity acc) enum_types impl.enum_types)
+
+let integer_type_for_enum impl ns =
+  impl.integer_type_for_enum ns
+
+
 (* TODO: this is horrible... *)
-let (set, get) : (t -> unit) * (unit -> t) =
+let (set, insert_enum_types, get)
+  : (t -> unit) * ((Symbol.sym, integerType) Pmap.map -> unit) * (unit -> t) =
   (* NOTE: to prevent nasty bugs the setter can only be called once *)
   let selected =
     ref (false, DefaultImpl.impl) in
@@ -420,6 +455,12 @@ let (set, get) : (t -> unit) * (unit -> t) =
         failwith "Ocaml_implementation: attempted a second set() of the implementation"
       else
         selected := (true, new_impl)
+    end
+  , (* NOTE: called by the pipeline once the desugaring of a translation unit is done; the
+       stages after the desugaring are given the implementation as a parameter, but the
+       memory models still read this reference *)
+    begin fun enum_types ->
+      selected := (fst !selected, add_enum_types (snd !selected) enum_types)
     end
   , begin fun () ->
       snd !selected
@@ -442,9 +483,6 @@ let precision_ity impl = impl.precision_ity
 let sizeof_fty impl = impl.sizeof_fty
 let alignof_ity impl = impl.alignof_ity
 let alignof_fty impl = impl.alignof_fty
-let register_enum impl = impl.register_enum
-let typeof_enum impl = impl.typeof_enum
-
 
 (* TODO: memoise this, it's stupid to recompute this every time... *)
 (* NOTE: returns ([(memb_ident, type, offset)], last_offset) *)

@@ -7,12 +7,6 @@ import AilSyntax AilTypesAux Ctype Annot
 module A = AilSyntax
 
 
-type tag_definition =
-  | Struct_definition of Loc.t * Annot.attributes * bool(* isAnonymous*) * list (Symbol.identifier * (Annot.attributes * maybe Ctype.alignment * Ctype.qualifiers * Ctype.ctype)) * maybe Ctype.flexible_array_member
-  | Union_definition of Loc.t * Annot.attributes * bool(* isAnonymous*) * list (Symbol.identifier * (Annot.attributes * maybe Ctype.alignment * Ctype.qualifiers * Ctype.ctype))
-  | Enum_definition of list integer
-
-
 (* STD §6.2.2#1 *)
 type linkage =
   | Linkage_external
@@ -95,11 +89,11 @@ let string_of_storageDuration = function
       "automatic"
 end
 
-val desug_get_structDefs: map Symbol.sym tag_definition -> Symbol.sym -> Annot.attributes * bool * list (Symbol.identifier * (Annot.attributes * maybe Ctype.alignment * Ctype.qualifiers * Ctype.ctype)) * maybe Ctype.flexible_array_member
+val desug_get_structDefs: Ctype.tag_definitions -> Symbol.sym -> list (Symbol.identifier * (Annot.attributes * maybe Ctype.alignment * Ctype.qualifiers * Ctype.ctype)) * maybe Ctype.flexible_array_member
 let desug_get_structDefs tagDefs tag_sym =
   match Map.lookup tag_sym tagDefs with
-    | Just (Struct_definition _ annots isAnonymous xs flex_opt) ->
-        (annots, isAnonymous, xs, flex_opt)
+    | Just (_, _, Ctype.StructDef xs flex_opt) ->
+        (xs, flex_opt)
     | Just _ ->
         Utils.error (
           "Cabs_to_ail_aux.desug_get_structDefs (" ^ show tag_sym ^
@@ -115,7 +109,7 @@ let desug_get_structDefs tagDefs tag_sym =
 let inline get_structDefs = desug_get_structDefs
 
 
-val mk_zeroInit: map Symbol.sym tag_definition -> Ctype.ctype -> A.expression unit
+val mk_zeroInit: Ctype.tag_definitions -> Ctype.ctype -> A.expression unit
 let rec mk_zeroInit_aux tagDefs (Ctype.Ctype _ ty) =
   match ty with
     | Ctype.Void ->
@@ -142,7 +136,7 @@ let rec mk_zeroInit_aux tagDefs (Ctype.Ctype _ ty) =
     | Ctype.Struct tag_sym ->
         A.ConstantStruct tag_sym
           match Map.lookup tag_sym tagDefs with
-            | Just (Struct_definition _ _ _ xs _) ->
+            | Just (_, _, Ctype.StructDef xs _) ->
                 (* NOTE: the potential flexible array member is NOT initialised
                          (there won't even be space allocated for it) *)
                 List.map (fun (memb_ident, (_, _, _, memb_ty)) ->
@@ -153,7 +147,7 @@ let rec mk_zeroInit_aux tagDefs (Ctype.Ctype _ ty) =
           end
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (Union_definition _ _ _ ((memb_ident, (_, _, _, memb_ty)) :: _)) ->
+          | Just (_, _, Ctype.UnionDef ((memb_ident, (_, _, _, memb_ty)) :: _)) ->
               A.ConstantUnion tag_sym memb_ident (mk_zeroInit_aux tagDefs memb_ty)
           | _ ->
               Utils.error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Union"
@@ -195,10 +189,8 @@ let rec wrap_atomic (Ctype.Ctype annots ty_ as ty) =
 type fun_declaration =
   ((Ctype.qualifiers * Ctype.ctype) * maybe (list (Ctype.qualifiers * Ctype.ctype * bool)) * bool * bool * bool)
 
-val make_composite_fdecl: fun_declaration -> fun_declaration -> maybe fun_declaration
-let make_composite_fdecl fdecl1 fdecl2 =
-  (* NOTE: the desugaring still relies on the OCaml reference in OCaml_implementation *)
-  let impl = (Implementation.integerImpl (Implementation.get_implementation ())) in
+val make_composite_fdecl: IntegerImpl.implementation -> fun_declaration -> fun_declaration -> maybe fun_declaration
+let make_composite_fdecl impl fdecl1 fdecl2 =
   let ((ret_qs1, ret_ty1), params_opt1, is_variadic1, is_inline1, is_Noreturn1) = fdecl1 in
   let ((ret_qs2, ret_ty2), params_opt2, is_variadic2, is_inline2, is_Noreturn2) = fdecl2 in
   if not (AilTypesAux.are_compatible impl (ret_qs1, ret_ty1) (ret_qs1, ret_ty2)) then

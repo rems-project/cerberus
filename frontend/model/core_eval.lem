@@ -330,6 +330,10 @@ val step_eval_pexpr:
   Core.file Core_run_aux.core_run_annotation ->
   Core.pexpr ->
   EU.t Core.pexpr (Loc.t * core_run_cause)
+(* NOTE: in [step_eval_pexpr] the memory model is given normalised integer types, this is
+ * so that evaluations called by the Mini_pipeline (i.e. during desugaring) do not fail
+ * when seeing an enumerated type, which are not yet made visible through the OCaml
+ * implementation reference (which the memory models still read) *)
 let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_opt
   (impl, int_impl) file pexpr
 =
@@ -408,14 +412,14 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
           | (Civmax, Just [Vctype ty]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
-                    EU.return (PEval (Vobject (OVinteger (Mem.max_ival ity))))
+                    EU.return (PEval (Vobject (OVinteger (Mem.max_ival (int_impl.IntegerImpl.impl_normalise ity)))))
                 | _ ->
                     EU.fail (loc, Illformed_program "Ivmax")
               end
           | (Civmin, Just [Vctype ty]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
-                    EU.return (PEval (Vobject (OVinteger (Mem.min_ival ity))))
+                    EU.return (PEval (Vobject (OVinteger (Mem.min_ival (int_impl.IntegerImpl.impl_normalise ity)))))
                 | _ ->
                     EU.fail (loc, Illformed_program "Ivmin")
               end
@@ -428,28 +432,28 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
           | (CivCOMPL, Just [Vctype ty; Vobject (OVinteger ival)]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
-                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_complement_ival ity ival))))
+                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_complement_ival (int_impl.IntegerImpl.impl_normalise ity) ival))))
                 | _ ->
                     EU.fail (loc, Illformed_program "IvCOMPL")
               end
           | (CivAND, Just [Vctype ty; Vobject (OVinteger ival1); Vobject (OVinteger ival2)]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
-                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_and_ival ity ival1 ival2))))
+                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_and_ival (int_impl.IntegerImpl.impl_normalise ity) ival1 ival2))))
                 | _ ->
                     EU.fail (loc, Illformed_program "IvAND")
               end
           | (CivOR, Just [Vctype ty; Vobject (OVinteger ival1); Vobject (OVinteger ival2)]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
-                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_or_ival ity ival1 ival2))))
+                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_or_ival (int_impl.IntegerImpl.impl_normalise ity) ival1 ival2))))
                 | _ ->
                     EU.fail (loc, Illformed_program "IvOR")
               end
           | (CivXOR, Just [Vctype ty; Vobject (OVinteger ival1); Vobject (OVinteger ival2)]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
-                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_xor_ival ity ival1 ival2))))
+                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_xor_ival (int_impl.IntegerImpl.impl_normalise ity) ival1 ival2))))
                 | _ ->
                     EU.fail (loc, Illformed_program "IvXOR")
               end
@@ -461,7 +465,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
           | (Cfvfromint, Just [Vobject (OVinteger ival)]) ->
               EU.return (PEval (Vobject (OVfloating (Mem.fvfromint ival))))
           | (Civfromfloat, Just [Vctype (Ctype.Ctype _ (Ctype.Basic (Ctype.Integer ity))); Vobject (OVfloating fval)]) ->
-              EU.return (PEval (Vobject (OVinteger (Mem.ivfromfloat ity fval))))
+              EU.return (PEval (Vobject (OVinteger (Mem.ivfromfloat (int_impl.IntegerImpl.impl_normalise ity) fval))))
 
           | (CivNULLcap is_signed, Just []) ->
               EU.return (PEval (Vobject (OVinteger (Mem.null_cap is_signed))))
@@ -558,7 +562,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
     | PEconv_int ity pe ->
         self pe >>= function
           | Pexpr _ _ (PEval (Vobject (OVinteger ival))) ->
-              EU.return (PEval (Vobject (OVinteger (mk_conv_int ity ival))))
+              EU.return (PEval (Vobject (OVinteger (mk_conv_int (int_impl.IntegerImpl.impl_normalise ity) ival))))
           | Pexpr _ _ (PEval _) ->
               EU.fail (loc, Illformed_program "PEconv_int: operand should be an object integer")
           | pe' ->
@@ -569,7 +573,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
         self pe2 >>= fun pe2' ->
         match (Caux.valueFromPexpr pe1', Caux.valueFromPexpr pe2') with
           | (Just (Vobject (OVinteger ival1)), Just (Vobject (OVinteger ival2))) ->
-              EU.return (PEval (Vobject (OVinteger (mk_wrapI_op ity iop ival1 ival2))))
+              EU.return (PEval (Vobject (OVinteger (mk_wrapI_op (int_impl.IntegerImpl.impl_normalise ity) iop ival1 ival2))))
           | (Just _, Just _) ->
               EU.fail (loc, Illformed_program "PEwrapI: operands should be an object integers")
             | _ ->
@@ -580,7 +584,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
         self pe2 >>= fun pe2' ->
         match (Caux.valueFromPexpr pe1', Caux.valueFromPexpr pe2') with
           | (Just (Vobject (OVinteger ival1)), Just (Vobject (OVinteger ival2))) ->
-              match mk_call_catch_exceptional_condition ity iop ival1 ival2 with
+              match mk_call_catch_exceptional_condition (int_impl.IntegerImpl.impl_normalise ity) iop ival1 ival2 with
                 | Just ival ->
                     EU.return (PEval (Vobject (OVinteger ival)))
                 | Nothing ->

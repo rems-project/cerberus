@@ -189,9 +189,18 @@ let c_frontend ?(cn_init_scope=Cn_desugaring.empty_init)
     ret in
   let desugar cabs_tunit =
     let (ailnames, core_stdlib_fun_map) = core_stdlib in
-    let* markers_env, ail_prog =
-      Cabs_to_ail.desugar conf (ailnames, core_stdlib_fun_map, core_impl)
+    let impl = Ocaml_implementation.get () in
+    let* markers_env, (enum_types, ail_prog) =
+      Cabs_to_ail.desugar conf impl (ailnames, core_stdlib_fun_map, core_impl)
         cn_init_scope "main" cabs_tunit in
+    (* NOTE: the transition away from the OCaml reference for the implementation is still
+     * in progress: while the pipeline statges post-desugaring take it as a parameter (for
+     * now read back with [Ocaml_implementation.get]), the memory models still read the
+     * reference.
+     *
+     * The following add to the implementation in the reference the enumerated types
+     * registered during the desugaring of the current translation unit. *)
+    Ocaml_implementation.insert_enum_types enum_types;
     let* () = io.set_progress "DESUG" in
     let* () = io.pass_message "Cabs -> Ail completed!" in
     let* () =

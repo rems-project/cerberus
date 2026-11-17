@@ -52,7 +52,7 @@ end
 let lookup_struct_members tagDefs tag_sym =
   let aux (ident, (_, _, _, ty)) = (ident, ty) in
   match Map.lookup tag_sym tagDefs with
-    | Just (Struct_definition _ _ _ (x::xs) flex_opt) ->
+    | Just (_, _, Ctype.StructDef (x::xs) flex_opt) ->
         (aux x, List.map aux xs, flex_opt)
     | _ ->
         Utils.error "Desugaring_init.lookup_struct_members: Nothing or empty Struct definition"
@@ -61,7 +61,7 @@ let lookup_struct_members tagDefs tag_sym =
 let lookup_union_members tagDefs tag_sym =
   let aux (ident, (_, _, _, ty)) = (ident, ty) in
   match Map.lookup tag_sym tagDefs with
-    | Just (Union_definition _ _ _ (x::xs)) ->
+    | Just (_, _, Ctype.UnionDef (x::xs)) ->
         (aux x, List.map aux xs)
     | _ ->
         Utils.error "Desugaring_init.lookup_union_members: Nothing or empty Union definition"
@@ -82,7 +82,7 @@ let desug_init_bind m f =
         f a
   end
 
-val go_down_aux: map Symbol.sym tag_definition -> bool -> init_position -> desug_init_error init_position
+val go_down_aux: Ctype.tag_definitions -> bool -> init_position -> desug_init_error init_position
 let go_down_aux tagDefs entering_block pos =
   if cursor_overflowing pos.cursor then
     (* OVERFLOWING *)
@@ -116,7 +116,7 @@ let inline (>>=) = E.bind
 let internal_error msg =
   E.generic_fail (Loc.unknown, Errors.INTERNAL_ERROR (Errors.Internal_error_desugaring msg))
 
-val     go_bottom: map Symbol.sym tag_definition -> init_position -> E.desugM init_position
+val     go_bottom: Ctype.tag_definitions -> init_position -> E.desugM init_position
 let rec go_bottom tagDefs pos =
   match go_down tagDefs pos with
     | DInit_ok pos ->
@@ -157,7 +157,7 @@ let go_up               pos = go_up_aux false pos
 let go_up_stop_at_block pos = go_up_aux true  pos
 
 
-val     go_next_aux: map Symbol.sym tag_definition -> bool -> init_position -> desug_init_error init_position
+val     go_next_aux: Ctype.tag_definitions -> bool -> init_position -> desug_init_error init_position
 let rec go_next_aux tagDefs going_up pos =
   if cursor_overflowing pos.cursor then
     (* TODO: check (OVERFLOWING) *)
@@ -210,7 +210,7 @@ and go_next          tagDefs pos = go_next_aux tagDefs false pos
 and go_next_going_up tagDefs pos = go_next_aux tagDefs true  pos
 
 
-val do_next_in_same_level: map Symbol.sym tag_definition -> init_position -> desug_init_error init_position
+val do_next_in_same_level: Ctype.tag_definitions -> init_position -> desug_init_error init_position
 let do_next_in_same_level tagDefs pos =
   if cursor_overflowing pos.cursor then
     DInit_ok pos
@@ -552,7 +552,7 @@ let desugar_init tagDefs funcs is_static_or_thread ty init =
   E.return (ty', init_map, last_pos)
 
 
-val constructValue: map Symbol.sym tag_definition -> map init_path (AilSyntax.expression unit) -> Ctype.ctype -> AilSyntax.expression unit
+val constructValue: Ctype.tag_definitions -> map init_path (AilSyntax.expression unit) -> Ctype.ctype -> AilSyntax.expression unit
 let rec constructValue_aux tagDefs path init_map (Ctype.Ctype _ ty as cty) =
   let loc = Loc.other "Cabs_to_ail.constructValue" in
   let wrap_expr expr_ = AilSyntax.AnnotatedExpression () [] loc expr_ in
@@ -567,12 +567,7 @@ let rec constructValue_aux tagDefs path init_map (Ctype.Ctype _ ty as cty) =
         wrap_expr (AilSyntax.AilEarray false(*TODO*) elem_ty es)
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (Struct_definition _ _ isAnonymous xs _) ->
-              let () = if isAnonymous then
-                Debug.print_debug 2 [] (fun () ->
-                  "constructValue_aux: this may be WRONG ==> anonymous Struct"
-                )
-              else () in
+          | Just (_, _, Ctype.StructDef xs _) ->
               let membrs = List.map (fun (memb_ident, (_, _, _, memb_ty)) ->
                 (* TODO: this is only correct if the first member was the one initialised *)
                 (memb_ident, Just (constructValue_aux tagDefs (path ++ [Elem_member memb_ident]) init_map memb_ty))
@@ -583,12 +578,7 @@ let rec constructValue_aux tagDefs path init_map (Ctype.Ctype _ ty as cty) =
         end
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (Union_definition _ _ isAnonymous ((first_memb_ident, (_, _, _, first_memb_ty)) :: _)) ->
-              let () = if isAnonymous then
-                Debug.print_debug 2 [] (fun () ->
-                  "constructValue_aux: this may be WRONG ==> anonymous Union"
-                )
-              else () in
+          | Just (_, _, Ctype.UnionDef ((first_memb_ident, (_, _, _, first_memb_ty)) :: _)) ->
               let () = Debug.print_debug 0 [] (fun () ->
                 "constructValue_aux: is WRONG for union ==> always assigning the first member"
               ) in

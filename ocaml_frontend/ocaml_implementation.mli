@@ -15,6 +15,10 @@ type type_alias_map = {
 type t
 val set: t -> unit
 val get: unit -> t
+val insert_enum_types: (Symbol.sym, integerType) Pmap.map -> unit
+
+val with_enum_types: t -> (Symbol.sym, integerType) Pmap.map -> t
+val integer_type_for_enum: t -> Z.t list -> integerType
 
 val normalise_integerType: t -> integerType -> integerType
 
@@ -38,8 +42,6 @@ val precision_ity: t -> Ctype.integerType -> int option
 val sizeof_fty: t -> Ctype.floatingType -> int option
 val alignof_ity: t -> Ctype.integerType -> int option
 val alignof_fty: t -> Ctype.floatingType -> int option
-val register_enum: t -> Symbol.sym -> Z.t list -> bool
-val typeof_enum: t -> Symbol.sym -> integerType
 
 
 val offsetsof :

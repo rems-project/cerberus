@@ -220,6 +220,9 @@ type switch_info = <|
   promoted_ty: Ctype.ctype; (* the promoted type of the controlling expression *)
 |>
 
+type tag_desug_data = <|
+  tag_is_anonymous: bool;
+|>
 
 type state = <|
   (* Counter used to generate fresh cabs label names (see the desugaring of do-while statements) *)
@@ -235,7 +238,12 @@ type state = <|
   registered_identifiers: Scope_table.t scope (cabs_identifier * namespace) (Symbol.sym * identifier_kind * maybe linkage);
 *)
   
-  tag_definitions: map Symbol.sym tag_definition;
+  tag_definitions: Ctype.tag_definitions;
+  tag_desug_data: map Symbol.sym tag_desug_data;
+  enum_types: map Symbol.sym Ctype.integerType;
+  (* the implementation where enum_types is update whenever an
+   * enumerated type is registered *)
+  impl: Implementation.implementation;
   
   (* return type; parameters types; is_variadic; is_inline; is_Noreturn *)
   (* the first boolean records whether the function has a prototype *)
@@ -556,9 +564,11 @@ let init_switch_info promoted_ty =
 
 (* ========================================================================== *)
 val initial_state:
-  Config.config -> (map string Symbol.sym) * Core.fun_map unit * Core.impl ->
+  Config.config ->
+  Implementation.implementation ->
+  (map string Symbol.sym) * Core.fun_map unit * Core.impl ->
   Cn_desugaring.init_scope -> state_with_markers
-let initial_state conf core_eval_stuff cn_eval_stuff = <|
+let initial_state conf impl core_eval_stuff cn_eval_stuff = <|
   inner= <|
     aux_supply=      0;
     scope_id_supply= 0;
@@ -567,6 +577,11 @@ let initial_state conf core_eval_stuff cn_eval_stuff = <|
     registered_identifiers=      Scope_table.empty;
     
     tag_definitions= Map.empty;
+    tag_desug_data= Map.empty;
+    enum_types= Map.empty;
+    (* NOTE: for hygiene we reset the enum_types map. This will go away once the OCaml
+     * reference for the implementation is fully gone *)
+    impl= Implementation.with_enum_types impl Map.empty;
     
     enumeration_constants= Map.empty;
     switch_context= [];
@@ -628,14 +643,18 @@ let fin_markers_env () =
 
 val eval:
   forall 'a.
-  Config.config -> (map string Symbol.sym) * Core.fun_map unit * Core.impl ->
-  Cn_desugaring.init_scope -> desugM 'a -> Exception.exceptM (fin_markers_env * 'a) Errors.error
-let cabs_to_ail_effect_eval conf core_eval_stuff cn_eval_stuff m =
+  Config.config ->
+  Implementation.implementation ->
+  (map string Symbol.sym) * Core.fun_map unit * Core.impl ->
+  Cn_desugaring.init_scope ->
+  desugM 'a ->
+  Exception.exceptM (fin_markers_env * 'a) Errors.error
+let cabs_to_ail_effect_eval conf impl core_eval_stuff cn_eval_stuff m =
   State_exception.eval begin
     m >>= fun res ->
     fin_markers_env () >>= fun markers ->
     State_exception.return (markers, res)
-  end (initial_state conf core_eval_stuff cn_eval_stuff)
+  end (initial_state conf impl core_eval_stuff cn_eval_stuff)
 let inline eval = cabs_to_ail_effect_eval
 
 
@@ -1691,8 +1710,17 @@ let register_tag loc kind = function
 end
 
 
-val register_tag_definition: Loc.t -> Symbol.sym -> tag_definition -> desugM unit
-let register_tag_definition loc tag_sym tag_decl =
+val get_impl: desugM Implementation.implementation
+let get_impl =
+  read_inner (fun st -> st.impl)
+
+val get_enum_types: desugM (map Symbol.sym IntegerType.integerType)
+let get_enum_types =
+  read_inner (fun st -> st.enum_types)
+
+val register_tag_definition:
+  Loc.t -> Annot.attributes -> Symbol.sym -> tag_desug_data * Ctype.tag_definition -> desugM unit
+let register_tag_definition loc attrs tag_sym (desug_data, tag_decl) =
   let () = Debug.print_debug 5 [Debug.DB_desugaring] (fun () -> "REGISTERING TAG DEFINITION: " ^ show tag_sym) in
   read_inner (fun st ->
     Map.member tag_sym st.tag_definitions
@@ -1702,30 +1730,37 @@ let register_tag_definition loc tag_sym tag_decl =
     | false ->
         return ()
   end >>
-  match tag_decl with
-    | Enum_definition ns_rev ->
-        (* NOTE: this function doesn't care about the order of the integers *)
-        (* NOTE2: this function is effectful but by its use this shouldn't be observable *)
-        if
-          Implementation.register_enum (Implementation.get_implementation ())
-            tag_sym ns_rev
-        then
-          return ()
-        else
-          (* NOTE: this should have been caught as redefinition just earlier *)
-          Utils.error "cabs_to_ail_effect: register_tag_definition"
-    | _ ->
-        return ()
-  end >>
   update_inner (fun st ->
-    <| st with tag_definitions= Map.insert tag_sym tag_decl st.tag_definitions |>
+    <| st with
+      tag_definitions= Map.insert tag_sym (loc, attrs, tag_decl) st.tag_definitions;
+      tag_desug_data= Map.insert tag_sym desug_data st.tag_desug_data |>
+  )
+
+val register_enum_definition: Loc.t -> Symbol.sym -> list integer -> desugM unit
+let register_enum_definition loc tag_sym ns =
+  read_inner (fun st ->
+    Map.member tag_sym st.enum_types
+  ) >>= function
+    | true ->
+        constraint_violation (Loc.with_cursor loc) (Constraint.TagRedefinition tag_sym)
+    | false ->
+        return ()
+  end >>= fun () ->
+  (* NOTE: this function doesn't care about the order of the integers *)
+  get_impl >>= fun impl ->
+  let ity = Implementation.integer_type_for_enum impl ns in
+  update_inner (fun st ->
+    let enum_types = Map.insert tag_sym ity st.enum_types in
+    <| st with
+      enum_types= enum_types;
+      impl= Implementation.with_enum_types st.impl enum_types |>
   )
 
 
-val resolve_tag_definition: Symbol.sym -> desugM (maybe tag_definition)
+val resolve_tag_definition: Symbol.sym -> desugM (maybe tag_desug_data)
 let resolve_tag_definition tag_sym =
   read_inner (fun st ->
-    Map.lookup tag_sym st.tag_definitions
+    Map.lookup tag_sym st.tag_desug_data
   ) 
 (*
 >>= function
@@ -1741,7 +1776,7 @@ let resolve_tag_definition tag_sym =
 *)
 
 
-val get_tag_definitions: desugM (map Symbol.sym tag_definition)
+val get_tag_definitions: desugM Ctype.tag_definitions
 let get_tag_definitions =
   read_inner (fun st ->
     st.tag_definitions
@@ -1755,23 +1790,29 @@ let get_anonymous_struct_or_union ty =
   (* TODO: the unatomic is commented because clang doesn't consider an atomic
      struct/union an anonymous (regardless of the absence of tag). So we do
      the same for now, but need to check further the STD... *)
+  let is_anonymous tag_sym desug_data_map =
+    match Map.lookup tag_sym desug_data_map with
+      | Just desug_data -> desug_data.tag_is_anonymous
+      | Nothing         -> false
+    end in
+  read_inner (fun st -> (st.tag_definitions, st.tag_desug_data)) >>= fun (tagDefs, desug_data_map) ->
   match (* Ctype.unatomic_ *) ty with
     | Ctype.Ctype _ (Ctype.Struct tag_sym) ->
-        resolve_tag_definition tag_sym >>= function
-          | Just (Struct_definition _ _ _ _ (Just _)) ->
+        match Map.lookup tag_sym tagDefs with
+          | Just (_, _, Ctype.StructDef _ (Just _)) ->
               fail (Loc.unknown) (Errors.Desugar_ConstraintViolation Constraint.StructMemberFlexibleArray)
-          | Just (Struct_definition _ _ isAnonymous membrs Nothing) ->
+          | Just (_, _, Ctype.StructDef membrs Nothing) ->
               return begin
-                if isAnonymous then Just membrs else Nothing
+                if is_anonymous tag_sym desug_data_map then Just membrs else Nothing
               end
           | _ ->
               Utils.error "Cabs_to_ail_effect.is_anonymous_struct_or_union, Struct -- Union_definition"
         end
     | Ctype.Ctype _ (Ctype.Union tag_sym) ->
-        resolve_tag_definition tag_sym >>= function
-          | Just (Union_definition _ _ isAnonymous membrs) ->
+        match Map.lookup tag_sym tagDefs with
+          | Just (_, _, Ctype.UnionDef membrs) ->
               return begin
-                if isAnonymous then Just membrs else Nothing
+                if is_anonymous tag_sym desug_data_map then Just membrs else Nothing
               end
           | _ ->
               Utils.error "Cabs_to_ail_effect.is_anonymous_struct_or_union, Union -- Struct_definition"
@@ -1952,7 +1993,7 @@ let register_global_object_definition2 loc sym link gdef =
               (* TODO: this function is not correct for desugaring *)
               match
                 AilTypesAux.make_composite
-                  (Implementation.integerImpl (Implementation.get_implementation ()))
+                  (Implementation.integerImpl st.impl)
                   prev_ty ty
               with
                 | Nothing ->
@@ -2078,7 +2119,8 @@ read_inner (fun st ->
     Map.lookup sym st.function_declarations
   ) >>= function
     | Just (prev_has_proto, prev_loc, prev_attrs, prev_decl) ->
-        match make_composite_fdecl prev_decl decl with
+        get_impl >>= fun impl ->
+        match make_composite_fdecl (Implementation.integerImpl impl) prev_decl decl with
           | Nothing ->
               (* TODO: check that we are indeed only dealing with same scope redefinition here *)
               constraint_violation loc Constraint.SameScopeIncompatibleDeclarations
@@ -2125,17 +2167,9 @@ read_inner (fun st ->
 
 let get_alignof =
   get_tag_definitions >>= fun tagDefs ->
-  let tagDefs = Map_extra.fold (fun k def acc ->
-    match def with
-    | Struct_definition loc attrs _ membrs flex_opt ->
-        Map.insert k (loc, attrs, Ctype.StructDef membrs flex_opt) acc
-    | Union_definition loc attrs _ membrs ->
-        Map.insert k (loc, attrs, Ctype.UnionDef membrs) acc
-    | Enum_definition _ ->
-        acc
-  end) tagDefs Map.empty in
+  get_impl >>= fun impl ->
   return (fun z ->
-    Implementation.alignof_ty (Implementation.get_implementation ()) tagDefs z
+    Implementation.alignof_ty impl tagDefs z
   )
 
 (* STD §6.7.5#7 *)
@@ -2185,8 +2219,8 @@ let register_external_object_declaration sym ((isTentative, loc, attrs, new_dur,
       "' with dur: " ^ string_of_storageDuration new_dur ^ " qs, ty: " ^ Pp.stringFromCtype_human new_qs new_ty)
   ) >>
   
-  let int_impl =
-    Implementation.integerImpl (Implementation.get_implementation ()) in
+  get_impl >>= fun impl ->
+  let int_impl = Implementation.integerImpl impl in
   read_inner (fun st ->
     Map.lookup sym st.external_object_declarations
   ) >>= function
@@ -2445,31 +2479,17 @@ let remove_block_scoped_identifiers st xs =
   ) xs
 *)
 
-val mk_current_ail_tag_definitions : desugM Ctype.tag_definitions
-let mk_current_ail_tag_definitions =
-  get_tag_definitions >>= fun tagDefs ->
-  return (
-    Map_extra.fold (fun k def acc ->
-      match def with
-      | Struct_definition loc attrs _ membrs flex_opt ->
-          Map.insert k (loc, attrs, Ctype.StructDef membrs flex_opt) acc
-      | Union_definition loc attrs _ membrs ->
-          Map.insert k (loc, attrs, Ctype.UnionDef membrs) acc
-      | Enum_definition _ ->
-          acc
-    end) tagDefs Map.empty
-  )
 
 
 val is_complete_object: Ctype.ctype -> desugM bool
 let cabs_to_ail_is_complete_object ty =
-  mk_current_ail_tag_definitions >>= fun tagDefs ->
+  get_tag_definitions >>= fun tagDefs ->
   return (AilTypesAux.is_complete_object tagDefs ty)
 let inline is_complete_object = cabs_to_ail_is_complete_object
 
 val is_incomplete: Ctype.ctype -> desugM bool
 let cabs_to_ail_effect_is_incomplete ty =
-  mk_current_ail_tag_definitions >>= fun tagDefs ->
+  get_tag_definitions >>= fun tagDefs ->
   return (AilTypesAux.is_incomplete tagDefs ty)
 let inline is_incomplete = cabs_to_ail_effect_is_incomplete
 
@@ -2627,16 +2647,7 @@ let extract_program startup_str =
      A.function_definitions= (* remove_unused_identifiers st startup_sym $ *) Map_extra.toList st.function_definitions;
      A.static_assertions=    st.static_assertions;
      
-     A.tag_definitions= Map_extra.fold (fun sym def acc ->
-                          match def with
-                           | Struct_definition loc attrs _ membersDefs flexible_opt ->
-                                Map.insert sym (loc, attrs, Ctype.StructDef membersDefs flexible_opt) acc
-                           | Union_definition loc attrs _ membersDefs ->
-                                Map.insert sym (loc, attrs, Ctype.UnionDef membersDefs) acc
-                           | Enum_definition _ ->
-                               acc
-                           end
-                        ) st.tag_definitions Map.empty;
+    A.tag_definitions= st.tag_definitions;
     A.extern_idmap= extern_idmap;
     A.typedef_attributes= Map.map (fun (z, _, _) -> z) st.typedef_definitions;
     A.loop_attributes = st.loop_attributes;
@@ -2712,16 +2723,7 @@ let get_sigma_sofar =
        A.function_definitions= (* remove_unused_identifiers st startup_sym $ *) Map_extra.toList st.function_definitions;
        A.static_assertions=    st.static_assertions;
        
-      A.tag_definitions= Map_extra.fold (fun sym def acc ->
-                            match def with
-                            | Struct_definition loc attrs _ membersDefs flexible_opt ->
-                                  Map.insert sym (loc, attrs, Ctype.StructDef membersDefs flexible_opt) acc
-                            | Union_definition loc attrs _ membersDefs ->
-                                  Map.insert sym (loc, attrs, Ctype.UnionDef membersDefs) acc
-                            | Enum_definition _ ->
-                                acc
-                            end
-                          ) st.tag_definitions Map.empty;
+      A.tag_definitions= st.tag_definitions;
        A.extern_idmap= Map.empty;
        A.typedef_attributes= Map.map (fun (z, _, _) -> z) st.typedef_definitions;
        A.loop_attributes= st.loop_attributes;

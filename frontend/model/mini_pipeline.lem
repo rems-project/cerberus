@@ -67,16 +67,14 @@ type eval_mode =
       (* convert the value to the given **integer** type *)
 
 val evalIntegerConstantExpressionAux:
-  Config.config -> (map string Symbol.sym) * C.fun_map unit * C.impl ->
+  Config.config -> Implementation.implementation -> (map string Symbol.sym) * C.fun_map unit * C.impl ->
   A.sigma unit ->
   (GenTypes.genTypeCategory -> Eff.exceptM unit Errors.error) ->
   eval_mode -> A.expression unit -> Eff.exceptM C.value Errors.error
 
 let evalIntegerConstantExpressionAux
-  conf (*TODO*)(ailnames, stdlib_fun_map, core_impl) sigm typing_guard mode d_expr
+  conf impl (*TODO*)(ailnames, stdlib_fun_map, core_impl) sigm typing_guard mode d_expr
 =
-  (* NOTE: the desugaring still relies on the OCaml reference in OCaml_implementation *)
-  let impl = Implementation.get_implementation () in
   let int_impl = Implementation.integerImpl impl in
   let impls = (impl, int_impl) in
   let toAilTau: A.expression unit -> ErrorMonad.errorM (A.expression GenTypes.genTypeCategory) =
@@ -206,10 +204,10 @@ let evalIntegerConstantExpressionAux
 
 
 val evalIntegerConstantExpression:
-  Config.config -> (map string Symbol.sym) * C.fun_map unit * C.impl -> A.sigma unit ->
+  Config.config -> Implementation.implementation -> (map string Symbol.sym) * C.fun_map unit * C.impl -> A.sigma unit ->
   eval_mode -> A.expression unit -> Eff.exceptM integer Errors.error
 
-let evalIntegerConstantExpression conf core_env sigm mode d_expr =
+let evalIntegerConstantExpression conf impl core_env sigm mode d_expr =
   let typing_guard gtc =
     let do_fail =
       Eff.fail (Loc.locOf d_expr, Errors.DESUGAR (Errors.Desugar_UndefinedBehaviour Undefined.UB055_invalid_integer_constant_expression))
@@ -224,7 +222,7 @@ let evalIntegerConstantExpression conf core_env sigm mode d_expr =
             do_fail
     end in
   
-  evalIntegerConstantExpressionAux conf core_env sigm typing_guard mode d_expr >>=
+  evalIntegerConstantExpressionAux conf impl core_env sigm typing_guard mode d_expr >>=
   function
     | C.Vloaded (C.LVspecified (C.OVinteger ival)) ->
         Eff.return (Mem.integer_of_integer_value ival)

@@ -20,8 +20,8 @@ val sizeof_fty: implementation -> Ctype.floatingType -> maybe nat
 val alignof_ity: implementation -> Ctype.integerType -> maybe nat
 val alignof_fty: implementation -> Ctype.floatingType -> maybe nat
 
-val register_enum: implementation -> Symbol.sym -> list integer -> bool
-val typeof_enum: implementation -> Symbol.sym -> Ctype.integerType
+val integer_type_for_enum: implementation -> list integer -> Ctype.integerType
+val with_enum_types: implementation -> map Symbol.sym Ctype.integerType -> implementation
 val normalise_integerType: implementation -> Ctype.integerType -> Ctype.integerType
 
 declare ocaml target_rep function max_alignment = `Ocaml_implementation.max_alignment`
@@ -31,8 +31,8 @@ declare ocaml target_rep function precision_ity = `Ocaml_implementation.precisio
 declare ocaml target_rep function sizeof_fty = `Ocaml_implementation.sizeof_fty`
 declare ocaml target_rep function alignof_ity = `Ocaml_implementation.alignof_ity`
 declare ocaml target_rep function alignof_fty = `Ocaml_implementation.alignof_fty`
-declare ocaml target_rep function register_enum = `Ocaml_implementation.register_enum`
-declare ocaml target_rep function typeof_enum = `Ocaml_implementation.typeof_enum`
+declare ocaml target_rep function integer_type_for_enum = `Ocaml_implementation.integer_type_for_enum`
+declare ocaml target_rep function with_enum_types = `Ocaml_implementation.with_enum_types`
 declare ocaml target_rep function normalise_integerType = `Ocaml_implementation.normalise_integerType`
 
 val sizeof_ty: implementation -> Ctype.tag_definitions -> Ctype.ctype -> integer

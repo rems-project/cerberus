@@ -34,8 +34,7 @@ let fail_if_agnostic loc msg m_else =
 
 
 let typecheckAil_with_ctx ctx expr =
-  (* TODO: this will move to a read-only config in the monad *)
-  let impl = Implementation.get_implementation () in
+  E.get_impl                    >>= fun impl       ->
   let int_impl = Implementation.integerImpl impl in
   E.read_config                 >>= fun conf       ->
   E.get_sigma_sofar             >>= fun sigm       ->
@@ -60,8 +59,8 @@ let typecheckAil_with_ctx ctx expr =
  * or [Right Nothing] if it does not have an integer type, or returns the type error if
  * it failed to typecheck *)
 let typecheckAil_promoted_with_ctx ctx expr =
-  (* TODO: this will move to a read-only config in the monad *)
-  let int_impl = (Implementation.integerImpl (Implementation.get_implementation ())) in
+  E.get_impl >>= fun impl ->
+  let int_impl = Implementation.integerImpl impl in
   typecheckAil_with_ctx ctx expr >>= function
   | Left x -> E.return (Left x)
   | Right (_, ty) -> E.return (Right (AilTypesAux.promotion int_impl ty))
@@ -161,7 +160,7 @@ let check_initialised_type_constraint loc ty =
 (* ====================================================================================================================== *)
 
 (*
-val     elemPathFromCtype_aux3: map identifier tag_definition -> (init_path * Ctype.ctype) -> Ctype.ctype -> list (init_path * (init_path * Ctype.ctype))
+val     elemPathFromCtype_aux3: Ctype.tag_definitions -> (init_path * Ctype.ctype) -> Ctype.ctype -> list (init_path * (init_path * Ctype.ctype))
 *)
 let rec wip tagDefs acc path_prefix (outer_path, outer_ty) (Ctype.Ctype _ cty) =
   match cty with
@@ -186,12 +185,7 @@ let rec wip tagDefs acc path_prefix (outer_path, outer_ty) (Ctype.Ctype _ cty) =
         wip tagDefs acc path_prefix (outer_path, outer_ty) atom_ty
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (Struct_definition _ _ isAnonymous ((first_memb_ident, (_, _, _, first_memb_ty)) :: xs) _) ->
-              let () = if isAnonymous then
-                Debug.print_debug 2 [] (fun () ->
-                  "elemPathFromCtype_aux3: this may be WRONG ==> anonymous Struct"
-                )
-              else () in
+          | Just (_, _, Ctype.StructDef ((first_memb_ident, (_, _, _, first_memb_ty)) :: xs) _) ->
               List.foldl (fun acc (memb_ident, (_, _, _, memb_ty)) ->
                 wip tagDefs acc
                   (Elem_member memb_ident :: path_prefix)
@@ -208,12 +202,7 @@ let rec wip tagDefs acc path_prefix (outer_path, outer_ty) (Ctype.Ctype _ cty) =
     | Ctype.Union tag_sym ->
         (* TODO: check *)
         match Map.lookup tag_sym tagDefs with
-          | Just (Union_definition _ _ isAnonymous ((first_memb_ident, (_, _, _, first_memb_ty)) :: _)) ->
-              let () = if isAnonymous then
-                Debug.print_debug 2 [] (fun () ->
-                  "elemPathFromCtype_aux3: this may be WRONG ==> anonymous Union"
-                )
-              else () in
+          | Just (_, _, Ctype.UnionDef ((first_memb_ident, (_, _, _, first_memb_ty)) :: _)) ->
               (wip tagDefs acc
                  (Elem_member first_memb_ident :: path_prefix)
                  (outer_path, outer_ty) 
@@ -225,7 +214,7 @@ let rec wip tagDefs acc path_prefix (outer_path, outer_ty) (Ctype.Ctype _ cty) =
         (path_prefix, outer_path, outer_ty) :: acc
   end
 
-val elemPathFromCtype3: bool -> map Symbol.sym tag_definition -> Ctype.ctype -> list (init_path * init_path * Ctype.ctype)
+val elemPathFromCtype3: bool -> Ctype.tag_definitions -> Ctype.ctype -> list (init_path * init_path * Ctype.ctype)
 let elemPathFromCtype3 is_unknown_size tagDefs (Ctype.Ctype _ entity_ty as entity_cty) =
   match entity_ty with
     | Ctype.Array _ Nothing ->
@@ -236,12 +225,7 @@ let elemPathFromCtype3 is_unknown_size tagDefs (Ctype.Ctype _ entity_ty as entit
               ([Elem_array 0], if is_unknown_size then entity_cty else elem_ty)
           | Ctype.Struct tag_sym ->
               match Map.lookup tag_sym tagDefs with
-                | Just (Struct_definition _ _ isAnonymous ((first_memb_ident, (_, _, _, first_memb_ty)) :: _) _) ->
-                    let () = if isAnonymous then
-                      Debug.print_debug 2 [] (fun () ->
-                        "elemPathFromCtype3_aux: this may be WRONG ==> anonymous Struct"
-                      )
-                    else () in
+                | Just (_, _, Ctype.StructDef ((first_memb_ident, (_, _, _, first_memb_ty)) :: _) _) ->
                     ([Elem_member first_memb_ident], if is_unknown_size then entity_cty else first_memb_ty)
                 | _ ->
                     Utils.error "elemPathFromCtype3, Struct"
@@ -249,12 +233,7 @@ let elemPathFromCtype3 is_unknown_size tagDefs (Ctype.Ctype _ entity_ty as entit
           | Ctype.Union tag_sym ->
               (* TODO: check *)
               match Map.lookup tag_sym tagDefs with
-                | Just (Union_definition _ _ isAnonymous ((first_memb_ident, (_, _, _, first_memb_ty)) :: _)) ->
-                    let () = if isAnonymous then
-                      Debug.print_debug 2 [] (fun () ->
-                        "elemPathFromCtype3: this may be WRONG ==> anonymous Union"
-                      )
-                    else () in
+                | Just (_, _, Ctype.UnionDef ((first_memb_ident, (_, _, _, first_memb_ty)) :: _)) ->
                     ([Elem_member first_memb_ident], if is_unknown_size then entity_cty else first_memb_ty)
                 | _ ->
                     Utils.error "elemPathFromCtype3, Union"
@@ -354,7 +333,7 @@ type elemPathMaker = <|
   getElems: integer -> (list path_elem * elemPathMaker);
 |>
 
-val mk_elemsPathFromCtype: map Symbol.sym tag_definition -> Ctype.ctype -> elemPathMaker
+val mk_elemsPathFromCtype: Ctype.tag_definitions -> Ctype.ctype -> elemPathMaker
 let mk_elemsPathFromCtype tagDefs ty =
   let elems = elemPathFromCtype3 tagDefs ty in
   <|
@@ -378,12 +357,7 @@ let rec cardinalityOfCtype tagDefs (Ctype.Ctype _ ty) =
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
 
-          | Just (Struct_definition _ _ isAnonymous xs _) ->
-              let () = if isAnonymous then
-                Debug.print_debug 2 [] (fun () ->
-                  "cardinalityOfCtype: this may be WRONG ==> anonymous Struct"
-                )
-              else () in
+          | Just (_, _, Ctype.StructDef xs _) ->
               List.foldl (fun acc (_, (_, _, _, memb_ty)) ->
                 cardinalityOfCtype tagDefs memb_ty + acc
               ) 0 xs
@@ -410,7 +384,7 @@ let rec cardinalityOfCtype tagDefs (Ctype.Ctype _ ty) =
 
 
 
-val     _UNUSED_ctypeAtPath: map Symbol.sym tag_definition -> Ctype.ctype -> init_path -> Ctype.ctype
+val     _UNUSED_ctypeAtPath: Ctype.tag_definitions -> Ctype.ctype -> init_path -> Ctype.ctype
 let rec _UNUSED_ctypeAtPath tagDefs (Ctype.Ctype _ ty as cty) path =
   match (ty, path) with
     | (_, []) ->
@@ -422,7 +396,7 @@ let rec _UNUSED_ctypeAtPath tagDefs (Ctype.Ctype _ ty as cty) path =
           _UNUSED_ctypeAtPath tagDefs elem_ty path'
     | (Ctype.Struct tag_sym, Elem_member memb_ident :: path') ->
         match Map.lookup tag_sym tagDefs with
-          | Just (Struct_definition _ _ _ xs _) ->
+          | Just (_, _, Ctype.StructDef xs _) ->
               match List.lookup memb_ident xs with
                 | Nothing ->
                     Utils.error "ctypeAtPath: Struct, invalid member"
@@ -459,7 +433,7 @@ let rec innerCtype tagDefs (Ctype.Ctype _ ty as cty) =
         innerCtype tagDefs atom_ty
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (Struct_definition _ _ _ ((_, (_, _, _, memb_ty)) :: _) _) ->
+          | Just (_, _, Ctype.StructDef ((_, (_, _, _, memb_ty)) :: _) _) ->
               innerCtype tagDefs memb_ty
           | _ ->
               Utils.error "innerCtype: Struct"
@@ -467,7 +441,7 @@ let rec innerCtype tagDefs (Ctype.Ctype _ ty as cty) =
     | Ctype.Union tag_sym ->
         (* TODO: this may be wrong when called in a Desig context ... *)
         match Map.lookup tag_sym tagDefs with
-          | Just (Union_definition _ _ _ ((_, (_, _, _, memb_ty)) :: _)) ->
+          | Just (_, _, Ctype.UnionDef ((_, (_, _, _, memb_ty)) :: _)) ->
               innerCtype tagDefs memb_ty
           | _ ->
               Utils.error "innerCtype: Union"
@@ -479,7 +453,7 @@ let rec innerCtype tagDefs (Ctype.Ctype _ ty as cty) =
 
 
 
-val     _UNUSED_outerValidPath: map Symbol.sym tag_definition -> Ctype.ctype -> list (init_element) -> init_path
+val     _UNUSED_outerValidPath: Ctype.tag_definitions -> Ctype.ctype -> list (init_element) -> init_path
 let rec outerValidPath_aux tagDefs (Ctype.Ctype _ ty) path acc =
   match (ty, path) with
     | (_, []) ->
@@ -499,7 +473,7 @@ let rec outerValidPath_aux tagDefs (Ctype.Ctype _ ty) path acc =
           List.reverse acc
     | (Ctype.Struct tag_sym, Elem_member memb_ident :: path') ->
         match Map.lookup tag_sym tagDefs with
-          | Just (Struct_definition _ _ _ ((first_memb_ident, (_, _, _, memb_ty)) :: _) _) ->
+          | Just (_, _, Ctype.StructDef ((first_memb_ident, (_, _, _, memb_ty)) :: _) _) ->
               if first_memb_ident = memb_ident then
                 match path' with
                   | [] ->
@@ -533,7 +507,7 @@ type init_path = list init_element * Ctype.ctype
 E.desugM (list (init_path * expression unit) * list (init_path * init_path * Ctype.ctype)) =
 *)
 
-val constructValue: map Symbol.sym tag_definition -> list (init_path * expression unit) -> Ctype.ctype -> expression unit
+val constructValue: Ctype.tag_definitions -> list (init_path * expression unit) -> Ctype.ctype -> expression unit
 let rec constructValue_aux tagDefs path elems (Ctype.Ctype _ ty as cty) =
   match ty with
     | Ctype.Array _ Nothing ->
@@ -551,12 +525,7 @@ let rec constructValue_aux tagDefs path elems (Ctype.Ctype _ ty as cty) =
         end
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (Struct_definition _ _ isAnonymous xs _) ->
-              let () = if isAnonymous then
-                Debug.print_debug 2 [] (fun () ->
-                  "constructValue_aux: this may be WRONG ==> anonymous Struct"
-                )
-              else () in
+          | Just (_, _, Ctype.StructDef xs _) ->
               let membrs = List.map (fun (memb_ident, (_, _, _, memb_ty)) ->
                 (memb_ident, Just (constructValue_aux tagDefs (path ++ [Elem_member memb_ident]) elems memb_ty))
               ) xs in
@@ -568,12 +537,7 @@ let rec constructValue_aux tagDefs path elems (Ctype.Ctype _ ty as cty) =
         end
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (Union_definition _ _ isAnonymous ((first_memb_ident, (_, _, _, first_memb_ty)) :: _)) ->
-              let () = if isAnonymous then
-                Debug.print_debug 2 [] (fun () ->
-                  "constructValue_aux: this may be WRONG ==> anonymous Union"
-                )
-              else () in
+          | Just (_, _, Ctype.UnionDef ((first_memb_ident, (_, _, _, first_memb_ty)) :: _)) ->
               (* TODO: this is only correct if the first member was the one initialised *)
               AnnotatedExpression () [] (Loc.other "Cabs_to_ail.constructValue") begin
                 AilEunion tag_sym first_memb_ident
@@ -1134,7 +1098,7 @@ val wip_desugar_initializer_:
   Loc.t -> storageDuration -> Ctype.ctype -> initializer_ -> E.desugM (Ctype.ctype * expression unit)
 
 val _UNUSED_static_thread_implicit_initializer:
-  map Symbol.sym tag_definition -> Ctype.ctype -> constant
+  Ctype.tag_definitions -> Ctype.ctype -> constant
 
 
 
@@ -1224,8 +1188,9 @@ let evaluate_integer_constant_expression_aux mode d_expr =
   E.get_core_eval_stuff >>= fun core_env ->
   E.get_sigma_sofar >>= fun sigm ->
   E.read_config >>= fun conf ->
+  E.get_impl >>= fun impl ->
   E.liftException
-      (Mini_pipeline.evalIntegerConstantExpression conf core_env sigm mode d_expr)
+      (Mini_pipeline.evalIntegerConstantExpression conf impl core_env sigm mode d_expr)
 
 (* If ty_opt is [Just ty], this checks that the value is representable in [ty]  *)
 val evaluate_integer_constant_expression: maybe Ctype.ctype -> expression unit -> E.desugM integer
@@ -1434,17 +1399,15 @@ List.all (function
 
 
 
-let rec find_compatible_generic_association (qs, ty) = function
+let rec find_compatible_generic_association int_impl (qs, ty) = function
   | [] -> Nothing
   | AilGAtype qs' ty' _ :: gs' ->
-      if AilTypesAux.are_compatible
-        (Implementation.integerImpl (Implementation.get_implementation ()))
-        (qs, ty) (qs', ty') then
+      if AilTypesAux.are_compatible int_impl (qs, ty) (qs', ty') then
         Just (qs', ty')
       else
-        find_compatible_generic_association (qs, ty) gs'
+        find_compatible_generic_association int_impl (qs, ty) gs'
   | AilGAdefault _ :: gs' ->
-      find_compatible_generic_association (qs, ty) gs'
+      find_compatible_generic_association int_impl (qs, ty) gs'
 end
 
 let invalid_generic_association loc qs_ty kind =
@@ -1813,15 +1776,19 @@ let rec desugar_type_specifiers specs =
             | Just tag_ident ->
                 Loc.with_cursor_from loc (Loc.locOf tag_ident)
           end in
-          E.register_tag_definition loc tag_sym
-            match (struct_or_union, flexible_opt) with
-              | (UNION, _) ->
-                  Union_definition loc attrs (isNothing tag_ident_opt) all_membDefs
-              | (STRUCT, Nothing) ->
-                  Struct_definition loc attrs (isNothing tag_ident_opt) all_membDefs Nothing
-              | (STRUCT, Just (membDefs', flexible)) ->
-                  Struct_definition loc attrs (isNothing tag_ident_opt) membDefs' (Just flexible)
-            end >>= fun () ->
+          let desug_data = <|
+            E.tag_is_anonymous= isNothing tag_ident_opt;
+          |> in
+          E.register_tag_definition loc attrs tag_sym
+            ( desug_data
+            , match (struct_or_union, flexible_opt) with
+                | (UNION, _) ->
+                    Ctype.UnionDef all_membDefs
+                | (STRUCT, Nothing) ->
+                    Ctype.StructDef all_membDefs Nothing
+                | (STRUCT, Just (membDefs', flexible)) ->
+                    Ctype.StructDef membDefs' (Just flexible)
+              end ) >>= fun () ->
           E.return (Ctype.no_qualifiers, type_ctor tag_sym) in
         match specs with
             (* NOTE: The parser does not generate a declaration without a type specifier *)
@@ -1920,7 +1887,7 @@ let rec desugar_type_specifiers specs =
               E.register_tag loc E.Kind_enum tag_ident_opt >>= fun tag_sym ->
               register_enumerators loc tag_sym enums >>= fun ns_rev ->
               (* NOTE: this function doesn't care about the order of the integers *)
-              E.register_tag_definition loc tag_sym (Enum_definition ns_rev) >>
+              E.register_enum_definition loc tag_sym ns_rev >>
               E.return (Ctype.no_qualifiers, Ctype.Ctype [Annot.Aloc loc] (Ctype.Basic (Ctype.Integer (Ctype.Enum tag_sym))))
           
           (* *)
@@ -2521,10 +2488,8 @@ STD_ "§6.5.1#2" $
                       E.return (AilEident sym)
                 end
           | Nothing ->
-              match
-                Builtins.translate_builtin_varnames
-                  (Implementation.get_implementation ()) ident
-              with
+              E.get_impl >>= fun impl ->
+              match Builtins.translate_builtin_varnames impl ident with
                 | Just d_e ->
                     E.return d_e
                 | Nothing ->
@@ -2549,7 +2514,11 @@ STD_ "§6.5.1#2" $
                   invalid_generic_association loc (qs, ty) InvalidGenericAssociation_incomplete
                 else if AilTypesAux.is_vla ty then
                   invalid_generic_association loc (qs, ty) InvalidGenericAssociation_VLA
-                else match find_compatible_generic_association (qs, ty) acc with
+                else E.get_impl >>= fun impl ->
+                match
+                  find_compatible_generic_association
+                    (Implementation.integerImpl impl) (qs, ty) acc
+                with
                   | Just (qs', ty') ->
                       E.constraint_violation loc (GenericSelectionOverlapping (qs', ty') (qs, ty))
                   | Nothing ->
@@ -2761,9 +2730,9 @@ STD_ "§6.5.2.1#2, sentence 2" $
               The result of this built-in function can be used in integer constant expressions. *)
           (desugar_type_name tyname1 >>= fun (_, ty1) ->
           desugar_type_name tyname2 >>= fun (_, ty2) ->
+          E.get_impl >>= fun impl ->
           if
-            AilTypesAux.are_compatible
-              (Implementation.integerImpl (Implementation.get_implementation ()))
+            AilTypesAux.are_compatible (Implementation.integerImpl impl)
               (Ctype.no_qualifiers, ty1) (Ctype.no_qualifiers, ty2)
           then
             E.return (AilEconst (ConstantInteger (IConstant 1 Decimal Nothing)))
@@ -3057,10 +3026,10 @@ and desugar_alignment_specifiers loc decl_ty xs =
             | (Nothing, _) ->
                 E.return (Just al)
             | (Just (Ctype.AlignType prev_ty), Ctype.AlignType new_ty) ->
+                E.get_impl >>= fun impl ->
                 match
                   AilTypesAux.agnostic_alignment_requirement_ord
-                    (Implementation.integerImpl (Implementation.get_implementation ()))
-                    prev_ty new_ty
+                    (Implementation.integerImpl impl) prev_ty new_ty
                 with
                   | Nothing ->
                       fail_if_agnostic loc "alignment specifiers are too complicated"
@@ -3095,10 +3064,10 @@ and desugar_alignment_specifiers loc decl_ty xs =
               E.return (Just al)
           end
     | Just ((Ctype.AlignType al_ty) as al) ->
+        E.get_impl >>= fun impl ->
         match
           AilTypesAux.agnostic_alignment_requirement_ord
-            (Implementation.integerImpl (Implementation.get_implementation ()))
-            decl_ty al_ty
+            (Implementation.integerImpl impl) decl_ty al_ty
         with
           | Nothing ->
               fail_if_agnostic loc "alignment specifiers are too complicated" begin
@@ -3217,13 +3186,13 @@ and _UNUSED_static_thread_implicit_initializer tagDefs (Ctype.Ctype _ ty as cty)
     
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (Struct_definition _ _ _ xs Nothing) ->
+          | Just (_, _, Ctype.StructDef xs Nothing) ->
               ConstantStruct tag_sym $
                 List.map (fun (ident, (_, _, _, ty)) ->
                   (* we ignore the qualifiers, initialisers don't care about them *)
                   (ident, _UNUSED_static_thread_implicit_initializer tagDefs ty)
                 ) xs
-          | Just (Struct_definition _ _ _ _ (Just _)) ->
+          | Just (_, _, Ctype.StructDef _ (Just _)) ->
               Utils.error "TODO: Cabs_to_ail.static_thread_implicit_initializer => flexible array member"
           | _ ->
               Utils.error "Cabs_to_ail.static_thread_implicit, Struct, not Struct_definition"
@@ -3231,7 +3200,7 @@ and _UNUSED_static_thread_implicit_initializer tagDefs (Ctype.Ctype _ ty as cty)
     
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (Union_definition _ _ _ xs) ->
+          | Just (_, _, Ctype.UnionDef xs) ->
               let (ident, (_, _, _, ty)) = match xs with
                 | [] ->
                     (* NOTE: I don't the parser can produce an empty Union_definition *)
@@ -3432,14 +3401,7 @@ and foo_aux
                               end in
                               E.get_tag_definitions >>= fun tagDefs ->
                               match Map.lookup tag_sym tagDefs with
-                                | Just (Struct_definition _ _ isAnonymous membrs _) ->
-                                    begin if isAnonymous then
-                                      E.print_debugM 2 (fun () ->
-                                        "foo_aux (Init_expr, is_struct): this may be WRONG ==> anonymous Struct"
-                                      )
-                                    else
-                                      E.return ()
-                                    end >>= fun () ->
+                                | Just (_, _, Ctype.StructDef membrs _) ->
                                     let (elems1, elems2) = List.splitAt (List.length membrs) elems in
                                     E.print_debugM 2 (fun () ->
                                       stringFromList (fun (a,b,_) ->
@@ -3476,13 +3438,8 @@ and foo_aux
                             | Ctype.Ctype _ (Ctype.Array elem_ty _) ->
                                 elem_ty
                             | Ctype.Ctype _ (Ctype.Struct tag_sym) ->
-                                let (_, isAnonymous, xs, _) = desug_get_structDefs tagDefs tag_sym in
+                                let (xs, _) = desug_get_structDefs tagDefs tag_sym in
                                 let (_, (_, _, _, first_memb_ty)) = List_extra.head xs in
-                                let () = if isAnonymous then
-                                  Debug.print_debug 2 [] (fun () ->
-                                    "foo_aux: this may be WRONG ==> anonymous Struct"
-                                  )
-                                else () in
                                 first_memb_ty
                             | _ ->
                                 ty
@@ -5277,10 +5234,13 @@ let register_additional_cn_var id = E.register_cn_ident CN_vars id
 import Core
 val desugar:
   Config.config ->
+  Implementation.implementation ->
   (map string Symbol.sym) * Core.fun_map unit * Core.impl -> Cn_desugaring.init_scope ->
   string -> translation_unit ->
-  Exception.exceptM (E.fin_markers_env * ail_program unit) Errors.error
-let desugar desug_conf core_eval_stuff cn_eval_stuff startup_str (TUnit edecls) =
+  Exception.exceptM
+    ( E.fin_markers_env
+    * (map Symbol.sym IntegerType.integerType * ail_program unit) ) Errors.error
+let desugar desug_conf impl core_eval_stuff cn_eval_stuff startup_str (TUnit edecls) =
 (*
   E.eval sym_counter core_eval_stuff cn_eval_stuff (
     E.under_scope E.Scope_file (
@@ -5355,12 +5315,15 @@ let desugar desug_conf core_eval_stuff cn_eval_stuff startup_str (TUnit edecls) 
     )
   ) 
 *)
-  E.eval desug_conf core_eval_stuff cn_eval_stuff (
+  E.eval desug_conf impl core_eval_stuff cn_eval_stuff (
     E.under_scope E.Scope_file (
       register_cn_predicate_names edecls                       >>= fun () ->
       register_cn_function_names edecls                        >>= fun () ->
       register_cn_datatype_names edecls                        >>= fun () ->
       E.mapM_ desugar_and_register_external_declaration edecls >>= fun () ->
-      E.extract_program startup_str
+      (* the enumerated types registered while desugaring this translation unit *)
+      E.get_enum_types                                         >>= fun enum_types ->
+      E.extract_program startup_str                            >>= fun prog ->
+      E.return (enum_types, prog)
     )
   ) 
