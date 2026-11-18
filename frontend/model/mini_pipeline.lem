@@ -28,10 +28,10 @@ module ND = Nondeterminism
 
 val runND_proxy:
   Driver.driverM Driver.driver_result -> Driver.driver_state ->
-  list (ND.nd_status Driver.driver_result Driver.driver_error Driver.driver_state * list string * Driver.driver_state)
+  list (ND.nd_status Driver.driver_result Driver.driver_error Driver.driver_state * Driver.driver_state)
 
 
-declare ocaml target_rep function runND_proxy = `Smt2.runND Exhaustive Impl_mem.cs_module`
+declare ocaml target_rep function runND_proxy = `Run_nd.runND Exhaustive`
 
 val empty_sigma: forall 'a. A.sigma 'a
 let empty_sigma = <|
@@ -193,11 +193,11 @@ let evalIntegerConstantExpressionAux
             )
           ) in
         match runND_proxy driver_action dr_st with
-          | [(ND.Active dres, _, _ )] ->
+          | [(ND.Active dres, _ )] ->
               Eff.return dres.Driver.dres_core_value
-          | [(ND.Killed _ (ND.Undef ub_loc [ub]), _, _)] ->
+          | [(ND.Killed _ (ND.Undef ub_loc [ub]), _)] ->
               Eff.fail (ub_loc, Errors.DESUGAR (Errors.Desugar_UndefinedBehaviour ub))
-          | [(ND.Killed _ (ND.Error loc "§6.6#4 failed"), _, _)] ->
+          | [(ND.Killed _ (ND.Error loc "§6.6#4 failed"), _)] ->
               Eff.fail (loc, Errors.DESUGAR (Errors.Desugar_ConstraintViolation Constraint.IntegerConstantOutRange))
           | _ ->
               error "TODO error: the driver found less/more than one active execution"

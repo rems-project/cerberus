@@ -235,10 +235,10 @@ let execute ~conf ~filename (mode: Config.execution_mode) =
         let has_multiple = List.length execs > 1 in
         return begin
           String.concat "\b" begin
-            List.mapi (fun i (z3_strs, exec) ->
+            List.mapi (fun i exec ->
               let open Driver_ocaml in
               string_of_batch_output ~is_charon:false
-                (if has_multiple then Some i else None) (z3_strs, exec)
+                (if has_multiple then Some i else None) exec
             ) execs
           end
         end
@@ -403,8 +403,6 @@ let create_node node_info st next_state =
   { node_id; node_info; memory; c_loc; core_uid; arena; env; next_state; stdout; stderr }
 
 let multiple_steps step_state (m, st) =
-  let module CS = (val Impl_mem.cs_module) in
-  let (>>=) = CS.bind in
   let create_branch node_info st (ns, es, previousNode) =
     let n = create_node node_info st None in
     let ns' = n :: ns in
@@ -419,19 +417,10 @@ let multiple_steps step_state (m, st) =
     let es' = (List.map (fun n -> Edge (previousNode, n)) is) @ es in
     (ns', es', previousNode)
   in
-  let check step_state st f = function
-    | `UNSAT -> CS.return (Some "unsat", create_branch `Unsat st step_state)
-    | `SAT -> CS.return @@ f ()
-  in
-  let runCS step_state st f = CS.runEff (CS.check_sat >>= check step_state st f) in
-  let withCS str cs st f =
-    CS.runEff (CS.with_constraints str cs (CS.check_sat >>= check step_state st f))
-  in
   try
     let open Nondeterminism in
-    let one_step step_state : (_, Driver.step_kind, _, _, _) Nondeterminism.nd_action * _ -> _ = function
+    let one_step step_state : (_, Driver.step_kind, _, _) Nondeterminism.nd_action * _ -> _ = function
       | (NDactive a, st') ->
-        runCS step_state st' begin fun () ->
           let str_v = String_core.string_of_value a.Driver.dres_core_value in
           let res =
             "Defined {value: \"" ^ str_v ^ "\", stdout: \""
@@ -440,7 +429,6 @@ let multiple_steps step_state (m, st) =
             ^ if a.Driver.dres_blocked then "true\"}" else "false\"}"
           in
           (Some res, create_branch (`Done str_v) st' step_state)
-        end
       | (NDkilled r, st') ->
         let loc, reason = match r with
           | Undef0 (loc, ubs) ->
@@ -560,18 +548,6 @@ let multiple_steps step_state (m, st) =
           in
           string_of_driver_error dr_err
         in (Some reason, create_branch (`Error (loc, reason)) st' step_state)
-      | (NDbranch (str, cs, m1, m2), st') ->
-        withCS str cs st' begin fun () ->
-          create_branch `Branch st' step_state
-          |> create_leafs st' [(SK_misc ["1"], m1); (SK_misc ["2"], m2)]
-          |> fun res -> (None, res)
-        end
-      | (NDguard (str, cs, m), st') ->
-        withCS str cs st' begin fun () ->
-          create_leafs st' [(str, m)] step_state
-          |> fun res -> (None, res)
-        end
-        |> fun s -> Debug.print 0 "finish guard"; s
       | (NDnd (_, ms), st') ->
         (None, create_leafs st' ms step_state)
       | (NDstep (_, ms), st') ->

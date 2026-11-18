@@ -4,7 +4,7 @@ module ND  = Nondeterminism
 module SEU = State_exception_undefined
 
 let isActive = function
-  | (ND.Active _, _, _) -> true
+  | (ND.Active _, _) -> true
   | _ -> false
 
 type execution_result = (Core.value list, Errors.error) Result.t
@@ -43,31 +43,13 @@ let string_of_batch_exit exit =
           cval in
   String_core.string_of_value cval
 
-let string_of_batch_output ?(json=false) ?(is_charon=false) i_opt (z3_strs, exec) =
+let string_of_batch_output ?(json=false) ?(is_charon=false) i_opt exec =
   let buf = Buffer.create 16 in
-  let constrs_str =
-    if !Cerb_debug.debug_level > 0 then begin
-      match z3_strs with
-        | [] ->
-            "EMPTY CONSTRAINTS\n"
-        | _ ->
-          Cerb_colour.(without_colour (fun z ->
-            ansi_format [Blue] (String.concat "\n" z)
-          )) z3_strs
-            |> Printf.sprintf "BEGIN CONSTRAINTS\n%s\nEND CONSTRAINTS\n"
-      end
-    else
-      "" in
   if json then begin
     let execution_fields =
       match i_opt with
         | Some i -> [ ("execution", `Int i) ]
         | None -> [] in
-    let constraints_fields =
-      if !Cerb_debug.debug_level > 0 then
-        [ ("constraints", `List (List.map (fun z -> `String z) z3_strs)) ]
-      else
-        [] in
     let (status, details) =
       match exec with
         | Defined { exit; stdout; stderr; blocked } ->
@@ -86,8 +68,7 @@ let string_of_batch_output ?(json=false) ?(is_charon=false) i_opt (z3_strs, exec
             , [ ("msg", `String msg)
               ; ("stderr", `String stderr) ] ) in
     Yojson.to_buffer buf begin
-      `Assoc (execution_fields @ [ ("status", `String status); ("details", `Assoc details) ]
-        @ constraints_fields)
+      `Assoc (execution_fields @ [ ("status", `String status); ("details", `Assoc details) ])
     end;
     Buffer.add_string buf "\n";
     flush_all ();
@@ -99,15 +80,13 @@ let string_of_batch_output ?(json=false) ?(is_charon=false) i_opt (z3_strs, exec
             Printf.bprintf buf "EXECUTION %d" i;
             true
         | None ->
-            Buffer.add_string buf constrs_str;
             false in
     begin match exec with
       | Defined { exit; stdout; stderr; blocked } ->
           let exit_str = Cerb_colour.without_colour string_of_batch_exit exit in
           if is_charon then begin
             if has_multiple then begin
-              Printf.bprintf buf " (exit = %s):\n" exit_str;
-              Buffer.add_string buf constrs_str
+              Printf.bprintf buf " (exit = %s):\n" exit_str
             end;
             Buffer.add_string buf stdout;
             prerr_string stderr
@@ -115,7 +94,6 @@ let string_of_batch_output ?(json=false) ?(is_charon=false) i_opt (z3_strs, exec
             begin if has_multiple then
               Buffer.add_string buf  ":\n"
             end;
-            Buffer.add_string buf constrs_str;
             Printf.bprintf buf "Defined {value: \"%s\", stdout: \"%s\", stderr: \"%s\", blocked: \"%s\"}"
               exit_str
               (String.escaped stdout) (String.escaped stderr)
@@ -125,7 +103,6 @@ let string_of_batch_output ?(json=false) ?(is_charon=false) i_opt (z3_strs, exec
           begin if has_multiple then
             Buffer.add_string buf  ":\n"
           end;
-          Buffer.add_string buf constrs_str;
           if is_charon then begin
             prerr_string stderr;
             Printf.bprintf buf "Undefined {ub: \"%s\", loc: \"%s\"}%s"
@@ -145,7 +122,6 @@ let string_of_batch_output ?(json=false) ?(is_charon=false) i_opt (z3_strs, exec
             begin if has_multiple then
               Buffer.add_string buf  ":\n"
             end;
-            Buffer.add_string buf constrs_str;
             Printf.bprintf buf "Error {msg: \"%s\"}%s"
               msg
               (if is_charon then "\n" else "")
@@ -165,9 +141,9 @@ let batch_drive ~conf (file: 'a Core.file) args fs_state =
   let file = Core_run_aux.convert_file file in
   (* computing the value (or values if exhaustive) *)
   let initial_dr_st = Driver.initial_driver_state file fs_state conf (Ocaml_implementation.get ()) in
-  let values = Smt2.runND exec_mode Impl_mem.cs_module
+  let values = Run_nd.runND exec_mode
     (Driver.drive conf.Config.concurrency file args) initial_dr_st in
-  List.mapi (fun i (res, z3_strs, nd_st) ->
+  List.mapi (fun i (res, nd_st) ->
     let result = begin match res with
       | ND.Active dres ->
           let exit =
@@ -192,7 +168,7 @@ let batch_drive ~conf (file: 'a Core.file) args fs_state =
           let stderr = String.concat "" (Dlist.toList dr_st.Driver.core_state.Core_run_aux.io.Core_run_aux.stderr) in
           Error { msg= string_of_driver_error dr_err; stderr }
     end in
-    (z3_strs, result)
+    result
   ) values
 
 let drive ~conf file args fs_state : execution_result =
@@ -203,8 +179,8 @@ let drive ~conf file args fs_state : execution_result =
   let file = Core_run_aux.convert_file file in
   (* computing the value (or values if exhaustive) *)
   let initial_dr_st = Driver.initial_driver_state file fs_state conf (Ocaml_implementation.get ()) in
-  let values = Smt2.runND exec_mode Impl_mem.cs_module
-      (Driver.drive conf.Config.concurrency file args) initial_dr_st in
+  let values = Run_nd.runND exec_mode
+    (Driver.drive conf.Config.concurrency file args) initial_dr_st in
   let n_actives = List.length (List.filter isActive values) in
   let n_execs   = List.length values                        in
   Cerb_debug.print_debug 2 [] (fun () ->
@@ -216,31 +192,10 @@ let drive ~conf file args fs_state : execution_result =
     );
     List.iteri (fun n exec ->
       match exec with
-        | (ND.Active _, _, _) ->
+        | (ND.Active _, _) ->
             assert false
-        | (ND.Killed (_, reason), z3_strs, st) ->
-          (*
-            let reason_str = match reason with
-              | ND.Undef0 (loc, ubs) ->
-                  "undefined behaviour[" ^ Cerb_location.location_to_string loc ^ "]: "
-                  ^ Lem_show.stringFromList Undefined.stringFromUndefined_behaviour ubs
-              | ND.Error0 (loc , str) ->
-                  "static error[" ^ Cerb_location.location_to_string loc ^ "]: " ^ str
-              | ND.Other str ->
-                  string_of_driver_error str in
-             *)
-            begin
-(*
-      if reason_str = "reached unsatisfiable constraints" then
-      print_endline Cerb_colour.(ansi_format [Red] 
-        (Printf.sprintf "Execution #%d (KILLED: %s) under constraints:\n=====\n%s\n=====\nBEGIN LOG\n%s\nEND LOG"
-              n reason_str (Pp_cmm.pp_old_constraints st.ND.eqs) (String.concat "\n" (List.rev (Dlist.toList st.ND.log))))
-      )
-else
-        Cerb_debug.print_debug 2 [] (fun () -> Printf.sprintf "Execution #%d (KILLED: %s) under constraints:\n=====\n%s\n=====\nBEGIN LOG\n%s\nEND LOG"
-              n reason_str (Pp_cmm.pp_old_constraints st.ND.eqs) (String.concat "\n" (List.rev (Dlist.toList st.ND.log))))
-*)
-            end
+        | (ND.Killed (_, reason), st) ->
+            ()
     ) values
   end;
   
@@ -249,7 +204,7 @@ else
   
   List.iteri (fun n exec ->
     match exec with
-      | (ND.Active dres (* (stdout, (is_blocked, conc_st, cval), (dr_steps, coreRun_steps)) *), z3_strs, st) ->
+      | (ND.Active dres (* (stdout, (is_blocked, conc_st, cval), (dr_steps, coreRun_steps)) *), st) ->
           let str_v = String_core.string_of_value dres.Driver.dres_core_value in
           let str_v_ = str_v ^ dres.Driver.dres_stdout in
           if true (* not (List.mem str_v_ !ky) *) then (
@@ -257,20 +212,11 @@ else
               (print_string dres.Driver.dres_stdout; prerr_string dres.Driver.dres_stderr; flush_all());
             
             Cerb_debug.print_debug 2 [] (fun () ->
-(*              Printf.sprintf "\n\n\n\n\nExecution #%d (value = %s) under constraints:\n=====\n%s\n=====\n" n str_v (Pp_cmm.pp_old_constraints st.ND.eqs) ^*)
               Printf.sprintf "BEGIN stdout\n%s\nEND stdout\n" dres.Driver.dres_stdout ^
-              Printf.sprintf "driver steps: %d\n" dres.Driver.dres_driver_steps (* ^ 
-              Printf.sprintf "BEGIN LOG\n%s\nEND LOG" (String.concat "\n" (List.rev (List.map (fun z -> "LOG ==> " ^ z) (Dlist.toList st.ND.log)))) *)
-
-(* ^
-              Printf.sprintf "BEGIN LOG\n%s\nEND LOG\n" (String.concat "\n" (List.rev (Dlist.toList log))) *)
+              Printf.sprintf "driver steps: %d\n" dres.Driver.dres_driver_steps
             );
           );
           if not (List.mem str_v_ !ky) && not dres.Driver.dres_blocked then (
-(*
-            if conf.concurrency then
-              Cerb_debug.print_debug 2 [] (fun () -> Pp_cmm.dot_of_exeState conc_st str_v (Pp_cmm.pp_old_constraints st.ND.eqs)); *)
-            
             ky := str_v_ :: !ky;
             ret := dres.Driver.dres_core_value :: !ret;
         ) else
@@ -286,7 +232,7 @@ else
         if conf.Config.do_tracing then
           PPrint.ToChannel.pretty 1.0 80 stdout (Pp_trace.pp_trace @@ List.rev st.trace);
 
-      | (ND.Killed (dr_st, ND.Undef0 (loc, ubs)), _, st) ->
+      | (ND.Killed (dr_st, ND.Undef0 (loc, ubs)), st) ->
           let stderr_xs =
             Dlist.toList dr_st.Driver.core_state.Core_run_aux.io.Core_run_aux.stderr in
           begin if List.length stderr_xs > 0 then
@@ -297,25 +243,10 @@ else
           if conf.Config.do_tracing then
             PPrint.ToChannel.pretty 1.0 80 stdout (Pp_trace.pp_trace @@ List.rev st.trace)
 
-     (*
-          let str_v = Cerb_location.location_to_string loc ^
-            (String.concat "\n" (List.map (fun ub -> Undefined.pretty_string_of_undefined_behaviour ub) ubs)) in
-          
-          if not (List.mem str_v !ky) then (
-            print_endline (
-              Cerb_colour.(ansi_format [Red] ("UNDEFINED BEHAVIOUR[" ^ Cerb_location.location_to_string loc ^ "]:\n" ^
-                (String.concat "\n" (List.map (fun ub -> Undefined.pretty_string_of_undefined_behaviour ub) ubs))
-              ))
-           );
-            ky := str_v :: !ky;
-          ) else
-            ()
-        *)
-      
-      | (ND.Killed (_, ND.Error0 (loc, str)), _, _) ->
+      | (ND.Killed (_, ND.Error0 (loc, str)), _) ->
           print_endline (Cerb_colour.(ansi_format [Red] ("IMPL-DEFINED STATIC ERROR[" ^ Cerb_location.location_to_string loc ^ "]: " ^ str)))
       
-      | (ND.Killed (_, ND.Other reason), _, st) ->
+      | (ND.Killed (_, ND.Other reason), st) ->
           print_endline (Cerb_colour.(ansi_format [Red] ("OTHER ERROR: " ^ string_of_driver_error reason)))
   ) values;
   Result.ok !ret

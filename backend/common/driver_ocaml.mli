@@ -13,10 +13,10 @@ type batch_output =
   | Error of { msg: string; stderr: string }
 
 val string_of_batch_exit: batch_exit -> string
-val string_of_batch_output: ?json:bool -> ?is_charon:bool -> int option -> (string list * batch_output) -> string
+val string_of_batch_output: ?json:bool -> ?is_charon:bool -> int option -> batch_output -> string
 
 val batch_drive:
-  conf:Config.config -> 'a Core.file -> string list -> Sibylfs.fs_state -> (string list * batch_output) list
+  conf:Config.config -> 'a Core.file -> string list -> Sibylfs.fs_state -> batch_output list
 
 val drive:
   conf:Config.config -> 'a Core.file -> string list -> Sibylfs.fs_state -> execution_result

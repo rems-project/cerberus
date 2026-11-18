@@ -87,7 +87,7 @@ val interp_backend:
   conf:Config.config ->
   io_helpers -> 'a Core.file ->
   args:(string list) -> batch:[`Batch | `CharonBatch | `JsonBatch | `NotBatch] -> fs:string option ->
-  ((([`Batch | `CharonBatch | `JsonBatch] * (string list * Driver_ocaml.batch_output) list), int) Either.either, Cerb_location.t * Errors.cause) Result.t
+  ((([`Batch | `CharonBatch | `JsonBatch] * Driver_ocaml.batch_output list), int) Either.either, Cerb_location.t * Errors.cause) Result.t
 
 (*
 val ocaml_backend:

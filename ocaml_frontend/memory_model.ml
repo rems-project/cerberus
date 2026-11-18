@@ -29,9 +29,6 @@ module type Memory = sig
   
   type mem_value
   
-  type mem_iv_constraint = integer_value Mem_common.mem_constraint
-  val cs_module : (module Constraints with type t = mem_iv_constraint)
-  
   type footprint
   val overlapping: footprint -> footprint -> bool
   
@@ -39,7 +36,7 @@ module type Memory = sig
   val initial_mem_state: Ctype.tag_definitions -> mem_state
   
   type 'a memM =
-    ('a, string, Mem_common.mem_error, integer_value Mem_common.mem_constraint, mem_state) Nondeterminism.ndM
+    ('a, string, Mem_common.mem_error, mem_state) Nondeterminism.ndM
   val return: 'a -> 'a memM
   val bind: 'a memM -> ('a -> 'b memM) -> 'b memM
   

@@ -354,7 +354,7 @@ let quit f =
   try
     let initial_state = Driver.initial_driver_state dummy_file
         Sibylfs.fs_initial_state in
-    match Smt2.runND Random Impl_mem.cs_module (Driver.liftMem (f (fun x -> raise (Exit x)) ())) initial_state with
+    match Run_nd.runND Random (Driver.liftMem (f (fun x -> raise (Exit x)) ())) initial_state with
     | _ -> raise (Error "continuation not raised")
   with
   | Exit x ->

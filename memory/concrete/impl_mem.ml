@@ -49,21 +49,21 @@ let ctype_mem_compatible ty1 ty2 =
   Ctype.ctypeEqual (Ctype ([], unqualify_and_unatomic ty1)) (Ctype ([], unqualify_and_unatomic ty2))
 
 module Eff : sig
-  type ('a, 'err, 'cs, 'st) eff =
-    ('a, string, 'err, 'cs, 'st) Nondeterminism.ndM
-  val return: 'a -> ('a, 'err, 'cs, 'st) eff
-  val (>>=): ('a, 'err, 'cs, 'st) eff -> ('a -> ('b, 'err, 'cs, 'st) eff) -> ('b, 'err, 'cs, 'st) eff
-  val read: ('st -> 'a) -> ('a, 'err, 'cs, 'st) eff
-  val update: ('st -> 'st) -> (unit, 'err, 'cs, 'st) eff
-  val modify: ('st -> 'a * 'st) -> ('a, 'err, 'cs, 'st) eff
-  val get: ('st, 'err, 'cs, 'st) eff
-  val put: 'st -> (unit, 'err, 'cs, 'st) eff
-(*  val fail: 'err -> ('a, 'err, 'cs, 'st) eff *)
-  val mapM: ('a -> ('b, 'err, 'cs, 'st) eff) -> 'a list -> ('b list, 'err, 'cs, 'st) eff
-  val msum: string -> (string * ('a, 'err, 'cs, 'st) eff) list -> ('a, 'err, 'cs, 'st) eff
+  type ('a, 'err, 'st) eff =
+    ('a, string, 'err, 'st) Nondeterminism.ndM
+  val return: 'a -> ('a, 'err, 'st) eff
+  val (>>=): ('a, 'err, 'st) eff -> ('a -> ('b, 'err, 'st) eff) -> ('b, 'err, 'st) eff
+  val read: ('st -> 'a) -> ('a, 'err, 'st) eff
+  val update: ('st -> 'st) -> (unit, 'err, 'st) eff
+  val modify: ('st -> 'a * 'st) -> ('a, 'err, 'st) eff
+  val get: ('st, 'err, 'st) eff
+  val put: 'st -> (unit, 'err, 'st) eff
+(*  val fail: 'err -> ('a, 'err, 'st) eff *)
+  val mapM: ('a -> ('b, 'err, 'st) eff) -> 'a list -> ('b list, 'err, 'st) eff
+  val mplus: string -> (string * ('a, 'err, 'st) eff) -> (string * ('a, 'err, 'st) eff) -> ('a, 'err, 'st) eff
 end = struct
-  type ('a, 'err, 'cs, 'st) eff =
-    ('a, string, 'err, 'cs, 'st) Nondeterminism.ndM
+  type ('a, 'err, 'st) eff =
+    ('a, string, 'err, 'st) Nondeterminism.ndM
   
   let return = Nondeterminism.nd_return
   let (>>=) = Nondeterminism.nd_bind
@@ -81,9 +81,9 @@ end = struct
 (*  let fail err = Nondeterminism.kill (Other err) *)
   let mapM _ _ = failwith "TODO: Concrete.Eff.mapM"
   
-  let msum str xs =
+  let mplus str str_m1 str_m2 =
     Nondeterminism.(
-      msum Mem_common.instance_Nondeterminism_Constraints_Mem_common_mem_constraint_dict () str xs
+      mplus str str_m1 str_m2
     )
 end
 
@@ -140,51 +140,6 @@ module Concrete : Memory = struct
     | MVarray of mem_value list
     | MVstruct of Symbol.sym (*struct/union tag*) * (Symbol.identifier (*member*) * ctype * mem_value) list
     | MVunion of Symbol.sym (*struct/union tag*) * Symbol.identifier (*member*) * mem_value
-
-  
-  type mem_iv_constraint = integer_value mem_constraint
-  let cs_module = (module struct
-    type t = mem_iv_constraint
-    let negate x = MC_not x
-    
-    type 'a eff = Eff of (bool -> ('a * bool))
-    let return a = Eff (fun b -> (a, b))
-    let bind (Eff ma) f =
-      Eff (fun b -> let (a, b') = ma b in let Eff mb = f a in mb b')
-    let rec foldlM f a = function
-      | [] ->
-          return a
-      | x::xs ->
-          bind (f a x) (fun fax -> foldlM f fax xs)
-    
-    let runEff (Eff ma) = fst (ma true)
-    
-    let string_of_solver = return []
-    let check_sat =
-      Eff (fun b -> ((if b then `SAT else `UNSAT), b))
-    
-    let with_constraints _ cs (Eff ma) =
-      Cerb_debug.print_debug 1 [] (fun () -> "HELLO: Concrete.with_constraints");
-      let rec eval_cs = function
-        | MC_empty ->
-            true
-        | MC_eq (IV (prov1, n1), IV (prov2, n2)) ->
-            Z.equal n1 n2
-        | MC_le (IV (prov1, n1), IV (prov2, n2)) ->
-            Z.leq n1 n2
-        | MC_lt (IV (prov1, n1), IV (prov2, n2)) ->
-            Z.lt n1 n2
-        | MC_in_device _ ->
-            failwith "TODO: Concrete, with_constraints: MC_in_device"
-        | MC_or (cs1, cs2) ->
-            eval_cs cs1 || eval_cs cs2
-        | MC_conj css ->
-            List.for_all (fun z -> eval_cs z) css
-        | MC_not cs ->
-            not (eval_cs cs)
-      in
-      Eff (fun b -> ma (b && eval_cs cs))
-   end : Constraints with type t = mem_iv_constraint)
   
   open Eff
   
@@ -363,7 +318,7 @@ module Concrete : Memory = struct
       | _ ->
           not (Z.(leq (add b1 sz1) b2) || Z.(leq (add b2 sz2) b1))
   
-  type 'a memM = ('a, mem_error, integer_value mem_constraint, mem_state) Eff.eff
+  type 'a memM = ('a, mem_error, mem_state) Eff.eff
   
   let return = Eff.return
   let bind = Eff.(>>=)
@@ -1718,9 +1673,9 @@ module Concrete : Memory = struct
             | true ->
                 return (Z.equal addr1 addr2)
             | false ->
-                Eff.msum "pointer equality"
-                  [ ("using provenance", return false)
-                  ; ("ignoring provenance", return (Z.equal addr1 addr2)) ]
+                Eff.mplus "pointer equality"
+                  ("using provenance", return false)
+                  ("ignoring provenance", return (Z.equal addr1 addr2))
           end
   
   let ne_ptrval loc ptrval1 ptrval2 =

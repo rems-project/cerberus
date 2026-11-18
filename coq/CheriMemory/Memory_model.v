@@ -31,11 +31,6 @@ Module Type Memory (A:PTRADDR) (B:PTRADDR_INTERVAL A) (MC:Mem_common(A)(B)).
   Parameter floating_value : Set.
   Parameter mem_value : Set.
 
-  (*
-    Parameter mem_iv_constraint : mem_constraint integer_value.
-    Parameter cs_module : Constraints (t := mem_iv_constraint).
-   *)
-
   Parameter footprint : Set.
   Parameter overlapping : footprint -> footprint -> bool.
   Parameter mem_state : Type.

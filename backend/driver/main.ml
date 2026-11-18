@@ -206,14 +206,14 @@ let cerberus debug_level progress core_obj
         let open Driver_ocaml in
         print_string begin
           string_of_batch_output ~json:(batch = `JsonBatch) ~is_charon:(batch = `CharonBatch) None
-            ([], Undefined { ub; stderr= ""; loc })
+            (Undefined { ub; stderr= ""; loc })
         end;
         epilogue 1
     | Result.Error (loc, Errors.(AIL_TYPING (TypingError.TError_UndefinedBehaviour ub))) when (batch = `Batch || batch = `CharonBatch || batch = `JsonBatch) ->
         let open Driver_ocaml in
         print_string begin
           string_of_batch_output ~json:(batch = `JsonBatch) ~is_charon:(batch = `CharonBatch) None
-            ([], Undefined { ub; stderr= ""; loc })
+            (Undefined { ub; stderr= ""; loc })
         end;
         epilogue 1
     | Result.Error (loc, err) when batch = `JsonBatch ->
@@ -233,7 +233,7 @@ let cerberus debug_level progress core_obj
         let exit =
           let open Driver_ocaml in
           match execs with
-            | [(_, Defined {exit= Specified n; _})] ->
+            | [Defined {exit= Specified n; _}] ->
                 begin try
                   if is_charon then
                     Z.to_int n
@@ -244,17 +244,17 @@ let cerberus debug_level progress core_obj
                       Cerb_debug.warn [] (fun () -> "Return value overlows (wrapping it down to 255)");
                       Z .(to_int (n mod (of_int 256)))
                 end
-            | [(_, (Undefined _ | Error _))] ->
+            | [(Undefined _ | Error _)] ->
                 1
             | _ ->
                 0
           in
         let has_multiple = List.length execs > 1 in
-        List.iteri (fun i (z3_strs, exec) ->
+        List.iteri (fun i exec ->
           let open Driver_ocaml in
           print_string begin
             string_of_batch_output ~json:(batch = `JsonBatch) ~is_charon
-              (if has_multiple then Some i else None) (z3_strs, exec)
+              (if has_multiple then Some i else None) exec
           end
         ) execs;
         epilogue exit

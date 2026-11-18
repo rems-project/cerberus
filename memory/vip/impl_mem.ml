@@ -92,50 +92,6 @@ type mem_value =
   | MVstruct of Symbol.sym (*struct/union tag*) * (Symbol.identifier (*member*) * ctype * mem_value) list
   | MVunion of Symbol.sym (*struct/union tag*) * Symbol.identifier (*member*) * mem_value
 
-type mem_iv_constraint = integer_value MC.mem_constraint
-let cs_module = (module struct
-open MC
-type t = mem_iv_constraint
-let negate x = MC_not x
-
-type 'a eff = Eff of (bool -> ('a * bool))
-let return a = Eff (fun b -> (a, b))
-let bind (Eff ma) f =
-  Eff (fun b -> let (a, b') = ma b in let Eff mb = f a in mb b')
-let rec foldlM f a = function
-  | [] ->
-      return a
-  | x::xs ->
-      bind (f a x) (fun fax -> foldlM f fax xs)
-
-let runEff (Eff ma) = fst (ma true)
-
-let string_of_solver = return []
-let check_sat =
-  Eff (fun b -> ((if b then `SAT else `UNSAT), b))
-
-let with_constraints _ cs (Eff ma) =
-  let rec eval_cs = function
-    | MC_empty ->
-        true
-    | MC_eq (ival1, ival2) ->
-        Z.equal (ival_to_int ival1) (ival_to_int ival2)
-    | MC_le (ival1, ival2) ->
-        Z.leq (ival_to_int ival1) (ival_to_int ival2)
-    | MC_lt (ival1, ival2) ->
-        Z.lt (ival_to_int ival1) (ival_to_int ival2)
-    | MC_in_device _ ->
-        false (* no device memory *)
-    | MC_or (cs1, cs2) ->
-        eval_cs cs1 || eval_cs cs2
-    | MC_conj css ->
-        List.for_all (fun z -> eval_cs z) css
-    | MC_not cs ->
-        not (eval_cs cs)
-  in
-  Eff (fun b -> ma (b && eval_cs cs))
-end : Constraints with type t = mem_iv_constraint)
-
 type footprint =
   FOOTPRINT
 
@@ -185,7 +141,7 @@ let initial_mem_state tagDefs: mem_state =
   ; tagDefs }
 
 type 'a memM =
-  ('a, string, MC.mem_error, integer_value MC.mem_constraint, mem_state) Nondeterminism.ndM
+  ('a, string, MC.mem_error, mem_state) Nondeterminism.ndM
 
 let return: 'a -> 'a memM =
   Nondeterminism.nd_return

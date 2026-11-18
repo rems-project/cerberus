@@ -264,58 +264,14 @@ module CHERIMorello : Memory = struct
   type floating_value = MM.floating_value
   type mem_value = MM.mem_value
 
-  type mem_iv_constraint = integer_value Mem_common.mem_constraint
   type footprint = MM.footprint
   type mem_state = MM.mem_state
 
   let initial_mem_state tagDefs = MM.initial_mem_state (CerbTagDefs.toCoq_SymMap tagDefs)
   let overlapping = MM.overlapping
 
-  let cs_module = (module struct
-                     type t = mem_iv_constraint
-                     let negate x = MC_not x
-
-                     type 'a eff = Eff of (bool -> ('a * bool))
-                     let return a = Eff (fun b -> (a, b))
-                     let bind (Eff ma) f =
-                       Eff (fun b -> let (a, b') = ma b in let Eff mb = f a in mb b')
-                     let rec foldlM f a = function
-                       | [] ->
-                          return a
-                       | x::xs ->
-                          bind (f a x) (fun fax -> foldlM f fax xs)
-
-                     let runEff (Eff ma) = fst (ma true)
-
-                     let string_of_solver = return []
-                     let check_sat =
-                       Eff (fun b -> ((if b then `SAT else `UNSAT), b))
-
-                     let with_constraints _ cs (Eff ma) =
-                       Cerb_debug.print_debug 1 [] (fun () -> "HELLO: Concrete.with_constraints");
-                       let rec eval_cs = function
-                         | MC_empty ->
-                            true
-                         | MC_eq (ival1, ival2) ->
-                            MM.eq_ival ival1 ival2
-                         | MC_le (ival1, ival2) ->
-                            MM.le_ival ival1 ival2
-                         | MC_lt (ival1, ival2) ->
-                            MM.lt_ival ival1 ival2
-                         | MC_in_device _ ->
-                            failwith "TODO: Concrete, with_constraints: MC_in_device"
-                         | MC_or (cs1, cs2) ->
-                            eval_cs cs1 || eval_cs cs2
-                         | MC_conj css ->
-                            List.for_all (fun z -> eval_cs z) css
-                         | MC_not cs ->
-                            not (eval_cs cs)
-                       in
-                       Eff (fun b -> ma (b && eval_cs cs))
-                   end : Constraints with type t = mem_iv_constraint)
-
   type 'a memM =
-    ('a, string, Mem_common.mem_error, integer_value Mem_common.mem_constraint, MM.mem_state) Nondeterminism.ndM
+    ('a, string, Mem_common.mem_error, MM.mem_state) Nondeterminism.ndM
 
   let return = Nondeterminism.nd_return
   let bind = Nondeterminism.nd_bind

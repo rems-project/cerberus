@@ -111,7 +111,7 @@ instance (Show step_kind)
     end
 end
 
-type driverM 'a = ND.ndM 'a step_kind driver_error Mem.mem_iv_constraint driver_state
+type driverM 'a = ND.ndM 'a step_kind driver_error driver_state
 
 
 

@@ -12,16 +12,6 @@ declare ocaml target_rep type floating_value = `Impl_mem.floating_value`
 type mem_value
 declare ocaml target_rep type mem_value = `Impl_mem.mem_value`
 
-type mem_iv_constraint = Mem_common.mem_constraint integer_value
-
-
-instance (Show pointer_value)
-  let show ptrval = "TODO"
-end
-instance (Show mem_value)
-  let show mval = "TODO"
-end
-
 
 (* This abstract in returns by memory actions and two footprints can be checked for overlapping.
    They are in particular useful to detect races. *)
@@ -38,7 +28,7 @@ declare ocaml target_rep function initial_mem_state = `Impl_mem.initial_mem_stat
 
 
 type memM 'a =
-  Nondeterminism.ndM 'a string Mem_common.mem_error (Mem_common.mem_constraint integer_value) mem_state
+  Nondeterminism.ndM 'a string Mem_common.mem_error mem_state
 
 val return: forall 'a. 'a -> memM 'a
 let inline return = Nondeterminism.return

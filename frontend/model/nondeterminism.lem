@@ -3,43 +3,25 @@ open import Utils Debug
 import Undefined
 
 
-
 (* Cause of an execution path termination *)
 type kill_reason 'err =
   | Undef of Loc.t * list Undefined.undefined_behaviour
   | Error of Loc.t * string
   | Other of 'err
 
-
-class (Constraints 'a)
-  val empty: 'a
-  val negate: 'a -> 'a
-  val concat: 'a -> 'a -> 'a
-end
-
-(* HACK *)
-instance (Constraints unit)
-  let empty = ()
-  let negate x = ()
-  let concat x y = ()
-end
-
-type nd_action 'a 'info 'err 'cs 'st =
+type nd_action 'a 'info 'err 'st =
   | NDactive of 'a
   | NDkilled of kill_reason 'err
-  | NDnd of 'info * list ('info * ndM 'a 'info 'err 'cs 'st)
-  | NDguard of 'info * 'cs * ndM 'a 'info 'err 'cs 'st
-  | NDbranch of 'info * 'cs * ndM 'a 'info 'err 'cs 'st * ndM 'a 'info 'err 'cs 'st
-  | NDstep of 'info * list ('info * ndM 'a 'info 'err 'cs 'st)
+  | NDnd of 'info * list ('info * ndM 'a 'info 'err 'st)
+  | NDstep of 'info * list ('info * ndM 'a 'info 'err 'st)
 
-and ndM 'a 'info 'err 'cs 'st =
-  ND of ('st -> (nd_action 'a 'info 'err 'cs 'st * 'st))
-
+and ndM 'a 'info 'err 'st =
+  ND of ('st -> (nd_action 'a 'info 'err 'st * 'st))
 
 
 (* Monadic operations *)
-val return: forall 'a 'err 'info 'cs 'st. 'a -> ndM 'a 'info 'err 'cs 'st
-val bind:   forall 'a 'b 'info 'err 'cs 'st. ndM 'a 'info 'err 'cs 'st -> ('a -> ndM 'b 'info 'err 'cs 'st) -> ndM 'b 'info 'err 'cs 'st
+val return: forall 'a 'err 'info 'st. 'a -> ndM 'a 'info 'err 'st
+val bind:   forall 'a 'b 'info 'err 'st. ndM 'a 'info 'err 'st -> ('a -> ndM 'b 'info 'err 'st) -> ndM 'b 'info 'err 'st
 
 let nd_return a =
   ND (fun st -> (NDactive a, st))
@@ -54,10 +36,6 @@ let rec nd_bind (ND m_act) f =
           (NDkilled r, st')
       | (NDnd debug_str str_ms, st') ->
           (NDnd debug_str (List.map (fun (str, m) -> (str, nd_bind m f)) str_ms), st')
-      | (NDguard debug_str cs m_act', st') ->
-          (NDguard debug_str cs (nd_bind m_act' f), st')
-      | (NDbranch debug_str cs m_act1 m_act2, st') ->
-          (NDbranch debug_str cs (nd_bind m_act1 f) (nd_bind m_act2 f), st')
       | (NDstep info str_ms, st') ->
           (NDstep info (List.map (fun (str, m) -> (str, nd_bind m f)) str_ms), st')
     end
@@ -66,10 +44,10 @@ let inline bind = nd_bind
 
 
 (* State operations *)
-val get: forall 'err 'info 'cs 'st. ndM 'st 'info 'err 'cs 'st
-val put: forall 'err 'info 'cs 'st. 'st -> ndM unit 'info 'err 'cs 'st
-val update: forall 'err 'info 'cs 'st. ('st -> 'st) -> ndM unit 'info 'err 'cs 'st
-val read: forall 'a 'err 'info 'cs 'st. ('st -> 'a) -> ndM 'a 'info 'err 'cs 'st
+val get: forall 'err 'info 'st. ndM 'st 'info 'err 'st
+val put: forall 'err 'info 'st. 'st -> ndM unit 'info 'err 'st
+val update: forall 'err 'info 'st. ('st -> 'st) -> ndM unit 'info 'err 'st
+val read: forall 'a 'err 'info 'st. ('st -> 'a) -> ndM 'a 'info 'err 'st
 
 let nd_get =
   ND (fun st -> (NDactive st, st))
@@ -90,8 +68,8 @@ let inline read = nd_read
 
 
 val bindExhaustive:
-  forall 'a 'b 'info 'err 'cs 'st.
-  ndM 'a 'info 'err 'cs 'st -> ('a -> ndM 'b 'info 'err 'cs 'st) -> ndM 'b 'info 'err 'cs 'st
+  forall 'a 'b 'info 'err 'st.
+  ndM 'a 'info 'err 'st -> ('a -> ndM 'b 'info 'err 'st) -> ndM 'b 'info 'err 'st
 let bindExhaustive m f =
   let () = Debug.print_debug 2 [] (fun () ->
     "ND2.bindExhaustive is wrong"
@@ -99,49 +77,31 @@ let bindExhaustive m f =
   bind m f (* error "ND2.bindExhaustive" *)
 
 
-val kill: forall 'a 'info 'err 'cs 'st. kill_reason 'err -> ndM 'a 'info 'err 'cs 'st
+val kill: forall 'a 'info 'err 'st. kill_reason 'err -> ndM 'a 'info 'err 'st
 let kill r =
   ND (fun st -> (NDkilled r, st))
 
-val log: forall 'info 'err 'cs 'st. string -> ndM unit 'info 'err 'cs 'st
-let log msg =
-  error "ND2.log"
-
 val print_debug:
-  forall 'info 'err 'cs 'st.
-  nat -> list Debug.domain -> (unit -> string) -> ndM unit 'info 'err 'cs 'st
+  forall 'info 'err 'st.
+  nat -> list Debug.domain -> (unit -> string) -> ndM unit 'info 'err 'st
 let print_debug level doms msg =
   return (Debug.print_debug level doms msg)
 
 
 val mplus:
-  forall 'a 'info 'err 'cs 'st.
-  ndM 'a 'info 'err 'cs 'st -> ndM 'a 'info 'err 'cs 'st -> ndM 'a 'info 'err 'cs 'st
-let mplus m1 m2 =
-  error "ND2.mplus"
+  forall 'a 'info 'err 'st.
+  'info ->
+  ('info * ndM 'a 'info 'err 'st) ->
+  ('info * ndM 'a 'info 'err 'st) ->
+  ndM 'a 'info 'err 'st
+let mplus info info_m1 info_m2 =
+  ND (fun st -> (NDnd info [info_m1; info_m2], st))
 
-(* GENERIC MonadPlus *)
-val msum:
-  forall 'a 'info 'err 'cs 'st. Constraints 'cs, Show 'info =>
-  'info -> list ('info * ndM 'a 'info 'err 'cs 'st) -> ndM 'a 'info 'err 'cs 'st 
-let msum info = function
-  | [] ->
-      error "ND2.msum []"
-  | [(_, m)] ->
-      m
-  | info_ms ->
-    let () = Debug.print_debug 2 [] (fun () ->
-      "ND2.msum (|ms| = " ^ show (List.length info_ms) ^ ")"
-    ) in
-    ND (fun st ->
-      (NDnd info info_ms, st)
-    )
-end
 
 val nd_mapM_aux:
-  forall 'a 'b 'info 'err 'cs 'st.
-  ('a -> ndM 'b 'info 'err 'cs 'st) -> list 'b -> list 'a ->
-  ndM (list 'b) 'info 'err 'cs 'st
+  forall 'a 'b 'info 'err 'st.
+  ('a -> ndM 'b 'info 'err 'st) -> list 'b -> list 'a ->
+  ndM (list 'b) 'info 'err 'st
 let rec nd_mapM_aux f acc = function
   | [] ->
       return (List.reverse acc)
@@ -150,15 +110,15 @@ let rec nd_mapM_aux f acc = function
 end
 
 val mapM:
-  forall 'a 'b 'info 'err 'cs 'st.
-  ('a -> ndM 'b 'info 'err 'cs 'st) -> list 'a -> ndM (list 'b) 'info 'err 'cs 'st
+  forall 'a 'b 'info 'err 'st.
+  ('a -> ndM 'b 'info 'err 'st) -> list 'a -> ndM (list 'b) 'info 'err 'st
 let nd_mapM f xs = nd_mapM_aux f [] xs
 let inline mapM = nd_mapM
 
 
 val mapM_:
-  forall 'a 'b 'info 'err 'cs 'st.
-  ('a -> ndM 'b 'info 'err 'cs 'st) -> list 'a -> ndM unit 'info 'err 'cs 'st
+  forall 'a 'b 'info 'err 'st.
+  ('a -> ndM 'b 'info 'err 'st) -> list 'a -> ndM unit 'info 'err 'st
 let rec nd_mapM_ f = function
   | [] ->
       return ()
@@ -169,8 +129,8 @@ let inline mapM_ = nd_mapM_
 
 
 val nd_foldlM:
-  forall 'a 'b 'info 'err 'cs 'st.
-  ('a -> 'b -> ndM 'a 'info 'err 'cs 'st) -> 'a -> list 'b -> ndM 'a 'info 'err 'cs 'st
+  forall 'a 'b 'info 'err 'st.
+  ('a -> 'b -> ndM 'a 'info 'err 'st) -> 'a -> list 'b -> ndM 'a 'info 'err 'st
 let rec nd_foldlM f a = function
   | [] -> return a
   | x::xs -> bind (f a x) (fun fax -> nd_foldlM f fax xs)
@@ -180,7 +140,7 @@ let inline foldlM = nd_foldlM
 
 
 (* Non-deterministically pick from a list *)
-val pick: forall 'a 'info 'err 'cs 'st. Constraints 'cs, Show 'info => 'info -> list 'a -> ndM 'a 'info 'err 'cs 'st
+val pick: forall 'a 'info 'err 'st. Show 'info => 'info -> list 'a -> ndM 'a 'info 'err 'st
 let pick info = function
   | [] ->
       error ("ND2.pick(" ^ show info ^ "), empty list")
@@ -200,49 +160,18 @@ let pick info = function
       )
 end
 
-
-val ifM: forall 'a 'info 'err 'cs 'st. 'info -> 'cs -> ndM 'a 'info 'err 'cs 'st -> ndM 'a 'info 'err 'cs 'st -> ndM 'a 'info 'err 'cs 'st
-let ifM debug_str cs mThen mElse =
-  ND (fun st ->
-    (NDbranch debug_str cs mThen mElse, st)
-  )
-
-
-(* NOTE: this seems to only be used by the concurrency *)
-val mem : forall 'a 'info 'err 'cs 'st. Eq 'a => 'a -> ndM 'a 'info 'err 'cs 'st -> bool
-let nd_mem x m =
-  error "ND2.mem"
-let inline mem = nd_mem
-
-
-
-val guard: forall 'info 'err 'cs 'st. bool -> kill_reason 'err -> ndM unit 'info 'err 'cs 'st
+val guard: forall 'info 'err 'st. bool -> kill_reason 'err -> ndM unit 'info 'err 'st
 let nd_guard b reason =
   if b then return () else kill reason
 let inline guard = nd_guard
 
 
-let warns_if_no_active_ex m =
-  error "ND2.warns_if_no_active_ex"
-
-
-
-
-val addConstraints: forall 'info 'err 'cs 'st. 'info -> 'cs -> ndM unit 'info 'err 'cs 'st
-let addConstraints debug_str cs =
-  ND (fun st ->
-    (NDguard debug_str cs (return ()), st)
-  )
-
-
-
-
-val liftND: forall 'a 'info1 'info2 'err1 'err2 'cs 'st1 'st2.
+val liftND: forall 'a 'info1 'info2 'err1 'err2 'st1 'st2.
   ('st2 -> 'st1) ->
   ('st2 -> 'st1 -> 'st2) ->
   ('info1 -> 'info2) ->
   ('err1 -> 'err2) ->
-  ndM 'a 'info1 'err1 'cs 'st1 -> ndM 'a 'info2 'err2 'cs 'st2
+  ndM 'a 'info1 'err1 'st1 -> ndM 'a 'info2 'err2 'st2
 
 let rec liftAction get put liftInfo liftErr = function
   | NDactive a ->
@@ -258,10 +187,6 @@ let rec liftAction get put liftInfo liftErr = function
       end
   | NDnd info str_ms ->
       NDnd (liftInfo info) (List.map (fun (info, m_act) -> (liftInfo info, liftND get put liftInfo liftErr m_act)) str_ms)
-  | NDguard info cs act ->
-      NDguard (liftInfo info) cs (liftND get put liftInfo liftErr act)
-  | NDbranch info cs m_act1 m_act2 ->
-      NDbranch (liftInfo info) cs (liftND get put liftInfo liftErr m_act1) (liftND get put liftInfo liftErr m_act2)
   | NDstep info info_ms ->
       NDstep (liftInfo info) (List.map (fun (info, m) -> (liftInfo info, liftND get put liftInfo liftErr m)) info_ms)
 end
@@ -273,7 +198,7 @@ and liftND get put liftInfo liftErr (ND m) =
   )
 
 
-val lift_undef: forall 'a 'info 'err 'cs 'st. Undefined.t 'a -> ndM 'a 'info 'err 'cs 'st
+val lift_undef: forall 'a 'info 'err 'st. Undefined.t 'a -> ndM 'a 'info 'err 'st
 let lift_undef m =
   match m with
   | Undefined.Defined a -> return a
