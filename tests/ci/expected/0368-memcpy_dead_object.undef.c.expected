@@ -1,0 +1,1 @@
+Undefined {ub: "UB010_pointer_to_dead_object", stderr: "", loc: "<10:3--10:18>"}

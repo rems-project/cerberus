@@ -277,13 +277,13 @@ Definition instance_Show_Show_Mem_common_mem_error_dict
         Some UB_CERB002d_out_of_bound_realloc
 
     | MerrUndefinedMemcpy Memcpy_overlap =>
-        Some UB100
+        Some UB100_memory_copy_overlap
     | MerrUndefinedMemcpy Memcpy_non_object =>
-        Some (UB_std_omission UB_OMIT_memcpy_non_object)
+        Some (UB108a_invalid_library_argument_value "memcpy")
     | MerrUndefinedMemcpy Memcpy_dead_object =>
-        Some UB009_outside_lifetime
+        Some UB010_pointer_to_dead_object
     | MerrUndefinedMemcpy Memcpy_out_of_bound =>
-        Some (UB_std_omission UB_OMIT_memcpy_out_of_bound)
+        Some (UB109_library_array_argument_out_of_bound "memcpy")
 
     | MerrWriteOnReadOnly ReadonlyStringLiteral =>
         Some UB033_modifying_string_literal

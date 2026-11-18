@@ -5,10 +5,6 @@ Require Import Coq.Strings.String.
 
 Local Open Scope string_scope.
 
-Variant undefined_by_omission : Type :=
-| UB_OMIT_memcpy_non_object
-| UB_OMIT_memcpy_out_of_bound.
-
 (* C undefined behaviours *)
 Variant undefined_behaviour : Type :=
   | DUMMY:  string  -> undefined_behaviour  (* TODO: this is a hack (use by the Driver these days) *)
@@ -16,8 +12,6 @@ Variant undefined_behaviour : Type :=
     (* NOTE: this is defacto specific *)
     (* an lvalue evaluated to unspecified *)
   | UB_unspecified_lvalue: undefined_behaviour 
-
-  | UB_std_omission (om:undefined_by_omission): undefined_behaviour
 
   (* A ââshallââ or ââshall notââ requirement that appears outside of a constraint is violated
      (clause 4). *)
@@ -339,7 +333,7 @@ Variant undefined_behaviour : Type :=
   | UB099: undefined_behaviour 
   (* An attempt is made to copy an object to an overlapping object by use of a library function,
      other than as explicitly allowed (e.g., memmove) (clause 7). *)
-  | UB100: undefined_behaviour 
+  | UB100_memory_copy_overlap: undefined_behaviour 
   (* A file with the same name as one of the standard headers, not provided as part of the
      implementation, is placed in any of the standard places that are searched for included source
      files (7.1.2). *)
@@ -363,10 +357,11 @@ Variant undefined_behaviour : Type :=
   | UB107: undefined_behaviour 
   (* An argument to a library function has an invalid value or a type not expected by a function
      with variable number of arguments (7.1.4). *)
-  | UB108: undefined_behaviour 
+  | UB108a_invalid_library_argument_value: string -> undefined_behaviour 
+  | UB108b_illtyped_variadic_library_argument: string -> undefined_behaviour
   (* The pointer passed to a library function array parameter does not have a value such that all
      address computations and object accesses are valid (7.1.4). *)
-  | UB109: undefined_behaviour 
+  | UB109_library_array_argument_out_of_bound: string -> undefined_behaviour 
   (* The macro definition of assert is suppressed in order to access an actual function (7.2). *)
   | UB110: undefined_behaviour 
   (* The argument to the assert macro does not have a scalar type (7.2). *)

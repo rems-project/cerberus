@@ -291,13 +291,15 @@ let undefinedFromMem_error = function
      Nothing (* this is not a UB but rather an internal error *)
 
   | MerrUndefinedMemcpy Memcpy_overlap ->
-     Just Undefined.UB100
+     Just Undefined.UB100_memory_copy_overlap
   | MerrUndefinedMemcpy Memcpy_non_object ->
-     Just (Undefined.UB_std_omission Undefined.UB_OMIT_memcpy_non_object)
+      (* STD §7.1.4#1, sentence 1 *)
+      Just (Undefined.UB108a_invalid_library_argument_value "memcpy")
   | MerrUndefinedMemcpy Memcpy_dead_object ->
-     Just (Undefined.UB009_outside_lifetime)
+      Just Undefined.UB010_pointer_to_dead_object
   | MerrUndefinedMemcpy Memcpy_out_of_bound ->
-     Just (Undefined.UB_std_omission Undefined.UB_OMIT_memcpy_out_of_bound)
+      (* STD §7.1.4#1, sentence 2 *)
+      Just (Undefined.UB109_library_array_argument_out_of_bound "memcpy")
 
 
   | MerrWriteOnReadOnly ReadonlyStringLiteral ->

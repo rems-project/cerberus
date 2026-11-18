@@ -218,15 +218,31 @@ let scan_impl lexbuf =
           raise (Error (Core_lexer_invalid_implname id))
 
 
+let decode_param_ub token =
+  let rec aux = function
+    | [] -> None
+    | (prefix, ctor) :: acc ->
+        match Cerb_util.remove_prefix ~prefix ~trim_end:3 token with
+        | Some str -> Some (T.UB (ctor str))
+        | None -> aux acc in
+  aux
+    [ "<<DUMMY(", (fun z -> DUMMY z)
+    ; ( "<<UB108a_invalid_library_argument_value("
+      , fun z -> UB108a_invalid_library_argument_value z )
+    ; ( "<<UB108b_illtyped_variadic_library_argument("
+      , fun z -> UB108b_illtyped_variadic_library_argument z)
+    ; ( "<<UB109_library_array_argument_out_of_bound("
+      , fun z -> UB109_library_array_argument_out_of_bound z ) ]
+
 let scan_ub lexbuf =
   let id = Lexing.lexeme lexbuf in
   match Bimap.lookupR compare compare (String.sub id 2 (String.length id - 4)) Undefined.ub_str_bimap with
     | Some ub ->
         T.UB ub
     | None ->
-        begin match Cerb_util.remove_prefix ~prefix:"<<DUMMY(" ~trim_end:3 id with
-          | Some str ->
-              T.UB (Undefined.DUMMY str)
+        begin match decode_param_ub id with
+          | Some ub ->
+              ub
           | None ->
               raise (Error (Core_lexer_invalid_ubname id))
         end
@@ -248,7 +264,9 @@ let lex_comment remainder lexbuf =
 let error_name =
   "<<<" ['A'-'Z' 'a'-'z' '_' '0'-'9']* ">>>"
 let ub_name =
-  "<<" ( ['A'-'Z' 'a'-'z' '_' '0'-'9']* | "DUMMY" "(" ['A'-'Z' 'a'-'z' '_' ' ' '.' ':' '-' '=' '<' '>' '0'-'9' '(' ')']* ")" )  ">>"
+  (* an optional argument is allowed after any name: scan_ub accepts it only for DUMMY and
+     the undefined behaviours carrying a string (see decode_param_ub) *)
+  "<<" ['A'-'Z' 'a'-'z' '_' '0'-'9']* ( "(" ['A'-'Z' 'a'-'z' '_' ' ' '.' ':' '-' '=' '<' '>' '0'-'9' '(' ')']* ")" )?  ">>"
 let impl_name =
   '<' ['A'-'Z' 'a'-'z' '_' '.' '0'-'9']* '>'
 let symbolic_name =

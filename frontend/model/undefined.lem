@@ -17,9 +17,9 @@ type unspecified_ub_context =
   | UB_unspec_switch
   | UB_unspec_function_call
 
-type undefined_by_omission =
-  | UB_OMIT_memcpy_non_object
-  | UB_OMIT_memcpy_out_of_bound
+(* Bring this back if ever needed *)
+(* type undefined_by_omission =
+  | UB_OMIT_ *)
 
 (* C undefined behaviours *)
 type undefined_behaviour =
@@ -29,7 +29,7 @@ type undefined_behaviour =
     (* an lvalue evaluated to unspecified *)
   | UB_unspecified_lvalue
 
-  | UB_std_omission of undefined_by_omission
+  (* | UB_std_omission of undefined_by_omission *)
 
   (* A "shall" or "shall not" requirement that appears outside of a constraint is violated
      (clause 4). *)
@@ -351,7 +351,7 @@ type undefined_behaviour =
   | UB099
   (* An attempt is made to copy an object to an overlapping object by use of a library function,
      other than as explicitly allowed (e.g., memmove) (clause 7). *)
-  | UB100
+  | UB100_memory_copy_overlap
   (* A file with the same name as one of the standard headers, not provided as part of the
      implementation, is placed in any of the standard places that are searched for included source
      files (7.1.2). *)
@@ -375,10 +375,11 @@ type undefined_behaviour =
   | UB107
   (* An argument to a library function has an invalid value or a type not expected by a function
      with variable number of arguments (7.1.4). *)
-  | UB108
+  | UB108a_invalid_library_argument_value of string
+  | UB108b_illtyped_variadic_library_argument of string
   (* The pointer passed to a library function array parameter does not have a value such that all
      address computations and object accesses are valid (7.1.4). *)
-  | UB109
+  | UB109_library_array_argument_out_of_bound of string
   (* The macro definition of assert is suppressed in order to access an actual function (7.2). *)
   | UB110
   (* The argument to the assert macro does not have a scalar type (7.2). *)
@@ -826,6 +827,12 @@ let std_of_undefined_behaviour = function
       Just "§6.9.1#7, sentence 4"
   | UB089_tentative_definition_internal_linkage ->
       Just "§6.9.2#3"
+  | UB108a_invalid_library_argument_value _ ->
+      Just "§7.1.4#1, sentence 1"
+  | UB108b_illtyped_variadic_library_argument _ ->
+      Just "§7.1.4#1, sentence 1"
+  | UB109_library_array_argument_out_of_bound _ ->
+      Just "§7.1.4#1, sentence 2"
   | UB204_illtyped_Static_assert ->
       Just "§6.7.10#3"
   | UB205_atomic_store_memorder ->
@@ -846,8 +853,6 @@ let ub_str_bimap =
   Bimap.fromList
     [ (* (DUMMY "parser", "DUMMY[parser]") (* TODO: this is horrible *)
     ; *) (UB_unspecified_lvalue, "UB_unspecified_lvalue")
-    ; (UB_std_omission UB_OMIT_memcpy_non_object, "UB_std_omission_UB_OMIT_memcpy_non_object")
-    ; (UB_std_omission UB_OMIT_memcpy_out_of_bound, "UB_std_omission_UB_OMIT_memcpy_out_of_bound")
     ; (UB001, "UB001")
     ; (UB002, "UB002")
     ; (UB003, "UB003")
@@ -957,7 +962,7 @@ let ub_str_bimap =
     ; (UB097, "UB097")
     ; (UB098, "UB098")
     ; (UB099, "UB099")
-    ; (UB100, "UB100")
+    ; (UB100_memory_copy_overlap, "UB100_memory_copy_overlap")
     ; (UB101, "UB101")
     ; (UB102, "UB102")
     ; (UB103, "UB103")
@@ -965,8 +970,10 @@ let ub_str_bimap =
     ; (UB105, "UB105")
     ; (UB106, "UB106")
     ; (UB107, "UB107")
-    ; (UB108, "UB108")
-    ; (UB109, "UB109")
+    (* See core_lexer for these *)
+    (* ; (UB108a_invalid_library_argument_value str, "UB108a_invalid_library_argument_value_" ^ str) *)
+    (* ; (UB108b_illtyped_variadic_library_argument str, "UB108b_illtyped_variadic_library_argument_" ^ str) *)
+    (* ; (UB109_library_array_argument_out_of_bound str, "UB109_library_array_argument_out_of_bound_" ^ str) *)
     ; (UB110, "UB110")
     ; (UB111_illtyped_assert, "UB111_illtyped_assert")
     ; (UB112, "UB112")
@@ -1102,6 +1109,12 @@ val stringFromUndefined_behaviour: undefined_behaviour -> string
 let stringFromUndefined_behaviour = function
   | DUMMY str ->
       "DUMMY(" ^ str ^ ")"
+  | UB108a_invalid_library_argument_value str ->
+      "UB108a_invalid_library_argument_value(" ^ str ^ ")"
+  | UB108b_illtyped_variadic_library_argument str ->
+      "UB108b_illtyped_variadic_library_argument(" ^ str ^ ")"
+  | UB109_library_array_argument_out_of_bound str ->
+      "UB109_library_array_argument_out_of_bound(" ^ str ^ ")"
   | ub ->
   match Bimap.lookupL ub ub_str_bimap with
     | Just str ->
@@ -1231,8 +1244,14 @@ let ub_short_string = function
       "the value of a non-void function that ended without a return statement is used"  
   | UB089_tentative_definition_internal_linkage ->
      "tentative definition with internal linkage and incomplete type"
-  | UB100 ->
-     "An attempt is made to copy an object to an overlapping object by use of a library function"
+  | UB100_memory_copy_overlap ->
+     "an attempt is made to copy an object to an overlapping object by use of a library function"
+  | UB108a_invalid_library_argument_value str ->
+      "an argument to '" ^ str ^ "()' has an invalid value"
+  | UB108b_illtyped_variadic_library_argument str ->
+      "a variadic argument to '" ^ str ^ "()' has an unexpected type"
+  | UB109_library_array_argument_out_of_bound str ->
+      "the pointer passed to '" ^ str ^ "()' causes an out-of-bound access"
   | UB081_scalar_initializer_not_single_expression ->
       "the initializer for a scalar shall be a single expression"
   | UB204_illtyped_Static_assert ->
@@ -1266,13 +1285,6 @@ val pretty_string_of_undefined_behaviour: undefined_behaviour -> string
 let pretty_string_of_undefined_behaviour = function
   | DUMMY str ->
       "DUMMY undefined behaviour (" ^ str ^ ")"
-  | UB_std_omission ctx ->
-      match ctx with
-        | UB_OMIT_memcpy_non_object ->
-           "one of the pointers passed to memcpy/memove/memcmp does not point to an object"
-        | UB_OMIT_memcpy_out_of_bound ->
-           "one of memory regions accessed by memcpy/memove/memcmp cross bounds of an object"
-      end
   | UB_unspecified_lvalue ->
       "(defacto) unspecified lvalue"
   | UB005_data_race ->
@@ -1373,6 +1385,21 @@ let pretty_string_of_undefined_behaviour = function
   | UB088_reached_end_of_function ->
       "(§6.9.1#12) If the } that terminates a function is reached, and the value of\n \
                    the function call is used by the caller, the behavior is undefined."
+  | UB108a_invalid_library_argument_value _ ->
+      "(§7.1.4#1) an argument to a library function has an invalid value (such as a \
+                  value outside the domain of the function, or a pointer outside the \
+                  address space of the program, or a null pointer, or a pointer to \
+                  non-modifiable storage when the corresponding parameter is not \
+                  const-qualified)."
+  | UB108b_illtyped_variadic_library_argument _ ->
+      "(§7.1.4#1) an argument to a library function has a type (after promotion) not \
+                  expected by a function with variable number of arguments."
+  | UB109_library_array_argument_out_of_bound _ ->
+      "(§7.1.4#1) a library function argument is described as being an array, and the \
+                  pointer actually passed to the function does not have a value such \
+                  that all address computations and accesses to objects (that would be \
+                  valid if the pointer did point to the first element of such an \
+                  array) are in fact valid."
   | UB111_illtyped_assert ->
       "a call to 'assert()' has an argument that does not have a scalar type"
   | UB153a_insufficient_arguments_for_format ->

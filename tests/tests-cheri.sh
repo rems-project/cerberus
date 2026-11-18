@@ -227,8 +227,12 @@ citests=(
   0362-member_unseq_race_ko03.undef.c
   0363-member_seq_ok.c
   0364-ptrdiff_array_elements.c
+  0365-memcpy_overlap.undef.c
+  0366-memcpy_zero_size_null.undef.c
+  0367-memcpy_out_of_bound.undef.c
+  0368-memcpy_dead_object.undef.c
+  0369-memcpy_ok.c
 
-  0336-memcpy-ovelap.undef.c
   # CHERI-CI specific tests
   CHERI-0001_const1.undef.c
   CHERI-0002_const2.undef.c

@@ -374,14 +374,9 @@ module CHERIMorello : Memory = struct
     | MerrVIP e -> MerrVIP (from_Coq_vip_error e)
     | MerrCHERI e -> MerrCHERI (from_Coq_mem_cheri_error e)
 
-  let fromCoq_undefined_by_omission: CoqUndefined.undefined_by_omission -> Undefined.undefined_by_omission = function
-    | UB_OMIT_memcpy_non_object -> UB_OMIT_memcpy_non_object
-    | UB_OMIT_memcpy_out_of_bound -> UB_OMIT_memcpy_out_of_bound
-
   let fromCoq_undefined_behaviour: CoqUndefined.undefined_behaviour -> Undefined.undefined_behaviour = function
     | DUMMY s                                              -> DUMMY s
     | UB_unspecified_lvalue                                -> UB_unspecified_lvalue
-    | UB_std_omission om                                   -> UB_std_omission (fromCoq_undefined_by_omission om)
     | UB001                                                -> UB001
     | UB002                                                -> UB002
     | UB003                                                -> UB003
@@ -491,7 +486,7 @@ module CHERIMorello : Memory = struct
     | UB097                                                -> UB097
     | UB098                                                -> UB098
     | UB099                                                -> UB099
-    | UB100                                                -> UB100
+    | UB100_memory_copy_overlap                            -> UB100_memory_copy_overlap
     | UB101                                                -> UB101
     | UB102                                                -> UB102
     | UB103                                                -> UB103
@@ -499,8 +494,9 @@ module CHERIMorello : Memory = struct
     | UB105                                                -> UB105
     | UB106                                                -> UB106
     | UB107                                                -> UB107
-    | UB108                                                -> UB108
-    | UB109                                                -> UB109
+    | UB108a_invalid_library_argument_value str            -> UB108a_invalid_library_argument_value str
+    | UB108b_illtyped_variadic_library_argument str        -> UB108b_illtyped_variadic_library_argument str
+    | UB109_library_array_argument_out_of_bound str        -> UB109_library_array_argument_out_of_bound str
     | UB110                                                -> UB110
     | UB111_illtyped_assert                                -> UB111_illtyped_assert
     | UB112                                                -> UB112

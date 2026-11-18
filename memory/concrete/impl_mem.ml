@@ -2420,22 +2420,82 @@ VIP:type pointer_value =
 
    let pp_pretty_integer_value ?basis ~use_upper = pp_integer_value
   let pp_pretty_mem_value ?basis ~use_upper = pp_mem_value
-  
-  (* TODO check *)
+
+  let validate_region_ptrval loc ~tagDefs ~write ptrval region_ty =
+    let precondition addr alloc_id =
+      is_dead alloc_id >>= function
+      | true ->
+          return (`FAIL (loc, MerrUndefinedMemcpy Memcpy_dead_object))
+      | false ->
+          is_within_bound ~tagDefs ~loc alloc_id region_ty addr >>= function
+            | false ->
+                return (`FAIL (loc, MerrUndefinedMemcpy Memcpy_out_of_bound))
+            | true ->
+                if write then
+                  get_allocation ~loc alloc_id >>= fun alloc ->
+                  match alloc.is_readonly with
+                    | IsReadOnly ro_kind ->
+                        return (`FAIL (loc, MerrWriteOnReadOnly ro_kind))
+                    | IsWritable ->
+                        return `OK
+                else
+                  return `OK in
+    match ptrval with
+    | PV (_, PVnull _)
+    | PV (_, PVfunction _)
+    | PV (Prov_none, _) ->
+        fail ~loc (MerrUndefinedMemcpy Memcpy_non_object)
+    | PV (Prov_device, PVconcrete (_, addr)) -> (
+        is_within_device ~tagDefs region_ty addr >>= function
+        | true ->
+            return addr
+        | false ->
+            fail ~loc (MerrUndefinedMemcpy Memcpy_out_of_bound)
+      )
+    | PV (Prov_some alloc_id, PVconcrete (_, addr)) -> (
+        precondition addr alloc_id >>= function
+        | `OK ->
+            return addr
+        | `FAIL (loc, err) ->
+            fail ~loc err
+      )
+    (* PNVI-ae-udi *)
+    | PV (Prov_symbolic iota, PVconcrete (_, addr)) ->
+        resolve_iota (precondition addr) iota >>= fun _ ->
+        return addr
+
   let memcpy loc ptrval1 ptrval2 (IV (_, size_n)) =
     get_tagDefs >>= fun tagDefs ->
-    (* TODO: if ptrval1 and ptrval2 overlap ==> UB *)
-    (* TODO: copy ptrval2 into ptrval1 *)
-    let rec aux i =
-      if Z.lt i size_n then
-        Nondeterminism.lift_undef (array_shift_ptrval tagDefs loc ptrval1 Ctype.unsigned_char (IV (Prov_none, i))) >>= fun ptrval1' ->
-        Nondeterminism.lift_undef (array_shift_ptrval tagDefs loc ptrval2 Ctype.unsigned_char (IV (Prov_none, i))) >>= fun ptrval2' ->
-        load loc Ctype.unsigned_char ptrval2' >>= fun (_, mval) ->
-        store loc Ctype.unsigned_char false ptrval1' mval >>= fun _ ->
-        aux (Z.succ i)
-      else
-        return ptrval1 in
-    aux Z.zero
+    let region_ty = Ctype ([], Array (unsigned_char, Some size_n)) in
+    validate_region_ptrval loc ~tagDefs ~write:true  ptrval1 region_ty >>= fun dst_addr ->
+    validate_region_ptrval loc ~tagDefs ~write:false ptrval2 region_ty >>= fun src_addr ->
+    if Z.(lt dst_addr (add src_addr size_n) && lt src_addr (add dst_addr size_n)) then
+      (* STD §7.24.2.1#2, sentence 2 *)
+      fail ~loc (MerrUndefinedMemcpy Memcpy_overlap)
+    else begin
+      update begin fun st ->
+        (* TODO: the Z.to_int will fail on huge objects *)
+        let bs = fetch_bytes st.bytemap src_addr (Z.to_int size_n) in
+        let (_, bytemap) =
+          List.fold_left (fun (addr, acc) b ->
+            (Z.succ addr, IntMap.add addr b acc)
+          ) (dst_addr, st.bytemap) bs in
+        (* the union members last used for (union) objects within the source
+           region are recorded for the corresponding destination addresses *)
+        let in_src addr = Z.(leq src_addr addr && lt addr (add src_addr size_n)) in
+        let in_dst addr = Z.(leq dst_addr addr && lt addr (add dst_addr size_n)) in
+        let last_used_union_members =
+          IntMap.fold (fun addr membr acc ->
+            if in_src addr then
+              IntMap.add (Z.add dst_addr (Z.sub addr src_addr)) membr acc
+            else
+              acc
+          ) st.last_used_union_members
+            (IntMap.filter (fun addr _ -> not (in_dst addr)) st.last_used_union_members) in
+        { st with bytemap; last_used_union_members }
+      end >>= fun () ->
+      return ptrval1
+    end
   
   
   (* TODO: validate more, but looks good *)
