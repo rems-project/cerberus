@@ -1,4 +1,5 @@
-open import Pervasives Utils
+open import Pervasives
+import Utils
 open import Core
 
 import Core_aux
@@ -15,7 +16,7 @@ let spawn_thread parent_tid_opt th_st st =
   State.modify (fun run_st ->
     let tid = run_st.tid_supply in
     let st = <| st with
-      thread_states= assoc_insert tid (parent_tid_opt, th_st) st.thread_states
+      thread_states= Utils.assoc_insert tid (parent_tid_opt, th_st) st.thread_states
     |> in
     ((tid, st), <| run_st with tid_supply= tid + 1 |>)
   )
@@ -32,17 +33,17 @@ let kill_thread concurrency tid parent_tid (*aswBefores*) v st =
     Debug.print_debug 5 [Debug.DB_core_dynamics] (fun () -> "AID ==> " ^ show aid)
   ) aswBefores in *)
   <| st with
-       thread_states= assoc_adjust (fun (parent_tid_opt, th_st) ->
+       thread_states= Utils.assoc_adjust (fun (parent_tid_opt, th_st) ->
          (parent_tid_opt, <| th_st with
             arena= Core_aux.subst_wait tid v th_st.arena;
             stack= (*add_to_asw_stack concurrency aswBefores*) (subst_wait_stack tid v th_st.stack) |>)
-       ) parent_tid $ assoc_remove tid st.thread_states
+       ) parent_tid (Utils.assoc_remove tid st.thread_states)
   |>
 
 val update_thread_state: Mem_common.thread_id -> thread_state -> core_state -> core_state
 let update_thread_state tid th_st st =
   let f (parent_tid_opt, _) = (parent_tid_opt, th_st) in
-  <| st with thread_states= assoc_adjust f tid st.thread_states |>
+  <| st with thread_states= Utils.assoc_adjust f tid st.thread_states |>
 
 
 

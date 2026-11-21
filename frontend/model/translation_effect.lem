@@ -1,5 +1,6 @@
 (* Effects for Translation: state *)
-open import Pervasives Utils Show Show_extra State
+open import Pervasives Show Show_extra State
+import Utils
 import Config Boot Symbol Undefined Ctype AilTypesAux Implementation
 import Core Core_aux Ctype
 
@@ -150,7 +151,7 @@ let with_block_objects binds ma = fun ro st ->
     visible_objects=
       match st''.visible_objects with
       | _ :: xs -> xs
-      | _       -> error "[Translation.E.with_block_objects] found an ill-formed scope stack."
+      | _       -> Utils.error "[Translation.E.with_block_objects] found an ill-formed scope stack."
       end;
     compound_literals= st.compound_literals |>)
 
@@ -159,7 +160,7 @@ val track_temporary_objects: forall 'a. elabM 'a -> elabM (list (wrapped_symbol 
 let track_temporary_objects ma =
   fun ro st ->
     if st.temporary_objects <> [] then
-      error "[Translation.E.track_temporary_objects]"
+      Utils.error "[Translation.E.track_temporary_objects]"
     else
       let (a, st') = ma ro st in
       ((st'.temporary_objects, a), <| st' with temporary_objects= [] |>)
@@ -197,7 +198,7 @@ let resolve_object_type sym = fun _ st ->
         *   | Symbol.Symbol _ n (SD_Id str) ->
         *       str ^ "{" ^ show n ^ "}"
         * end in *)
-      error ("Translation_effect.resolve_object_type ===> " ^ show sym)
+      Utils.error ("Translation_effect.resolve_object_type ===> " ^ show sym)
   end
 
 
@@ -262,6 +263,6 @@ let runElabM_errors conf impl m st =
   let (rv, st) = m ro st in
   match List.reverse st.errors with
     | [] -> (rv, st)
-    | (err1 :: _) -> error err1
+    | (err1 :: _) -> Utils.error err1
   end
 

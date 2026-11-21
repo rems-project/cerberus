@@ -1,4 +1,5 @@
-open import Pervasives Utils
+open import Pervasives
+import Utils
 import Symbol
 import Pp
 
@@ -200,7 +201,7 @@ let evalIntegerConstantExpressionAux
           | [(ND.Killed _ (ND.Error loc "§6.6#4 failed"), _)] ->
               Eff.fail (loc, Errors.DESUGAR (Errors.Desugar_ConstraintViolation Constraint.IntegerConstantOutRange))
           | _ ->
-              error "TODO error: the driver found less/more than one active execution"
+              Utils.error "TODO error: the driver found less/more than one active execution"
         end
   end
 
@@ -233,7 +234,7 @@ let evalIntegerConstantExpression conf core_env sigm mode d_expr =
           "cval: " ^ Pp.stringFromCore_value cval
         ) in
         (* given that typing guard has passed the evaluator must evaluate to an integer value *)
-        error
+        Utils.error
           ( Loc.stringFromLocation (Loc.locOf d_expr)
           ^ ", Mini_pipeline.evalIntegerConstantExpression" )
   end

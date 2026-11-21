@@ -1,4 +1,5 @@
-open import Pervasives Utils Cabs Std Show Show_extra Set
+open import Pervasives Cabs Std Show Show_extra Set
+import Utils
 import Debug Pp Loc Errors Scope_table State_exception Symbol
 
 open import Cabs_to_ail_aux
@@ -385,7 +386,7 @@ val guard: forall 'a. desugM bool -> string -> desugM 'a -> desugM 'a
 let cabs_to_ail_effect_guard m_pred err_msg m =
   m_pred >>= function
     | true  -> m
-    | false -> error ("[Cabs_to_ail_effect] failed guard: " ^ err_msg ^ ".")
+    | false -> Utils.error ("[Cabs_to_ail_effect] failed guard: " ^ err_msg ^ ".")
   end
 let inline guard = cabs_to_ail_effect_guard
 
@@ -710,7 +711,7 @@ let internal_register_identifier if_found ident namespace kind link_opt =
         return ()
     | _ ->
         (* internal_register_indentifier was improperly called *)
-        error (Loc.stringFromLocation (Loc.locOf ident) ^ "cabs_to_ail_effect.internal_register_identifier")
+        Utils.error (Loc.stringFromLocation (Loc.locOf ident) ^ "cabs_to_ail_effect.internal_register_identifier")
   end >>
   let do_fresh () =
     (* generates a fresh symbol *)
@@ -777,7 +778,7 @@ let internal_register_identifier if_found ident namespace kind link_opt =
                 Map.lookup (ident, namespace) st.registered_external_identifiers
               ) >>= function
                 | Nothing ->
-                    error "[Cabs_to_ail_effect.internal_register_identifier] - internal ERROR"
+                    Utils.error "[Cabs_to_ail_effect.internal_register_identifier] - internal ERROR"
                 | Just (_, decl) ->
                     let () = Debug.print_debug 2 [] (fun () ->
                       "lookup external ==> Just"
@@ -860,7 +861,7 @@ let resolve_typedef sym =
   read_inner (fun st ->
     match Map.lookup sym st.typedef_definitions with
       | Just attrs_qs_ty -> attrs_qs_ty
-      | _ -> error "TODO(msg) Cabs_to_ail_effect.resolve_typedef"
+      | _ -> Utils.error "TODO(msg) Cabs_to_ail_effect.resolve_typedef"
     end
   )
 
@@ -946,7 +947,7 @@ let as_switch_body promoted_ty m =
   get_inner >>= fun st ->
   match st.switch_context with
     | [] ->
-        error "Cabs_to_ail.as_switch_body: switch_context = []"
+        Utils.error "Cabs_to_ail.as_switch_body: switch_context = []"
     | switch_info :: xs ->
         put_inner <| st with switch_context= xs |> >>= fun () ->
         match check_case_overlaps switch_info.cases_info with
@@ -1057,7 +1058,7 @@ let resolve_cn_ident_opt ns ident =
   let c_var_kind (kind : identifier_kind) = match kind with
      | Kind_ordinary OK_enum_constant -> Cn.Var_kind_c Cn.C_kind_enum
      | Kind_ordinary _ -> Cn.Var_kind_c Cn.C_kind_var
-     | _ -> error "resolve_cn_ident_opt: not Kind_ordinary"
+     | _ -> Utils.error "resolve_cn_ident_opt: not Kind_ordinary"
      end
   in
 
@@ -1460,7 +1461,7 @@ let resolve_ordinary_identifier loc ident =
       | Just (scope, External) ->
           match Map.lookup (ident, Namespace_ordinary) st.registered_external_identifiers with
             | Nothing ->
-                error "[Cabs_to_ail_effect.resolve_ordinary_identifier] - internal ERROR"
+                Utils.error "[Cabs_to_ail_effect.resolve_ordinary_identifier] - internal ERROR"
             | Just (_, decl) ->
                 Just (scope, decl)
           end
@@ -1477,7 +1478,7 @@ let resolve_ordinary_identifier loc ident =
       | Just (scope, (sym, Kind_ordinary okind, Just link)) ->
           Just (scope, OReg_other sym okind link)
       | Just (_, (sym, kind, _)) ->
-          error ("Cabs_to_ail_effect.resolve_ordinary_identifier ==> [" ^ Loc.stringFromLocation loc ^ "]" ^ show ident ^
+          Utils.error ("Cabs_to_ail_effect.resolve_ordinary_identifier ==> [" ^ Loc.stringFromLocation loc ^ "]" ^ show ident ^
                  ", found INVALID: " ^ show sym ^ " with kind: " ^ show kind)
     end
   )
@@ -1491,11 +1492,11 @@ let resolve_extraordinary_identifier ident namespace =
       | Nothing ->
           Nothing
       | Just (_, External) ->
-          error "Cabs_to_ail_effect.resolve_extraordinary_identifier (1)"
+          Utils.error "Cabs_to_ail_effect.resolve_extraordinary_identifier (1)"
       | Just (_, Internal _ (Kind_ordinary _) _) ->
-          error "Cabs_to_ail_effect.resolve_extraordinary_identifier (2)"
+          Utils.error "Cabs_to_ail_effect.resolve_extraordinary_identifier (2)"
       | Just (_, Internal _ _ (Just _)) ->
-          error "Cabs_to_ail_effect.resolve_extraordinary_identifier (3)"
+          Utils.error "Cabs_to_ail_effect.resolve_extraordinary_identifier (3)"
       | Just (scope, Internal ident kind Nothing) ->
           Just (scope, (ident, kind))
     end
@@ -1529,7 +1530,7 @@ STD_ "§6.2.2#4" $
       | Just (_, Internal _ _ (Just _)) ->
           return Linkage_external
       | Just _ ->
-          error "determinate_linkage ==> resolved an previous registration with Nothing as linkage"
+          Utils.error "determinate_linkage ==> resolved an previous registration with Nothing as linkage"
       | Nothing ->
           return Linkage_external
     end
@@ -1551,7 +1552,7 @@ STD_ "§6.2.2#6" $
        || is_block_scope scope && is_object_kind kind && scs <> [SC_extern] then
       return Linkage_none
     else
-      error "[Cabs_to_ail_effect.determinate_linkage] unknown case"
+      Utils.error "[Cabs_to_ail_effect.determinate_linkage] unknown case"
 (* TODO: we need when-patterns in Lem *)
 (*
   match (scope, kind, List.delete SC_Thread_local storage_classes) with
@@ -1602,7 +1603,7 @@ let register_ordinary_identifier ident kind storage_classes =
   match kind with
     | OK_enum_constant ->
         (* internal_register_indentifier was improperly called *)
-        error (Loc.stringFromLocation (Loc.locOf ident) ^ "cabs_to_ail_effect.register_ordinary_identifier")
+        Utils.error (Loc.stringFromLocation (Loc.locOf ident) ^ "cabs_to_ail_effect.register_ordinary_identifier")
     | _ ->
         return ()
   end >>
@@ -1624,7 +1625,7 @@ let register_ordinary_identifier ident kind storage_classes =
                 ) >>
                 return sym
             | Nothing ->
-                error "TODO: is this possible? (register_ordinary_identifer, prev_link_opt = Nothing)"
+                Utils.error "TODO: is this possible? (register_ordinary_identifer, prev_link_opt = Nothing)"
           end
         (* TODO: need to check that the kind/link match up *)
       | Linkage_none ->
@@ -1636,7 +1637,7 @@ let register_ordinary_identifier ident kind storage_classes =
           end
       | Linkage_internal ->
           if Kind_ordinary kind <> prev_kind then
-            error "TODO: Cabs_to_ail_effect.register_ordinary_identifier, kind <> kind'"
+            Utils.error "TODO: Cabs_to_ail_effect.register_ordinary_identifier, kind <> kind'"
           else if Just link <> prev_link_opt then
             (* STD §6.2.2#7 *)
             undef (Loc.locOf ident) Undefined.UB008_multiple_linkage
@@ -1712,7 +1713,7 @@ let register_tag_definition loc tag_sym tag_decl =
           return ()
         else
           (* NOTE: this should have been caught as redefinition just earlier *)
-          error "cabs_to_ail_effect: register_tag_definition"
+          Utils.error "cabs_to_ail_effect: register_tag_definition"
     | _ ->
         return ()
   end >>
@@ -1764,7 +1765,7 @@ let get_anonymous_struct_or_union ty =
                 if isAnonymous then Just membrs else Nothing
               end
           | _ ->
-              error "Cabs_to_ail_effect.is_anonymous_struct_or_union, Struct -- Union_definition"
+              Utils.error "Cabs_to_ail_effect.is_anonymous_struct_or_union, Struct -- Union_definition"
         end
     | Ctype.Ctype _ (Ctype.Union tag_sym) ->
         resolve_tag_definition tag_sym >>= function
@@ -1773,7 +1774,7 @@ let get_anonymous_struct_or_union ty =
                 if isAnonymous then Just membrs else Nothing
               end
           | _ ->
-              error "Cabs_to_ail_effect.is_anonymous_struct_or_union, Union -- Struct_definition"
+              Utils.error "Cabs_to_ail_effect.is_anonymous_struct_or_union, Union -- Struct_definition"
         end
     | _ ->
         return Nothing
@@ -1930,7 +1931,7 @@ let fetch_object_declaration sym =
           | Just (loc, dur, isRegister, align_opt, qs, ty) ->
               return (false, loc, dur, isRegister, align_opt, qs, ty)
           | _ ->
-            error ("TODO: failed to fetch object declaration ==> " ^ show sym)
+            Utils.error ("TODO: failed to fetch object declaration ==> " ^ show sym)
         end
   end
 
@@ -1959,7 +1960,7 @@ let register_global_object_definition2 loc sym link gdef =
                       "  prev_ty: " ^ Pp.stringFromCtype_human Ctype.no_qualifiers prev_ty ^ "\n" ^
                       "  ty:      " ^ Pp.stringFromCtype_human Ctype.no_qualifiers ty
                     ) in
-                    error "[register_global_object_definition2] make_composite failed"
+                    Utils.error "[register_global_object_definition2] make_composite failed"
                 | Just ty' ->
                     do_update (Tentative loc_def ty')
               end
@@ -1972,7 +1973,7 @@ let register_global_object_definition2 loc sym link gdef =
                  tentative ones *)
               do_update gdef
           | (Definition _, _) ->
-              error "[Cabs_to_ail_effect.register_global_object_definition] - internal ERROR 1"
+              Utils.error "[Cabs_to_ail_effect.register_global_object_definition] - internal ERROR 1"
           | (ExternalDefinition _, ExternalDefinition _) ->
               match link with
                 | Linkage_internal ->
@@ -1985,10 +1986,10 @@ let register_global_object_definition2 loc sym link gdef =
                     ) in
                     undef loc Undefined.UB084
                 | Linkage_none ->
-                    error "[Cabs_to_ail_effect.register_global_object_definition] - internal ERROR 2"
+                    Utils.error "[Cabs_to_ail_effect.register_global_object_definition] - internal ERROR 2"
               end
           | (ExternalDefinition _, Definition _) ->
-              error "[Cabs_to_ail_effect.register_global_object_definition] - internal ERROR 3"
+              Utils.error "[Cabs_to_ail_effect.register_global_object_definition] - internal ERROR 3"
         end
   end
 
@@ -2232,7 +2233,7 @@ let register_external_object_declaration sym ((isTentative, loc, attrs, new_dur,
                     "prev_ty= " ^ Pp.stringFromCtype_human prev_qs prev_ty ^ "\n" ^
                     "new_ty= " ^ Pp.stringFromCtype_human new_qs new_ty
                   ) in
-                  error "WIP: register_external_object_declaration, make_composite failed"
+                  Utils.error "WIP: register_external_object_declaration, make_composite failed"
             end
           else
             return ()
@@ -2252,7 +2253,7 @@ let update_external_object_type sym ty =
   update_inner (fun st ->
     match Map.lookup sym st.external_object_declarations with
       | Nothing ->
-          error "[Cabs_to_ail_effect.update_external_object_type] called on an unregistered symbol"
+          Utils.error "[Cabs_to_ail_effect.update_external_object_type] called on an unregistered symbol"
       | Just (isTentative, loc, attrs, dur, is_register, align_opt, qs, _) ->
           <| st with external_object_declarations=
             Map.insert sym (isTentative, loc, attrs, dur, is_register, align_opt, qs, ty) st.external_object_declarations
@@ -2297,7 +2298,7 @@ let update_internal_object_type sym ty =
   update_inner (fun st ->
     match Map.lookup sym st.internal_object_declarations with
       | Nothing ->
-          error "[Cabs_to_ail_effect.update_internal_object_type] called on an unregistered symbol"
+          Utils.error "[Cabs_to_ail_effect.update_internal_object_type] called on an unregistered symbol"
       | Just (loc, dur, is_register, align_opt, qs, _) ->
           <| st with internal_object_declarations=
             Map.insert sym (loc, dur, is_register, align_opt, qs, ty) st.internal_object_declarations
@@ -2415,7 +2416,7 @@ let resolve_enum_constant sym =
     | Just e ->
         return e
     | Nothing ->
-        error "cabs_to_ail_effect.resolve_enum_constant"
+        Utils.error "cabs_to_ail_effect.resolve_enum_constant"
   end
 
 

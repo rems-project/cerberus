@@ -1,5 +1,6 @@
 (* TODO: A negative precision argument is taken as if the precision were omitted. *)
-open import Pervasives Utils Monadic_parsing
+open import Pervasives Monadic_parsing
+import Utils
 import String_extra Errors AilTypesAux Core Core_aux Ctype Mem Mem_aux Float
 import Decode Implementation Undefined
 
@@ -286,7 +287,7 @@ end
 
 val applyFlagsAndPadding: bool -> flags -> maybe field_width -> list char -> list char
 let applyFlagsAndPadding isSignedConversion fs fw_opt str =
-  error "TODO: WIP"
+  Utils.error "TODO: WIP"
 
 
 
@@ -309,7 +310,7 @@ let charFromDigit useUpper = function
   | 14 -> if useUpper then #'E' else #'e'
   | 15 -> if useUpper then #'F' else #'f'
   | _ ->
-      error "Formatted.charFromDigit, the second argument should be in {0..15}"
+      Utils.error "Formatted.charFromDigit, the second argument should be in {0..15}"
 end
 
 
@@ -323,7 +324,7 @@ let rec showNonNegativeWithBasis_aux acc useUpper b n =
 val showNonNegativeWithBasis: bool -> natural -> natural -> list char
 let showNonNegativeWithBasis useUpper b n =
   if n < 0 then
-    error "showNonNegativeWithBasis expects an non-negative integer"
+    Utils.error "showNonNegativeWithBasis expects an non-negative integer"
   else
     showNonNegativeWithBasis_aux [] useUpper b n
 
@@ -358,7 +359,7 @@ let rec load_character_array_aux loc elem_ty ptrval prec_n_opt acc =
             "load_character_array_aux ==> " ^ Mem.stringFromMem_value mval
         ) in
         Mem.case_mem_value mval
-          (fun _ -> error "Formatted.load_character_array, unspecified")
+          (fun _ -> Utils.error "Formatted.load_character_array, unspecified")
           (fun ity ival ->
             let n = Mem.integer_of_integer_value ival in
             if n = 0 then
@@ -369,11 +370,11 @@ let rec load_character_array_aux loc elem_ty ptrval prec_n_opt acc =
                 (fun ptrval' ->
                   load_character_array_aux loc elem_ty ptrval' prec_n_opt' ((Decode.encode_character_constant n) :: acc))
           )
-          (fun _ _ -> error "Formatted.load_character_array, found a float")
-          (fun _ ptrval -> error ("Formatted.load_character_array, found a pointer ==> " ^ stringFromPointerValue false ptrval))
-          (fun _ -> error "Formatted.load_character_array, found an array")
-          (fun _ _ -> error "Formatted.load_character_array, found a struct")
-          (fun _ _ -> error "Formatted.load_character_array, found a union")
+          (fun _ _ -> Utils.error "Formatted.load_character_array, found a float")
+          (fun _ ptrval -> Utils.error ("Formatted.load_character_array, found a pointer ==> " ^ stringFromPointerValue false ptrval))
+          (fun _ -> Utils.error "Formatted.load_character_array, found an array")
+          (fun _ _ -> Utils.error "Formatted.load_character_array, found a struct")
+          (fun _ _ -> Utils.error "Formatted.load_character_array, found a union")
       )
   end
 val load_character_array: Loc.t -> Ctype.ctype -> Mem.pointer_value -> maybe nat -> Mem.memM (list char)
@@ -418,7 +419,7 @@ let convert loc impl eval_conv prec_opt lm_opt cspec flags args =
     | Just (P_num z) ->
         z
     | Just (P_asterisk) ->
-        error "TODO: Formatted.convert, * prec" (* TODO *)
+        Utils.error "TODO: Formatted.convert, * prec" (* TODO *)
     | Nothing ->
         1
   end in
@@ -461,7 +462,7 @@ let convert loc impl eval_conv prec_opt lm_opt cspec flags args =
                     | Right (U.Defined (Core.Vloaded (Core.LVunspecified _))) ->
                         Mem.return $ Right (U.return (false, [#'U'; #'N'; #'S'; #'P'; #'E'; #'C'], args'))
                     | Right (U.Defined cval) ->
-                        error ("WIP: convert --> not an integer ==> " ^ Pp.stringFromCore_value cval)
+                        Utils.error ("WIP: convert --> not an integer ==> " ^ Pp.stringFromCore_value cval)
                     | Right (U.Error loc str) ->
                         Mem.return (Right (U.Error loc str))
                     | Right (U.Undef loc ubs) ->
@@ -488,7 +489,7 @@ let convert loc impl eval_conv prec_opt lm_opt cspec flags args =
                             cont_floating
                         , args'))
                     | _ ->
-                        error "Formatted.aux should only be called on a loaded(arimetic value)"
+                        Utils.error "Formatted.aux should only be called on a loaded(arimetic value)"
                   end
             end
     end in
@@ -568,7 +569,7 @@ let convert loc impl eval_conv prec_opt lm_opt cspec flags args =
             | Just (P_num z) ->
               z
             | Just (P_asterisk) ->
-                error "TODO: Formatted.convert, * prec" (* TODO *)
+                Utils.error "TODO: Formatted.convert, * prec" (* TODO *)
             | Nothing ->
                 (* STD §7.21.6.1#8 *)
                 6
@@ -595,7 +596,7 @@ let convert loc impl eval_conv prec_opt lm_opt cspec flags args =
         (* see (§7.21.6.1#8 c) *)
         match lm_opt with
           | Just LM_l ->
-              (* wint_t *) error "NOT YET SUPPORTED: %lc"
+              (* wint_t *) Utils.error "NOT YET SUPPORTED: %lc"
           | Just _ ->
               Mem.return (Right (U.undef loc [U.DUMMY "TODO_find_quote_printf_CS_c"]))
           | Nothing ->
@@ -607,7 +608,7 @@ let convert loc impl eval_conv prec_opt lm_opt cspec flags args =
         (* TODO: I don't like it ==> should rewrite it *)
         match lm_opt with
           | Just _ ->
-              error "WIP: Formatted.convert, CS_s with length modifier"
+              Utils.error "WIP: Formatted.convert, CS_s with length modifier"
           | Nothing ->
               match args with
                 | [] ->
@@ -627,7 +628,7 @@ let convert loc impl eval_conv prec_opt lm_opt cspec flags args =
                         | Just (P_num z) ->
                             Just z
                         | Just (P_asterisk) ->
-                            error "TODO(2): Formatted.convert, * prec" (* TODO *)
+                            Utils.error "TODO(2): Formatted.convert, * prec" (* TODO *)
                         | Nothing ->
                             Nothing
                       end in
@@ -639,10 +640,10 @@ let convert loc impl eval_conv prec_opt lm_opt cspec flags args =
                               load_character_array loc ref_ty ptrval prec >>= fun chars ->
                               Mem.return (Right (U.Defined (false, chars, args')))
                           | Nothing ->
-                              error "WIP[error message], Formatted => CS_s, didn't load a pointer"
+                              Utils.error "WIP[error message], Formatted => CS_s, didn't load a pointer"
                         end
                 | (ty, pe) :: _ ->
-                    error ("WIP, Formatted => CS_s, ty <> Pointer ==> " ^
+                    Utils.error ("WIP, Formatted => CS_s, ty <> Pointer ==> " ^
                            stringFromPair Pp.stringFromCtype Pp.stringFromMem_mem_value (ty, Mem.pointer_mval ty pe) )
               end
         end
@@ -658,7 +659,7 @@ let convert loc impl eval_conv prec_opt lm_opt cspec flags args =
                     Right (U.Defined (false, String.toCharList (stringFromPointerValue flags.flag_hash ptrval), args'))
                   )
               | Nothing ->
-                  error "WIP[error message], Formatted => CS_p, didn't load a pointer"
+                  Utils.error "WIP[error message], Formatted => CS_p, didn't load a pointer"
             end in
         let do_illtyped =
           Mem.return begin
@@ -680,7 +681,7 @@ let convert loc impl eval_conv prec_opt lm_opt cspec flags args =
               do_illtyped
         end
     | CS_n ->
-        error "WIP: Formatted.convert, CS_n"
+        Utils.error "WIP: Formatted.convert, CS_n"
     | CS_percent ->
         (* TODO: it seems that if there is a length, modif, flags, precision, ... it is undefined behaviour .... *)
         Mem.return (
@@ -731,7 +732,7 @@ let rec printf_aux loc impl eval_conv acc fs ty_ptrvals =
                       else
                         expanded
                   | Just FW_asterisk ->
-                      error "TODO: formatted.lem 6"
+                      Utils.error "TODO: formatted.lem 6"
                 end in
                 printf_aux loc impl eval_conv (acc ++ justified) fs ty_ptrvals'
           | Right (U.Error loc str) ->
@@ -796,7 +797,7 @@ let vsnprintf loc impl eval_conv s_ptrval n_ival frmt ap_idx =
               store_chars_in_array impl true s_ptrval cs' >>= fun () ->
               Mem.return (Right (U.return (integerFromNat (List.length cs'))))
           | _ ->
-              error "TODO: snprintf()"
+              Utils.error "TODO: snprintf()"
         end
     | _ ->
         Mem.return $

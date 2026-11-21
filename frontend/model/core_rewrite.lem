@@ -1,6 +1,7 @@
 open import Pervasives
 
-open import Utils Core Core_aux Ctype
+open import Core Core_aux Ctype
+import Utils
 import Symbol Mem Mem_common
 
 import Pp
@@ -1477,7 +1478,7 @@ let rewrite_pexpr pexpr =
 
 
 let rewrite_expr expr =
-  ((* simpl_case -| *) pure_propagation2 -| flatten_seqs) expr
+  ((* simpl_case -| *) fun z -> pure_propagation2 (flatten_seqs z)) expr
 (*
   (pure_propagation2 -| remove_conv_int -| flatten_seqs -|
    (* remove_dead -| remove_seqs -| remove_unseqs -| flatten_seqs -| *) remove_skips -|

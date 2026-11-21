@@ -1,12 +1,12 @@
 open import Pervasives
 
 import Symbol AilTypesAux
-open import Utils Ctype
-import Map_extra
+open import Ctype
+import Utils Map_extra
 
 val get_membersDefs: Ctype.tag_definitions -> Symbol.sym -> tag_definition
 let get_membersDefs tagDefs tag_sym =
-  snd (fromJust ("Ctype_aux.get_membersDefs[" ^ show tag_sym ^ "]") (Map.lookup tag_sym tagDefs))
+  snd (Utils.fromJust ("Ctype_aux.get_membersDefs[" ^ show tag_sym ^ "]") (Map.lookup tag_sym tagDefs))
 
 val get_structDef:
   Ctype.tag_definitions ->
@@ -18,11 +18,15 @@ let get_structDef tagDefs tag_sym =
     | Just (_, StructDef xs flexible_opt) ->
         (xs, flexible_opt)
     | Just _ ->
-        error ("Core_type.aux.get_structDef_with_tagDefs (" ^ show tag_sym ^
-               "): found a union definition instead of a struct")
+        Utils.error (
+          "Core_type.aux.get_structDef_with_tagDefs (" ^ show tag_sym ^
+          "): found a union definition instead of a struct"
+        )
     | Nothing ->
-        error ("Core_type.aux.get_structDef_with_tagDefs (" ^ show tag_sym ^
-               "): couldn't find a struct/union definition")
+        Utils.error (
+          "Core_type.aux.get_structDef_with_tagDefs (" ^ show tag_sym ^
+          "): couldn't find a struct/union definition"
+        )
   end
 
 val get_unionDef:
@@ -33,16 +37,22 @@ val get_unionDef:
 let get_unionDef tagDefs tag_sym =
   match Map.lookup tag_sym tagDefs with
     | Just (_, UnionDef []) ->
-        error ("Core_type.aux.get_unionDef (" ^ show tag_sym ^
-               "): found an empty union definition")
+        Utils.error (
+          "Core_type.aux.get_unionDef (" ^ show tag_sym ^
+          "): found an empty union definition"
+        )
     | Just (_, UnionDef (x::xs)) ->
         (x, xs)
     | Just _ ->
-        error ("Core_type.aux.get_unionDef (" ^ show tag_sym ^
-               "): found a struct definition instead of a union")
+        Utils.error (
+          "Core_type.aux.get_unionDef (" ^ show tag_sym ^
+          "): found a struct definition instead of a union"
+        )
     | Nothing ->
-        error ("Core_type.aux.get_unionDef (" ^ show tag_sym ^
-               "): couldn't find a struct/union definition")
+        Utils.error (
+          "Core_type.aux.get_unionDef (" ^ show tag_sym ^
+          "): couldn't find a struct/union definition"
+        )
   end
 
 
@@ -99,7 +109,7 @@ let rec are_compatible_aux impl ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1)
               | (Symbol.Symbol _ _ (Symbol.SD_Id tag_str1), Symbol.Symbol _ _ (Symbol.SD_Id tag_str2)) ->
                   (tag_str1, tag_str2)
               | _ ->
-                  error "Ctype_aux.are_compatible_aux: failed to destruct a struct tag"
+                  Utils.error "Ctype_aux.are_compatible_aux: failed to destruct a struct tag"
             end in
           if tag_str1 = tag_str2 then
             match (Map.lookup tag1 tagDefs1, Map.lookup tag2 tagDefs2) with
@@ -126,7 +136,7 @@ let rec are_compatible_aux impl ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1)
                     end
 
               | _ ->
-                  error "Ctype_aux.are_compatible_aux: failed to lookup a struct definition"
+                  Utils.error "Ctype_aux.are_compatible_aux: failed to lookup a struct definition"
             end
           else
             false
@@ -141,7 +151,7 @@ let rec are_compatible_aux impl ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1)
               | (Symbol.Symbol _ _ (Symbol.SD_Id tag_str1), Symbol.Symbol _ _ (Symbol.SD_Id tag_str2)) ->
                   (tag_str1, tag_str2)
               | _ ->
-                  error "Ctype_aux.are_compatible_aux: failed to destruct a union tags"
+                  Utils.error "Ctype_aux.are_compatible_aux: failed to destruct a union tags"
             end in
           if tag_str1 = tag_str2 then
             match (Map.lookup tag1 tagDefs1, Map.lookup tag2 tagDefs2) with
@@ -159,7 +169,7 @@ let rec are_compatible_aux impl ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1)
                       ident1 = ident2 && are_compatible_aux (qs1, ty1) (qs2, ty2)
                     ) (List.zip xs1 xs2)
               | _ ->
-                  error "Ctype_aux.are_compatible_aux: failed to lookup a union definition"
+                  Utils.error "Ctype_aux.are_compatible_aux: failed to lookup a union definition"
             end
           else
             false

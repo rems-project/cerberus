@@ -1,4 +1,5 @@
-open import Pervasives Utils Loc String_extra Num
+open import Pervasives Loc String_extra Num
+import Utils
 
 import Config State Undefined Translation_effect Loc List_extra
 open import Translation_aux
@@ -41,7 +42,7 @@ let force_core_object_type_of_ctype ty =
     | Just oTy ->
         oTy
     | (*BISECT-IGNORE*) Nothing ->
-        error "Translation.force_core_object_type_of_ctype: Nothing"
+        Utils.error "Translation.force_core_object_type_of_ctype: Nothing"
   end
 
 
@@ -68,7 +69,7 @@ let with_wrapI_or_catch_exceptional_condition int_impl result_ty iop
           | Just default_pe ->
               default_pe
           | Nothing ->
-              error "Translation.with_wrapI_or_catch_exceptional_condition: result_ty is not an integer type, but given no default_pe"
+              Utils.error "Translation.with_wrapI_or_catch_exceptional_condition: result_ty is not an integer type, but given no default_pe"
         end
   end
 
@@ -154,7 +155,7 @@ let mkTestExpression conf impls op (A.AnnotatedExpression gty annots _ _ as a_ex
   let scalar_class = match classify_scalar ty with
     | Just x -> x
     | Nothing ->
-        error "[Translation.mkTestExpression] must be called on scalar expression"
+        Utils.error "[Translation.mkTestExpression] must be called on scalar expression"
   end in
   let zero_e = zeroAil_tau loc ty scalar_class in
   A.AnnotatedExpression gtc annots loc (A.AilEbinary a_expr bop zero_e)
@@ -192,10 +193,10 @@ let translate_memory_order (A.AnnotatedExpression _ _ _ expr as a_expr) =
         match Builtins.decode_memory_order (natFromInteger n) with
           | Just mo -> mo
           | Nothing ->
-              error ("Translation.translate_memory_order: " ^ show n)
+              Utils.error ("Translation.translate_memory_order: " ^ show n)
         end
     | (*BISECT-IGNORE*) _ ->
-        error ("Translation.translate_memory_order: " ^ Pp.stringFromAil_expression a_expr)
+        Utils.error ("Translation.translate_memory_order: " ^ Pp.stringFromAil_expression a_expr)
   end
 
 
@@ -215,10 +216,10 @@ let translate_linux_memory_order (A.AnnotatedExpression _ _ _ expr as a_expr) =
           | 8 -> Linux.RcuUnlock
           | 9 -> Linux.SyncRcu
           | (*BISECT-IGNORE*) _ ->
-              error ("Translation.translate_linux_memory_order: " ^ show n)
+              Utils.error ("Translation.translate_linux_memory_order: " ^ show n)
         end
     | (*BISECT-IGNORE*) _ ->
-        error ("Translation.translate_linux_memory_order: " ^ Pp.stringFromAil_expression a_expr)
+        Utils.error ("Translation.translate_linux_memory_order: " ^ Pp.stringFromAil_expression a_expr)
   end
 
 
@@ -294,8 +295,10 @@ let translate_function_designator translate_expr stdlib (A.AnnotatedExpression _
         end in
         E.return (Caux.mk_pure_e fid_pe)
     | (*BISECT-IGNORE*) _ ->
-        error ("[Translation.translate_function_designator] wildcard case ==> " ^
-               Pp.stringFromAil_expression a_expr ^ " and type= " ^ Pp.stringFromCtype_human Ctype.no_qualifiers ty)
+        Utils.error (
+          "[Translation.translate_function_designator] wildcard case ==> " ^
+          Pp.stringFromAil_expression a_expr ^ " and type= " ^ Pp.stringFromCtype_human Ctype.no_qualifiers ty
+        )
   end
 
 
@@ -414,7 +417,7 @@ let translate_div_mod_operator loc translate_expr usual_arithmetic_conversion st
         , C.OpRem_t
         , C.IOpRem_t )
     | (*BISECT-IGNORE*) _ ->
-        error "[Translation.translate_div_mod_operator], 'aop' must be Div or Mod"
+        Utils.error "[Translation.translate_div_mod_operator], 'aop' must be Div or Mod"
   end in
   (* NOTE: we don't use a Core let because this can't be factorised with the
      operand of `is_representable()` when the operator is Mod *)
@@ -503,7 +506,7 @@ let translate_relational_operator translate_expr usual_arithmetic_conversion res
     | A.Le -> C.OpLe
     | A.Ge -> C.OpGe
     | (*BISECT-IGNORE*) _ ->
-        error "[Translation.translate_relational_operator], 'bop' must be relational"
+        Utils.error "[Translation.translate_relational_operator], 'bop' must be relational"
   end in
   E.return begin
     Caux.add_std "§6.5.8" (
@@ -529,7 +532,7 @@ else
                   | A.Gt -> Mem_common.PtrGt
                   | A.Le -> Mem_common.PtrLe
                   | A.Ge -> Mem_common.PtrGe
-                  | (*BISECT-IGNORE*) _ -> error "[Translation.translate_relational_operator], 'bop' must be relational"
+                  | (*BISECT-IGNORE*) _ -> Utils.error "[Translation.translate_relational_operator], 'bop' must be relational"
                 end in
                 Caux.mk_wseq_e memop_wrp.E.sym_pat (C.Expr [] (C.Ememop memop [obj1_wrp.E.sym_pe; obj2_wrp.E.sym_pe])) (
                   Caux.add_std "§6.5.8#6" (
@@ -578,7 +581,7 @@ if    Aaux.is_null_pointer_constant e1 && AilTypesAux.is_pointer (ctype_of e2)
     | A.Eq -> Mem_common.PtrEq
     | A.Ne -> Mem_common.PtrNe
     | (*BISECT-IGNORE*) _ ->
-        error "[Translation.translate_equality_operator_aux], 'bop' must be an equality operator"
+        Utils.error "[Translation.translate_equality_operator_aux], 'bop' must be an equality operator"
   end in
   E.return begin
     Caux.mk_wseq_e e_wrp.E.sym_pat core_e begin
@@ -614,7 +617,7 @@ if AilTypesAux.is_arithmetic (ctype_of e1) && AilTypesAux.is_arithmetic (ctype_o
     | A.Eq -> Caux.mk_op_pe C.OpEq
     | A.Ne -> fun x y -> Caux.mk_not_pe (Caux.mk_op_pe C.OpEq x y)
     | (*BISECT-IGNORE*) _ ->
-        error "[Translation.translate_equality_operator], 'bop' must be an equality operator"
+        Utils.error "[Translation.translate_equality_operator], 'bop' must be an equality operator"
   end in
       Caux.mk_pure_e begin
         Caux.mk_case_pe (Caux.mk_pair_pe e1_wrp.E.sym_pe e2_wrp.E.sym_pe)
@@ -636,7 +639,7 @@ else (* both operand have pointer type *)
   | A.Eq -> Mem_common.PtrEq
   | A.Ne -> Mem_common.PtrNe
   | (*BISECT-IGNORE*) _ ->
-      error "[Translation.translate_equality_operator], 'bop' must be an equality operator"
+      Utils.error "[Translation.translate_equality_operator], 'bop' must be an equality operator"
   end in
      (* NOTE: our modelling of ptr <-> ptr casting is the identity,
               so nothing is done here for (§6.5.9#5 sentence 3) *)
@@ -687,7 +690,7 @@ let translate_bitwise_operator loc translate_expr usual_arithmetic_conversion st
     | A.Bxor -> ("§6.5.11", (fun ty pe1 pe2 -> C.Pexpr [] () (C.PEctor C.CivXOR [Caux.mk_ail_ctype_pe ty; pe1; pe2])))
     | A.Bor  -> ("§6.5.12", (fun ty pe1 pe2 -> C.Pexpr [] () (C.PEctor C.CivOR  [Caux.mk_ail_ctype_pe ty; pe1; pe2])))
     | (*BISECT-IGNORE*) _ ->
-        error "[Translation.translate_bitwise_operator], 'bop' must be a bitwise operator"
+        Utils.error "[Translation.translate_bitwise_operator], 'bop' must be a bitwise operator"
   end in
   E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_integer) >>= fun e1_wrp   ->
   E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_integer) >>= fun e2_wrp   ->
@@ -746,7 +749,7 @@ let translate_postfix loc translate_expr stdlib result_ty op e =
       | A.PostfixDecr ->
           ("#3", C.OpSub, C.IOpSub, 0 - 1)
       | (*BISECT-IGNORE*) _ ->
-          error "[Translation.translate_postfix], 'op' must be a postfix operator"
+          Utils.error "[Translation.translate_postfix], 'op' must be a postfix operator"
     end in
   let std_sentence_n (n: nat) = "§6.5.2.4" ^ std_para ^ ", sentence " ^ show n in
   (* STD §6.5.2.4 *)
@@ -762,7 +765,7 @@ let translate_postfix loc translate_expr stdlib result_ty op e =
     if conf.Config.no_seq_rmw then
       (* TODO: compatibility mode for Cn, until SeqRMW is supported *)
       if with_forward then
-        error "TODO: Core_aux.seq_rmw (comptability mode) with_forward"
+        Utils.error "TODO: Core_aux.seq_rmw (comptability mode) with_forward"
       else
         Caux.mk_wseq_e (Caux.mk_sym_pat sym (*TODO*)(C.BTy_loaded oTy))
           (Caux.pload loc ty x Cmm.NA)
@@ -795,7 +798,7 @@ match Ctype.unatomic_ ty with
                           pe in
                       let core_postfix = Caux.mk_op_pe core_op obj_wrp.E.sym_pe (Caux.mk_integer_pe 1) in
                       let promoted_ty =
-                        fromJust "Translation.translate_postfix promotion"
+                        Utils.fromJust "Translation.translate_postfix promotion"
                           (AilTypesAux.promotion int_impl (ctype_of e)) in
                       let promoted_e = stdlib.mkcall_conv_int promoted_ty obj_wrp.E.sym_pe in
                       stdlib.mkcall_conv_int result_ty begin
@@ -838,7 +841,7 @@ if conf.Config.is_CHERI then
                         Caux.mk_wseq_e (Caux.mk_empty_pat C.BTy_unit)
                           begin
                             C.Expr [Annot.Astd (std_sentence_n 4)]
-                              (C.Eaction (C.Paction C.Neg (C.Action loc default (C.Store false(* not locking *) core_ty_e lvalue_wrp.E.sym_pe (Caux.mk_specified_pe shift_wrp.E.sym_pe) Cmm.NA))))
+                              (C.Eaction (C.Paction C.Neg (C.Action loc Utils.default (C.Store false(* not locking *) core_ty_e lvalue_wrp.E.sym_pe (Caux.mk_specified_pe shift_wrp.E.sym_pe) Cmm.NA))))
                           end
                           (Caux.mk_pure_e load_wrp.E.sym_pe)
                       end )
@@ -1068,7 +1071,7 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
   E.foldlM (fun (rev_arg_tys, rev_arg_ty_pes, rev_variadic_core_creates) (arg_ty, arg_is_null, arg_sym_pe) ->
     let (conv_ty, conv_value) =
       if AilTypesAux.is_integer arg_ty then
-        let prom_ty = fromJust "translation: default arguments promotion" (AilTypesAux.promotion int_impl arg_ty) in
+        let prom_ty = Utils.fromJust "translation: default arguments promotion" (AilTypesAux.promotion int_impl arg_ty) in
         (prom_ty, stdlib.mkcall_conv_loaded_int prom_ty arg_sym_pe)
       else if AilTypesAux.is_floating arg_ty then
         (Ctype.Ctype [] (Ctype.Basic (Ctype.Floating (Ctype.RealFloating Ctype.Double))), arg_sym_pe)
@@ -1458,7 +1461,7 @@ let translate_atomic_explicit loc translate_expr atomic_op args =
             end
         end
     | (*BISECT-IGNORE*) _ ->
-        error "Translation.translate_explicit_atomic"
+        Utils.error "Translation.translate_explicit_atomic"
   end
 
 
@@ -1599,7 +1602,7 @@ let rec translate_expression translate_block_opt is_used ctx variadic_env stdlib
         false
   end in
   let integer_promotion_and_type (ty: Ctype.ctype) : (C.pexpr -> C.pexpr) * Ctype.integerType =
-    let promoted_ty = fromJust "Translation_aux.integer_promotion" (AilTypesAux.promotion int_impl ty) in
+    let promoted_ty = Utils.fromJust "Translation_aux.integer_promotion" (AilTypesAux.promotion int_impl ty) in
     let promoted_ity = match promoted_ty with
       | Ctype.Ctype _ (Ctype.Basic (Ctype.Integer ity)) -> ity
       | _ -> Assert_extra.failwith "impossible"
@@ -1632,7 +1635,7 @@ let rec translate_expression translate_block_opt is_used ctx variadic_env stdlib
                 let ity = AilTypesAux.usual_arithmetic_integer int_impl ity1 ity2 in
                 (mk_conv_int ity e1, mk_conv_int ity e2)
             | _ ->
-                error "Translation.usual_arithmetic_conversion: not (integer vs integer)"
+                Utils.error "Translation.usual_arithmetic_conversion: not (integer vs integer)"
           end
       end in
   let usual_arithmetic_conversion = usual_arithmetic_conversion_aux false in
@@ -2086,7 +2089,7 @@ else if AilTypesAux.is_arithmetic cast_ty && AilTypesAux.is_arithmetic e_ty then
 
 else if AilTypesAux.is_pointer cast_ty && AilTypesAux.is_arithmetic e_ty then
             (* making a pointer from an integer *)
-              let ref_ty = fromJust "Translation.translate_expression, AilEcast 1" (AilTypesAux.referenced_type cast_ty) in
+              let ref_ty = Utils.fromJust "Translation.translate_expression, AilEcast 1" (AilTypesAux.referenced_type cast_ty) in
               Caux.mk_wseq_e e_wrp.E.sym_pat core_e (
                 Caux.mk_case_e e_wrp.E.sym_pe
                   [ ( Caux.mk_specified_pat obj_wrp.E.sym_pat
@@ -2104,7 +2107,7 @@ else if AilTypesAux.is_arithmetic cast_ty && AilTypesAux.is_pointer e_ty then
                 (* STD §6.3.1.2#1 *)
                 Caux.mk_wseq_e e_wrp.E.sym_pat core_e (stdlib.mkproc_loaded_pointer_to_Bool e_wrp.E.sym_pe)
               else
-                let ref_ty = fromJust "Translation.translate_expression, AilEcast 2" (AilTypesAux.referenced_type e_ty) in
+                let ref_ty = Utils.fromJust "Translation.translate_expression, AilEcast 2" (AilTypesAux.referenced_type e_ty) in
                 Caux.mk_wseq_e e_wrp.E.sym_pat core_e (
                     Caux.mk_case_e e_wrp.E.sym_pe
                       [ ( Caux.mk_specified_pat obj_wrp.E.sym_pat
@@ -2169,7 +2172,7 @@ else (* pointer <-> pointer cast *)
                             Caux.mk_pure_e ub_pe ) ]
                     end
                 | _ ->
-                    error "Translation AilEcast, ptr vs ptr: just should be impossible"
+                    Utils.error "Translation AilEcast, ptr vs ptr: just should be impossible"
               end
             )
       
@@ -2572,7 +2575,7 @@ end
                 (Caux.add_std "§6.5.16#3, sentence 5" (Caux.mk_unseq_e [core_e1; core_e2])) begin
                   Caux.mk_wseq_e (Caux.mk_empty_pat C.BTy_unit)
                     (C.Expr [Annot.Astd "§6.5.16.1#2, store"] (
-                      C.Eaction (C.Paction C.Neg (C.Action loc default (C.Store false(* not locking *) core_ty_pe1 object_pe stored_pe mo)))
+                      C.Eaction (C.Paction C.Neg (C.Action loc Utils.default (C.Store false(* not locking *) core_ty_pe1 object_pe stored_pe mo)))
                     ))
                     (Caux.mk_pure_e stored_pe)
               end
@@ -2867,7 +2870,7 @@ end
                   Caux.mk_wseq_e (Caux.mk_tuple_pat pat_acc) (Caux.add_std "§6.7.9#23" (Caux.mk_unseq_e core_e_acc))
               | _ ->
                   (* this is not possible (the Ail would be illformed) *)
-                  error "AilEarray"
+                  Utils.error "AilEarray"
             end
             begin
               Caux.mk_pure_e (Caux.mk_specified_pe (Caux.mk_array_pe (List.reverse rev_pes)))
@@ -2884,14 +2887,14 @@ end
           E.foldlM (fun (acc, (pat_acc, core_e_acc)) (ident, e_opt) ->
             match e_opt with
               | Just e ->
-                  let (_, _, _, memb_ty) = fromJust "Translation.translate_expression, AilEstruct 2" (List.lookup ident ident_tys) in
+                  let (_, _, _, memb_ty) = Utils.fromJust "Translation.translate_expression, AilEstruct 2" (List.lookup ident ident_tys) in
                   translate_assignment_conversion self stdlib memb_ty e >>= fun (conv_oTy, core_e, mk_conv_pe) ->
                   E.wrapped_fresh_symbol (C.BTy_loaded conv_oTy)       >>= fun e_wrp                          ->
                   E.return
                     ( (ident, mk_conv_pe e_wrp.E.sym_pe) :: acc
                     , (e_wrp.E.sym_pat :: pat_acc, core_e :: core_e_acc) )
               | Nothing ->
-                  let (_, _, _, ty) = fromJust "Translation.translate_expression, AilEstruct 3" (List.lookup ident ident_tys) in
+                  let (_, _, _, ty) = Utils.fromJust "Translation.translate_expression, AilEstruct 3" (List.lookup ident ident_tys) in
                   E.return
                     ( (ident, Caux.mk_unspecified_pe ty) :: acc
                     , (pat_acc, core_e_acc) )
@@ -2906,7 +2909,7 @@ end
                   Caux.mk_wseq_e (Caux.mk_tuple_pat pat_acc) (Caux.add_std "§6.7.9#23" (Caux.mk_unseq_e core_e_acc))
               | _ ->
                   (* this is not possible (the Ail would be illformed) *)
-                  error "AilEstruct"
+                  Utils.error "AilEstruct"
             end
             begin
               Caux.mk_pure_e (Caux.mk_specified_pe (Caux.mk_struct_pe tag_sym (List.reverse core_xs_rev)))
@@ -3135,7 +3138,7 @@ end
           match variadic_env with
             | (Just var_sym, Just last_sym) -> (var_sym, last_sym)
             | _ ->
-              error (Loc.stringFromLocation (Loc.locOf a_expr) ^ ": va_start not in a variadic function")
+              Utils.error (Loc.stringFromLocation (Loc.locOf a_expr) ^ ": va_start not in a variadic function")
             end in
           E.wrapped_fresh_symbol (C.BTy_object C.OTy_integer) >>= fun va_wrp ->
           E.return begin
@@ -3143,7 +3146,7 @@ end
               Caux.mk_sseq_e va_wrp.E.sym_pat (C.Expr [] (C.Ememop Mem_common.Va_start [Caux.mk_sym_pe variadic_sym]))
                 (Caux.mk_pure_e (Caux.mk_specified_pe va_wrp.E.sym_pe))
             else
-              error ((Loc.stringFromLocation (Loc.locOf a_expr)) ^ " : " ^ show last_sym ^ " is not the last argument") (* it should be UB I think *)
+              Utils.error ((Loc.stringFromLocation (Loc.locOf a_expr)) ^ " : " ^ show last_sym ^ " is not the last argument") (* it should be UB I think *)
           end
       
       | A.AilEva_copy _ e ->
@@ -3235,7 +3238,7 @@ else (* is_pointer *)
 
       | A.AilEreg_load r ->
           (* this is not yet emitted by the frontend *)
-          error "TODO: translation of AilEreg_load"
+          Utils.error "TODO: translation of AilEreg_load"
 
       | A.AilErvalue e ->
           let mo =
@@ -3315,7 +3318,7 @@ else
           end
 
       | A.AilEinvalid _ _ ->
-          error "Translation called on Ail program with an invalid node"
+          Utils.error "Translation called on Ail program with an invalid node"
     end
 
 
@@ -3394,7 +3397,7 @@ let rec collect_switch_content_aux stmt =
           collect_switch_content_aux s
         else
           (* the frontend should catch this *)
-          error "Translation found a GNU case with empty range"
+          Utils.error "Translation found a GNU case with empty range"
     | A.AilSdefault s ->
         register_default >>= fun () ->
         collect_switch_content_aux s
@@ -3811,7 +3814,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
     translate_stmt stdlib tagDefs f <| env with case_labs=   case_labs;
                                                 default_lab= default_lab |>
   in
-  (Caux.add_loc loc -| Caux.add_stmt -| Caux.add_attrs stmt.A.attrs) <$>
+  (fun z -> Caux.add_loc loc (Caux.add_stmt (Caux.add_attrs stmt.A.attrs z))) <$>
   match stmt.A.node with
     | A.AilSskip ->
         E.return Caux.mk_skip_e
@@ -4029,11 +4032,11 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
     
     | (*BISECT-IGNORE*) A.AilSbreak ->
         (* erase_loop_control must be called first, so this case is impossible. *)
-        error "Translation.translate_stmt, found a break"
+        Utils.error "Translation.translate_stmt, found a break"
     
     | (*BISECT-IGNORE*) A.AilScontinue ->
         (* erase_loop_control must be called first, so this case is impossible. *)
-        error "Translation.translate_stmt, found a continue"
+        Utils.error "Translation.translate_stmt, found a continue"
     
     | A.AilSreturnVoid ->
         E.get_visible_objects >>= fun visible_syms ->
@@ -4110,7 +4113,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
         E.wrapped_fresh_symbol (C.BTy_object oTy) >>= fun promoted_wrp ->
         let promoted_pe =
           Caux.mk_std_pe "§6.8.4.2#5, sentence 1" (
-            stdlib.mkcall_conv_int (fromJust "Translation.translate_stmt: switch expr promotion"
+            stdlib.mkcall_conv_int (Utils.fromJust "Translation.translate_stmt: switch expr promotion"
               (AilTypesAux.promotion int_impl (ctype_of e))
             ) control_wrp.E.sym_pe
           ) in
@@ -4194,7 +4197,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
           | Just lab ->
               E.return (Caux.mk_save_e_ [Annot.Alabel (Annot.LAcase)] (lab, C.BTy_unit) visible_pes core_s)
           | (*BISECT-IGNORE*) Nothing ->
-              error "Translation.translate_stmt: case label not found."
+              Utils.error "Translation.translate_stmt: case label not found."
         end
 
     | A.AilScase_rangeGNU n1 n2 s ->
@@ -4208,7 +4211,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
           | Just lab ->
               E.return (Caux.mk_save_e_ [Annot.Alabel (Annot.LAcase)] (lab, C.BTy_unit) visible_pes core_s)
           | (*BISECT-IGNORE*) Nothing ->
-              error "Translation.translate_stmt: case label not found."
+              Utils.error "Translation.translate_stmt: case label not found."
         end
     
     | A.AilSdefault s ->
@@ -4222,7 +4225,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
           | Just lab ->
               E.return (Caux.mk_save_e_ [Annot.Alabel (Annot.LAdefault)] (lab, C.BTy_unit) visible_pes core_s)
           | (*BISECT-IGNORE*) Nothing ->
-              error "Translation.translate_stmt: default label not found."
+              Utils.error "Translation.translate_stmt: default label not found."
         end
     
     | A.AilSlabel sym s m_label_annot ->
@@ -4251,7 +4254,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
             E.resolve_object_type sym >>= fun (_, ty) ->
             E.return (sym, ty)
         ) visible_syms >>= fun visible_syms_tys ->
-        let visibles_after = fromJust "Translation.translation_statement, AilSgoto" (Map.lookup sym env.label_visibles) in
+        let visibles_after = Utils.fromJust "Translation.translation_statement, AilSgoto" (Map.lookup sym env.label_visibles) in
         E.return (mk_run_with_lifetime_e loc sym visible_syms_tys visibles_after [])
     
     | A.AilSdeclaration sym_es ->
@@ -4363,7 +4366,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
 
     | A.AilSreg_store _ _ ->
         (* the frontend doesn't yet emit this *)
-        error "TODO: translate_stmt AilSreg_store"
+        Utils.error "TODO: translate_stmt AilSreg_store"
 
     | A.AilSmarker id s ->
         self s >>= fun core_s ->
@@ -4553,7 +4556,7 @@ let translate_program stdlib (startup_sym_opt, sigm) =
                 let (variadic_sym_opt, last_arg_sym_opt) =
                   if is_variadic then
                     match List.reverse param_syms with
-                      | [] -> error "variadic functions need to have at least one parameter"
+                      | [] -> Utils.error "variadic functions need to have at least one parameter"
                       | sym::_ -> (Just (Symbol.fresh ()), Just sym)
                     end
                   else

@@ -1,4 +1,5 @@
-open import Pervasives Utils
+open import Pervasives
+import Utils
 open import Core Ctype Ctype_aux
 import Symbol State Core_aux Ctype
 
@@ -12,7 +13,7 @@ type explodeM 'a =
 
 
 let insupported str =
-  error ("Core_unstruct: unsupported ==> " ^ str)
+  Utils.error ("Core_unstruct: unsupported ==> " ^ str)
 
 
 val extract_ctype_pe:
@@ -60,7 +61,7 @@ let type_pexpr tagDefs pexpr =
     | Exception.Result pexpr' ->
         pexpr'
     | _ ->
-        error "Core_unstruct.type_pexpr: failed to type"
+        Utils.error "Core_unstruct.type_pexpr: failed to type"
   end
 
 
@@ -225,7 +226,7 @@ let rec fetch_types (Expr annot expr_) =
 val mk_ptr_tuple_pe: list typed_pexpr -> typed_pexpr
 let mk_ptr_tuple_pe pes =
   let n = List.length pes in
-  let bTy = BTy_tuple (replicate_list (BTy_object OTy_pointer) n) in
+  let bTy = BTy_tuple (Utils.replicate_list (BTy_object OTy_pointer) n) in
   Pexpr [] bTy (PEctor Ctuple pes)
 
 val mk_ptr_sym_pe: Symbol.sym -> typed_pexpr

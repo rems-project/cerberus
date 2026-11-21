@@ -1,5 +1,5 @@
 (* Concrete types and functions common to all memory layout models *)
-open import Pervasives Utils
+open import Pervasives
 import Loc Symbol
 import Undefined
 import AilSyntax

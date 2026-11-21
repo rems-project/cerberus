@@ -1,4 +1,5 @@
-open import Pervasives Utils Cabs AilSyntax Std Constraint Assert_extra
+open import Pervasives Cabs AilSyntax Std Constraint Assert_extra
+import Utils
 
 open import Cabs_to_ail_aux
 import Cabs_to_ail_effect
@@ -165,17 +166,17 @@ val     elemPathFromCtype_aux3: map identifier tag_definition -> (init_path * Ct
 let rec wip tagDefs acc path_prefix (outer_path, outer_ty) (Ctype.Ctype _ cty) =
   match cty with
     | Ctype.Void ->
-        error "elemPathFromCtype_aux3, Void"
+        Utils.error "elemPathFromCtype_aux3, Void"
     | Ctype.Function _ _ _ ->
-        error "elemPathFromCtype_aux3, Function"
+        Utils.error "elemPathFromCtype_aux3, Function"
     | Ctype.FunctionNoParams _ ->
-        error "elemPathFromCtype_aux3, FunctionNoParams"
+        Utils.error "elemPathFromCtype_aux3, FunctionNoParams"
     | Ctype.Basic _ ->
         (path_prefix, outer_path, outer_ty) :: acc
     | Ctype.Pointer _ _ ->
         (path_prefix, outer_path, outer_ty) :: acc
     | Ctype.Array _ Nothing ->
-        error "elemPathFromCtype_aux3, Array Nothing"
+        Utils.error "elemPathFromCtype_aux3, Array Nothing"
     | Ctype.Array elem_ty (Just n) ->
         List.foldl (fun acc i ->
           wip tagDefs acc (Elem_array i :: path_prefix) (Elem_array i :: path_prefix, elem_ty) elem_ty
@@ -202,7 +203,7 @@ let rec wip tagDefs acc path_prefix (outer_path, outer_ty) (Ctype.Ctype _ cty) =
                    first_memb_ty)
                 xs
           | _ ->
-              error "elemPathFromCtype_aux3, Struct"
+              Utils.error "elemPathFromCtype_aux3, Struct"
         end
     | Ctype.Union tag_sym ->
         (* TODO: check *)
@@ -218,7 +219,7 @@ let rec wip tagDefs acc path_prefix (outer_path, outer_ty) (Ctype.Ctype _ cty) =
                  (outer_path, outer_ty) 
                  first_memb_ty)
           | _ ->
-              error "elemPathFromCtype_aux3, Union"
+              Utils.error "elemPathFromCtype_aux3, Union"
         end
     | Ctype.Byte ->
         (path_prefix, outer_path, outer_ty) :: acc
@@ -228,7 +229,7 @@ val elemPathFromCtype3: bool -> map Symbol.sym tag_definition -> Ctype.ctype -> 
 let elemPathFromCtype3 is_unknown_size tagDefs (Ctype.Ctype _ entity_ty as entity_cty) =
   match entity_ty with
     | Ctype.Array _ Nothing ->
-        error "TODO: elemPathFromCtype3, array with unknown size"
+        Utils.error "TODO: elemPathFromCtype3, array with unknown size"
     | _ ->
         let (outer_path, outer_ty) = match entity_ty with
           | Ctype.Array elem_ty _ ->
@@ -243,7 +244,7 @@ let elemPathFromCtype3 is_unknown_size tagDefs (Ctype.Ctype _ entity_ty as entit
                     else () in
                     ([Elem_member first_memb_ident], if is_unknown_size then entity_cty else first_memb_ty)
                 | _ ->
-                    error "elemPathFromCtype3, Struct"
+                    Utils.error "elemPathFromCtype3, Struct"
               end
           | Ctype.Union tag_sym ->
               (* TODO: check *)
@@ -256,7 +257,7 @@ let elemPathFromCtype3 is_unknown_size tagDefs (Ctype.Ctype _ entity_ty as entit
                     else () in
                     ([Elem_member first_memb_ident], if is_unknown_size then entity_cty else first_memb_ty)
                 | _ ->
-                    error "elemPathFromCtype3, Union"
+                    Utils.error "elemPathFromCtype3, Union"
               end
           | _ ->
               ([], entity_cty)
@@ -371,7 +372,7 @@ let mk_elemsPathFromCtype tagDefs ty =
 let rec cardinalityOfCtype tagDefs (Ctype.Ctype _ ty) =
   match ty with
     | Ctype.Array _ Nothing ->
-        error "cardinalityOfCtype: Array Nothing"
+        Utils.error "cardinalityOfCtype: Array Nothing"
     | Ctype.Array elem_ty (Just n) ->
         n * cardinalityOfCtype tagDefs elem_ty
     | Ctype.Struct tag_sym ->
@@ -387,7 +388,7 @@ let rec cardinalityOfCtype tagDefs (Ctype.Ctype _ ty) =
                 cardinalityOfCtype tagDefs memb_ty + acc
               ) 0 xs
           |  _ ->
-              error "cardinalityOfCtype: Struct"
+              Utils.error "cardinalityOfCtype: Struct"
         end
     | Ctype.Atomic atom_ty ->
         cardinalityOfCtype tagDefs atom_ty
@@ -416,7 +417,7 @@ let rec _UNUSED_ctypeAtPath tagDefs (Ctype.Ctype _ ty as cty) path =
         cty
     | (Ctype.Array elem_ty (Just n1), Elem_array n2 :: path') ->
         if n1 <= n2 then
-          error "ctypeAtPath: array type smaller than path needed"
+          Utils.error "ctypeAtPath: array type smaller than path needed"
         else
           _UNUSED_ctypeAtPath tagDefs elem_ty path'
     | (Ctype.Struct tag_sym, Elem_member memb_ident :: path') ->
@@ -424,16 +425,16 @@ let rec _UNUSED_ctypeAtPath tagDefs (Ctype.Ctype _ ty as cty) path =
           | Just (Struct_definition _ _ _ xs _) ->
               match List.lookup memb_ident xs with
                 | Nothing ->
-                    error "ctypeAtPath: Struct, invalid member"
+                    Utils.error "ctypeAtPath: Struct, invalid member"
                 | Just (_, _, _, memb_ty) ->
                     _UNUSED_ctypeAtPath tagDefs memb_ty path'
               end
           | _ ->
-              error "ctypeAtPath: Struct"
+              Utils.error "ctypeAtPath: Struct"
         end
     (* TODO: union *)
     | _ ->
-        error ("ctypeAtPath: wildcard ==> " ^
+        Utils.error ("ctypeAtPath: wildcard ==> " ^
                Pp.stringFromCtype_human Ctype.no_qualifiers cty ^
                " --- path: " ^ stringFromInit_path path)
   end
@@ -442,15 +443,15 @@ let rec _UNUSED_ctypeAtPath tagDefs (Ctype.Ctype _ ty as cty) path =
 let rec innerCtype tagDefs (Ctype.Ctype _ ty as cty) =
   match ty with
     | Ctype.Void ->
-        error "innerCtype: Void"
+        Utils.error "innerCtype: Void"
     | Ctype.Basic _ ->
         cty
     | Ctype.Array elem_ty _ ->
         innerCtype tagDefs elem_ty
     | Ctype.Function _ _ _ ->
-        error "innerCtype: Function"
+        Utils.error "innerCtype: Function"
     | Ctype.FunctionNoParams _ ->
-        error "innerCtype: FunctionNoParams"
+        Utils.error "innerCtype: FunctionNoParams"
     | Ctype.Pointer _ _ ->
         cty
     | Ctype.Atomic atom_ty ->
@@ -461,7 +462,7 @@ let rec innerCtype tagDefs (Ctype.Ctype _ ty as cty) =
           | Just (Struct_definition _ _ _ ((_, (_, _, _, memb_ty)) :: _) _) ->
               innerCtype tagDefs memb_ty
           | _ ->
-              error "innerCtype: Struct"
+              Utils.error "innerCtype: Struct"
         end
     | Ctype.Union tag_sym ->
         (* TODO: this may be wrong when called in a Desig context ... *)
@@ -469,10 +470,10 @@ let rec innerCtype tagDefs (Ctype.Ctype _ ty as cty) =
           | Just (Union_definition _ _ _ ((_, (_, _, _, memb_ty)) :: _)) ->
               innerCtype tagDefs memb_ty
           | _ ->
-              error "innerCtype: Union"
+              Utils.error "innerCtype: Union"
         end
    | Ctype.Byte ->
-        error "innerCtype: Byte"
+        Utils.error "innerCtype: Byte"
   end
 
 
@@ -509,11 +510,11 @@ let rec outerValidPath_aux tagDefs (Ctype.Ctype _ ty) path acc =
               else
                 List.reverse acc
           | _ ->
-              error "outerValidPath: Struct"
+              Utils.error "outerValidPath: Struct"
         end
     (* TODO: union *)
     | _ ->
-        error "outerValidPath: wildcard"
+        Utils.error "outerValidPath: wildcard"
   end
 
 let _UNUSED_outerValidPath tagDefs ty path =
@@ -539,7 +540,7 @@ let rec constructValue_aux tagDefs path elems (Ctype.Ctype _ ty as cty) =
         let () = Debug.print_debug 2 [] (fun () ->
           "==> " ^ stringFromList (stringFromPair stringFromInit_path Pp.stringFromAil_expression) elems
         ) in
-        error "constructValue_aux: Array Nothing"
+        Utils.error "constructValue_aux: Array Nothing"
     | Ctype.Array elem_ty (Just n) ->
         let es =
           List.map (fun i ->
@@ -563,7 +564,7 @@ let rec constructValue_aux tagDefs path elems (Ctype.Ctype _ ty as cty) =
                 AilEstruct tag_sym membrs
               end
           | _ ->
-              error "constructValue_aux, Struct"
+              Utils.error "constructValue_aux, Struct"
         end
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
@@ -579,7 +580,7 @@ let rec constructValue_aux tagDefs path elems (Ctype.Ctype _ ty as cty) =
                   (Just (constructValue_aux tagDefs (path ++ [Elem_member first_memb_ident]) elems first_memb_ty))
               end
           | _ ->
-              error "constructValue_aux, Union"
+              Utils.error "constructValue_aux, Union"
         end
     | Ctype.Atomic ty' ->
         (* TODO: check this *)
@@ -713,16 +714,16 @@ let rec is_integer_constant_expression is_constraint (AnnotatedExpression () _ l
         E.return false
     | AilErvalue _ ->
         (* NOTE: this only exists after the Ail typing *)
-        error "cabs_to_ail.is_integer_constant_expression (AilErvalue _)"
+        Utils.error "cabs_to_ail.is_integer_constant_expression (AilErvalue _)"
     | AilEarray_decay _ ->
         (* NOTE: this only exists after the Ail typing *)
-        error "cabs_to_ail.is_integer_constant_expression (AilEarray_decay _)"
+        Utils.error "cabs_to_ail.is_integer_constant_expression (AilEarray_decay _)"
     | AilEfunction_decay _ ->
         (* NOTE: this only exists after the Ail typing *)
-        error "cabs_to_ail.is_integer_constant_expression (AilEfunction_decay _)"
+        Utils.error "cabs_to_ail.is_integer_constant_expression (AilEfunction_decay _)"
     | AilEatomic _ ->
         (* NOTE: this only exists after the Ail typing *)
-        error "cabs_to_ail.is_integer_constant_expression (AilEatomic _)"
+        Utils.error "cabs_to_ail.is_integer_constant_expression (AilEatomic _)"
 
     | AilEconst (ConstantInteger _) ->
         (* NOTE: this includes enumeration constants *)
@@ -830,7 +831,7 @@ except when they are contained within a subexpression that is not evaluated.115)
         E.return false
     
     | _ ->
-        error ("TODO: Cabs_to_ail.is_integer_constant_expression, wildcard ==> " ^
+        Utils.error ("TODO: Cabs_to_ail.is_integer_constant_expression, wildcard ==> " ^
                Pp.stringFromAil_expression expr)
     (* TODO: these need to be handled *)
     (* | AilEconst ConstantNull *)
@@ -1194,7 +1195,7 @@ end
 
 val translate_floating_constant: cabs_floating_constant -> floatingConstant
 let translate_floating_constant (str, suff_opt) =
-  (str, maybe Nothing (Just -| translate_floating_suffix) suff_opt)
+  (str, maybe Nothing (fun z -> Just (translate_floating_suffix z)) suff_opt)
 
 
 val translate_character_prefix: cabs_character_prefix -> characterPrefix
@@ -1207,7 +1208,7 @@ end
 
 val translate_character_constant: cabs_character_constant -> characterConstant
 let translate_character_constant (pref_opt, str) =
-  (maybe Nothing (Just -| translate_character_prefix) pref_opt, str)
+  (maybe Nothing (fun z -> Just (translate_character_prefix z)) pref_opt, str)
 
 
 
@@ -1273,7 +1274,7 @@ let translate_unary_operator = function
   | CabsMinus       -> Minus
   | CabsBnot        -> Bnot
   (* This case cannot occurs since Not is translated away. *)
-  | CabsNot         -> error "[Cabs_to_ail.translate_unary_operator] Not"
+  | CabsNot         -> Utils.error "[Cabs_to_ail.translate_unary_operator] Not"
 end
 
 
@@ -1289,7 +1290,7 @@ let translate_arithmetic_operator = function
   | CabsBor  -> Bor
   | CabsShl  -> Shl
   | CabsShr  -> Shr
-  | _ -> error "[Cabs0_to_ail.translate_arithmetic_operator] should only be called on \
+  | _ -> Utils.error "[Cabs0_to_ail.translate_arithmetic_operator] should only be called on \
                 operators allowed for compound assignments [§6.5.16#1]."
 end
 
@@ -1354,7 +1355,7 @@ end
 
 val translate_cabs_string_literal: cabs_string_literal -> stringLiteral
 let translate_cabs_string_literal (pref_opt, str) =
-   (maybe Nothing (Just -| translate_cabs_encoding_prefix) pref_opt, str)
+   (maybe Nothing (fun z -> Just (translate_cabs_encoding_prefix z)) pref_opt, str)
 
 val string_of_string_literal: cabs_string_literal -> string
 let string_of_string_literal (_, ss) =
@@ -1834,15 +1835,15 @@ let rec desugar_type_specifiers specs =
           
             (* NOTE: The parser does not generate such enum *)
           | [TSpec _ (TSpec_enum Nothing Nothing)] ->
-              error "TSpec_enum Nothing, Nothing"
+              Utils.error "TSpec_enum Nothing, Nothing"
           
             (* NOTE: The parser does not generate such struct *)
           | [TSpec _ (TSpec_struct _ Nothing Nothing)] ->
-              error "TSpec_struct Nothing, Nothing"
+              Utils.error "TSpec_struct Nothing, Nothing"
           
             (* NOTE: The parser does not generate such union *)
           | [TSpec _ (TSpec_union _ Nothing Nothing)] ->
-              error "TSpec_union Nothing, Nothing"
+              Utils.error "TSpec_union Nothing, Nothing"
           
           | [TSpec loc (TSpec_enum (Just tag_ident) Nothing)] ->
               (* NOTE: 'desugar_type_specifiers' must NOT be called on a
@@ -2708,7 +2709,7 @@ STD_ "§6.5.2.1#2, sentence 2" $
                 E.return (AilEva_start d_e sym)
             | _ ->
                 (* TODO: is this a fatal error? *)
-                error "the second operand of va_start() was not paramN"
+                Utils.error "the second operand of va_start() was not paramN"
           end)
     | CabsEva_copy e1 e2 ->
         AnnotatedExpression () [] loc <$>
@@ -3032,7 +3033,7 @@ and desugar_alignment_specifier loc align_spec =
               if n = 0 then
                 (* STD (§6.7.5#6, second sentence) *)
                 E.return Nothing
-              else if n < 0 || not (is_power_of_two n) then
+              else if n < 0 || not (Utils.is_power_of_two n) then
                 E.constraint_violation loc AlignasInvalidIntegerConstant
               else
                 E.return (Just (Ctype.AlignInteger n))
@@ -3205,13 +3206,13 @@ and _UNUSED_static_thread_implicit_initializer tagDefs (Ctype.Ctype _ ty as cty)
         if AilTypesAux.is_arithmetic cty then
           ConstantInteger (IConstant 0 Octal Nothing)
         else
-          error ("type error 1: " ^ Pp.stringFromCtype_human Ctype.no_qualifiers cty)
+          Utils.error ("type error 1: " ^ Pp.stringFromCtype_human Ctype.no_qualifiers cty)
     | Ctype.Array elem_ty n_opt ->
         match n_opt with
           | Just n ->
               ConstantArray elem_ty (Utils.replicate_list (_UNUSED_static_thread_implicit_initializer tagDefs elem_ty) (natFromInteger n))
           | Nothing ->
-              error "type error, (TODO find quote): subarray with no size"
+              Utils.error "type error, (TODO find quote): subarray with no size"
         end
     
     | Ctype.Struct tag_sym ->
@@ -3223,9 +3224,9 @@ and _UNUSED_static_thread_implicit_initializer tagDefs (Ctype.Ctype _ ty as cty)
                   (ident, _UNUSED_static_thread_implicit_initializer tagDefs ty)
                 ) xs
           | Just (Struct_definition _ _ _ _ (Just _)) ->
-              error "TODO: Cabs_to_ail.static_thread_implicit_initializer => flexible array member"
+              Utils.error "TODO: Cabs_to_ail.static_thread_implicit_initializer => flexible array member"
           | _ ->
-              error "Cabs_to_ail.static_thread_implicit, Struct, not Struct_definition"
+              Utils.error "Cabs_to_ail.static_thread_implicit, Struct, not Struct_definition"
         end
     
     | Ctype.Union tag_sym ->
@@ -3234,18 +3235,18 @@ and _UNUSED_static_thread_implicit_initializer tagDefs (Ctype.Ctype _ ty as cty)
               let (ident, (_, _, _, ty)) = match xs with
                 | [] ->
                     (* NOTE: I don't the parser can produce an empty Union_definition *)
-                    error "Cabs_to_ail.static_thread_implicit, Union, empty definition"
+                    Utils.error "Cabs_to_ail.static_thread_implicit, Union, empty definition"
                 | z :: _ ->
                     z
               end in
               (* we ignore the qualifiers, initialisers don't care about them *)
               ConstantUnion tag_sym ident (_UNUSED_static_thread_implicit_initializer tagDefs ty)
           | _ ->
-              error "Cabs_to_ail.static_thread_implicit, Union, not Union_definition"
+              Utils.error "Cabs_to_ail.static_thread_implicit, Union, not Union_definition"
         end
 
     | _ ->
-        error ("type error 2: " ^ Pp.stringFromCtype_human Ctype.no_qualifiers cty)
+        Utils.error ("type error 2: " ^ Pp.stringFromCtype_human Ctype.no_qualifiers cty)
 (*  | Function ty qs_tys is_variadic ->
         
     | Atomic ty ->
@@ -3327,7 +3328,7 @@ and foo_aux
         pathFromDesigs desigs >>= fun cursor_path ->
         match skipTo cursor_path elems with
           | Nothing ->
-              error ("foo_aux, TODO: Just desigs ==> backward (or union desig) ==> cursor_path: " ^ stringFromInit_path cursor_path)
+              Utils.error ("foo_aux, TODO: Just desigs ==> backward (or union desig) ==> cursor_path: " ^ stringFromInit_path cursor_path)
           | Just (elems', skipped_elems) ->
               (* TODO: hackish *)
               E.get_tag_definitions >>= fun tagDefs ->
@@ -3380,7 +3381,7 @@ and foo_aux
                     | Ctype.Array _ (Just n) ->
                         natFromInteger n
                     | _ ->
-                        error "foo_aux: string literal"
+                        Utils.error "foo_aux: string literal"
                   end in
                   match lit with
                     | (Nothing, strs) ->
@@ -3393,7 +3394,7 @@ and foo_aux
                         end in
                         foo_aux acc elems unknown_array (str_xs ++ xs')
                     | _ ->
-                        error "TODO(foo_aux): CabsEstring with encoding prefix"
+                        Utils.error "TODO(foo_aux): CabsEstring with encoding prefix"
                   end in
               match init_ with
                 | Init_expr (CabsExpression loc (CabsEstring lit) as e) ->
@@ -3427,7 +3428,7 @@ and foo_aux
                                 | Ctype.Struct tag_sym ->
                                     tag_sym
                                 | _ ->
-                                    error "INTERNAL ERROR(foo_aux): Init_expr, is_struct -> not Struct"
+                                    Utils.error "INTERNAL ERROR(foo_aux): Init_expr, is_struct -> not Struct"
                               end in
                               E.get_tag_definitions >>= fun tagDefs ->
                               match Map.lookup tag_sym tagDefs with
@@ -3451,12 +3452,12 @@ and foo_aux
                                     ) acc (List.zip elems1 membrs) in
                                     foo_aux acc' elems2 unknown_array xs'
                                 | _ ->
-                                    error "INTERNAL ERROR(foo_aux): Init_expr, is_struct"
+                                    Utils.error "INTERNAL ERROR(foo_aux): Init_expr, is_struct"
                                 end
                             else
-                              error "TODO: foo_aux, Init_expr ==> struct (not compatible)"
+                              Utils.error "TODO: foo_aux, Init_expr ==> struct (not compatible)"
                           else if AilTypesAux.is_union ty then
-                            error "TODO: foo_aux, Init_expr ==> union"
+                            Utils.error "TODO: foo_aux, Init_expr ==> union"
                           else
                             do_scalar d_e
                     end
@@ -3469,7 +3470,7 @@ and foo_aux
                     
                     let inner_elems = match inner_elems_ with
                       | [] ->
-                          error "foo_aux, Init_list, inner_elems = []"
+                          Utils.error "foo_aux, Init_list, inner_elems = []"
                       | (path, opath, ty) :: zs ->
                           let ty' = match ty with
                             | Ctype.Ctype _ (Ctype.Array elem_ty _) ->
@@ -3536,7 +3537,7 @@ and foo entity_ty init_ : E.desugM (Ctype.ctype * list (init_path * expression u
         foo_aux [] elems' (Just (0, elems)) xs >>= fun (ret, _, n_opt) ->
         match n_opt with
           | Nothing ->
-              error "foo: Array Nothing"
+              Utils.error "foo: Array Nothing"
           | Just n ->
               E.return (Ctype.Ctype annots (Ctype.Array elem_ty (Just (n+1))), ret)
         end
@@ -3659,7 +3660,7 @@ and wip_desugar_initializer_ loc dur current_ty init =
           (elem_ty, fun z -> Ctype.Ctype annots (Ctype.Atomic (Ctype.Ctype annots' (Ctype.Array elem_ty z))), sz) *)
       | Ctype.Ctype annots (Ctype.Array elem_ty sz) ->
           (elem_ty, fun z -> Ctype.Ctype annots (Ctype.Array elem_ty z), sz)
-      | _ -> error "TODO(msg): assert false, array_of_character init, no size opt"
+      | _ -> Utils.error "TODO(msg): assert false, array_of_character init, no size opt"
     end in
     
     let do_wrap xs =
@@ -3702,7 +3703,7 @@ and wip_desugar_initializer_ loc dur current_ty init =
       , AnnotatedExpression () [] loc (AilEarray true elem_ty conved_chars_array))
   
   else if (*TODO: An array with element type compatible with a qualified or unqualified version of wchar_t, char16_t, or char32_t *) false then
-    error "TODO: wip_desugar_initializer_, An array with element type compatible with a qualified or unqualified version of wchar_t, char16_t, or char32_t"
+    Utils.error "TODO: wip_desugar_initializer_, An array with element type compatible with a qualified or unqualified version of wchar_t, char16_t, or char32_t"
 
   else
     E.print_debugM 2 (fun () ->
@@ -3792,7 +3793,7 @@ and desugar_declaration_base attrs specifs idecltors =
             
             if is_tentative then
               (* NOTE: this shouldn't be possible since tentative definition are file scoped *)
-              error "Cabs_to_ail.desugar_declaration_base found a positive is_tentative"
+              Utils.error "Cabs_to_ail.desugar_declaration_base found a positive is_tentative"
             
             else if specifs.storage_classes = [SC_typedef] then
               (* Case of a typedef *)
@@ -3861,7 +3862,7 @@ and desugar_declaration_base attrs specifs idecltors =
                                 E.register_global_object_definition2 ident_loc sym link (E.Definition d_e) >>
                                 E.return (ty', acc)
                             | Thread ->
-                                error "TODO: desugar_declaration_base, Thread duration"
+                                Utils.error "TODO: desugar_declaration_base, Thread duration"
                             | _ ->
                                 E.return (ty', (sym, Just d_e) :: acc)
                           end
@@ -3887,7 +3888,7 @@ and desugar_declaration_base attrs specifs idecltors =
                     else
                       E.return ret
               end
-          ) [] idecltors >>= (List.reverse |- E.return)
+          ) [] idecltors >>= (fun z -> E.return (List.reverse z))
 
 
 and desugar_block_statement self ss =
@@ -4134,7 +4135,7 @@ and desugar_statement_aux ctx (CabsStatement loc attrs stmt_) =
                 | Just (ident_loc, _, link, sym, is_tentative, (qs, ty), mk_desug_init) ->
                     if is_tentative then
                       (* NOTE: this shouldn't be possible since tentative definition are file scoped *)
-                      error "Cabs_to_ail.desugar_statement, CabsSfor found a positive is_tentative"
+                      Utils.error "Cabs_to_ail.desugar_statement, CabsSfor found a positive is_tentative"
                     
                     else if not (specifs.storage_classes = []        ||
                                  specifs.storage_classes = [SC_auto] ||
@@ -4253,7 +4254,7 @@ and desugar_statement_aux ctx (CabsStatement loc attrs stmt_) =
                                    ; mk_statement loc (AilSwhile d_e2 (mk_d_s_body d_s_e3 d_s) loop_id) ]
                   end
               | Just (FC_decl _ (Declaration_base _ _ _)) ->
-                  error "desugar_statement_aux: Just (FC_decl (Declaration_base _ _ _)), _)"
+                  Utils.error "desugar_statement_aux: Just (FC_decl (Declaration_base _ _ _)), _)"
               | Just (FC_decl _ (Declaration_static_assert sa_decl)) ->
                   (* for (_Static_assert(...); E2; E3) S ==> while(E2) { S'; E3; } *)
                   (* for (_Static_assert(...); E2; ) S   ==> while(E2) { S' } *)
@@ -5041,7 +5042,7 @@ let desugar_and_register_function_definition (FunDef fundef_loc fundef_attrs spe
               process return_qs_ty Nothing false
           | _ ->
               (* This should not be possible due to the earlier check *)
-              error "Cabs_to_ail.desugar_and_register_function_definition"
+              Utils.error "Cabs_to_ail.desugar_and_register_function_definition"
         end
       end >>= fun (loc, marker_id, fun_sym, d_stmt) ->
       E.bindings_of_idents_map idents_map >>= fun bindings ->

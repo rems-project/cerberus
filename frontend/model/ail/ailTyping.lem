@@ -1,4 +1,5 @@
-open import Pervasives AilSyntax AilTypesAux AilWf Utils ErrorMonad Ctype TypingError
+open import Pervasives AilSyntax AilTypesAux AilWf ErrorMonad Ctype TypingError
+import Utils
 import IntegerImpl
 
 (* following the table from (§6.4.4.1#5) *)
@@ -103,7 +104,7 @@ val well_formed_bindings: forall 'a. Loc.t -> sigma 'a -> bindings -> errorM uni
 let well_formed_bindings loc sigm bindings =
   mapM_ (fun (_, (_, _, qs, ty)) -> wf_lvalue sigm qs ty) bindings >>
   if not (disjoint_bindings bindings) then
-    error "AilTyping.well_formed_bindings: found non disjoint bindings"
+    Utils.error "AilTyping.well_formed_bindings: found non disjoint bindings"
   else
     return ()
 

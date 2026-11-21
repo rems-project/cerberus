@@ -1,5 +1,6 @@
 open import Pervasives
-open import Utils Cabs
+open import Cabs
+import Utils
 
 import AilSyntax AilTypesAux Ctype Annot
 
@@ -82,7 +83,7 @@ let determinate_storage_duration link scs =
     A.Automatic
   
   else
-    error "determinate_storage_duration"
+    Utils.error "determinate_storage_duration"
 
 
 let string_of_storageDuration = function
@@ -100,11 +101,15 @@ let desug_get_structDefs tagDefs tag_sym =
     | Just (Struct_definition _ annots isAnonymous xs flex_opt) ->
         (annots, isAnonymous, xs, flex_opt)
     | Just _ ->
-        error ("Cabs_to_ail_aux.desug_get_structDefs (" ^ show tag_sym ^
-               "): found a union definition instead of a struct")
+        Utils.error (
+          "Cabs_to_ail_aux.desug_get_structDefs (" ^ show tag_sym ^
+          "): found a union definition instead of a struct"
+        )
     | Nothing ->
-        error ("Cabs_to_ail_aux.desug_get_structDefs (" ^ show tag_sym ^
-               "): couldn't find a struct/union definition")
+        Utils.error (
+          "Cabs_to_ail_aux.desug_get_structDefs (" ^ show tag_sym ^
+          "): couldn't find a struct/union definition"
+        )
   end
 
 let inline get_structDefs = desug_get_structDefs
@@ -114,21 +119,21 @@ val mk_zeroInit: map Symbol.sym tag_definition -> Ctype.ctype -> A.expression un
 let rec mk_zeroInit_aux tagDefs (Ctype.Ctype _ ty) =
   match ty with
     | Ctype.Void ->
-        error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Void"
+        Utils.error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Void"
     | Ctype.Basic (Ctype.Integer _) ->
         A.ConstantInteger (A.IConstant 0 A.Octal Nothing)
     | Ctype.Basic (Ctype.Floating _) ->
         A.ConstantFloating ("0.0", Nothing)
     | Ctype.Array elem_ty Nothing ->
-        error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Array Nothing"
+        Utils.error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Array Nothing"
     | Ctype.Array elem_ty (Just n) ->
         A.ConstantArray elem_ty begin
           List.replicate (natFromInteger n) (mk_zeroInit_aux tagDefs elem_ty)
         end
     | Ctype.Function _ _ _ ->
-        error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Function"
+        Utils.error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Function"
     | Ctype.FunctionNoParams _ ->
-        error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: FunctionNoParams"
+        Utils.error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: FunctionNoParams"
     | Ctype.Pointer _ _ ->
         A.ConstantNull
     | Ctype.Atomic atom_ty ->
@@ -144,14 +149,14 @@ let rec mk_zeroInit_aux tagDefs (Ctype.Ctype _ ty) =
                   (memb_ident, mk_zeroInit_aux tagDefs memb_ty)
                 ) xs
             | _ ->
-                error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Struct"
+                Utils.error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Struct"
           end
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
           | Just (Union_definition _ _ _ ((memb_ident, (_, _, _, memb_ty)) :: _)) ->
               A.ConstantUnion tag_sym memb_ident (mk_zeroInit_aux tagDefs memb_ty)
           | _ ->
-              error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Union"
+              Utils.error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Union"
         end
     | Ctype.Byte ->
         A.ConstantInteger (A.IConstant 0 A.Octal Nothing)
@@ -240,7 +245,7 @@ let rec export_ctype (Ctype.Ctype annot ty_ as ty) =
             is_variadic
         end
     | Ctype.FunctionNoParams _ ->
-        error "TODO: Cabs_to_ail_aux.export_ctype ==> FunctionNoParams"
+        Utils.error "TODO: Cabs_to_ail_aux.export_ctype ==> FunctionNoParams"
     (* | Ctype.FunctionDesug has_proto (ret_qs, ret_ty) Nothing is_variadic ->
         Ctype.Ctype annot begin
           Ctype.Function has_proto (ret_qs, export_ctype ret_ty) [] is_variadic

@@ -1,7 +1,8 @@
 open import Pervasives
 import Map_extra
 
-open import Utils Errors Loc
+open import Errors Loc
+import Utils
 import Exception Pp
 
 open import Core Core_aux
@@ -40,7 +41,7 @@ let rec infer_pattern (Pattern annots pat) =
             let infer = toInferred (BTy_list bTy) in
             E.return (empty_env, infer, Pattern annots (CaseDtor (Dnil bTy) []))
         | (Dnil _, _) ->
-            error "infer_pattern: Cnil: wrong number of arguments"
+            Utils.error "infer_pattern: Cnil: wrong number of arguments"
         | (Dcons, [pat1; pat2]) ->
             infer_pattern pat1 >>= fun (env1, infer1, tpat1) ->
             match toCoreBaseType infer1 with
@@ -51,9 +52,9 @@ let rec infer_pattern (Pattern annots pat) =
                   E.fail (locOf pat1) TooGeneral
             end
         | (Dcons, _) ->
-            error "infer_pattern: Ccons: wrong number of arguments"
+            Utils.error "infer_pattern: Ccons: wrong number of arguments"
         | (Dtuple, _) ->
-            unzip3 <$> E.mapM (infer_pattern) pats >>= fun (envs, infers, pats') ->
+            Utils.unzip3 <$> E.mapM (infer_pattern) pats >>= fun (envs, infers, pats') ->
             E.return (env_unions envs,
                       InferredType_tuple infers,
                       Pattern annots (CaseDtor Dtuple pats'))
@@ -66,11 +67,11 @@ let rec infer_pattern (Pattern annots pat) =
                   E.fail (locOf pat') (MismatchFound "Cspecified" "object" (toCoreBaseType infer'))
             end
         | (Dspecified, _) ->
-            error "infer_pattern: Cspecified: wrong number of arguments"
+            Utils.error "infer_pattern: Cspecified: wrong number of arguments"
         | (Dunspecified, [_]) ->
             E.fail loc TooGeneral
         | (Dunspecified, _) ->
-            error "infer_pattern: Cunspecified: wrong number of arguments"
+            Utils.error "infer_pattern: Cunspecified: wrong number of arguments"
       end
 end
 
@@ -92,7 +93,7 @@ and typecheck_pattern expected_bTy (Pattern annots pat) =
            then E.return (empty_env, Pattern annots (CaseDtor (Dnil bTy) []))
            else E.fail loc (Mismatch "Cnil" expected_bTy (BTy_list bTy))
         | (Dnil _, _, _) ->
-            error "typecheck_pattern: Cnil: wrong number of arguments"
+            Utils.error "typecheck_pattern: Cnil: wrong number of arguments"
 
         | (Dcons, BTy_list elem_bTy, [pat1; pat2]) ->
             typecheck_pattern elem_bTy     pat1 >>= fun (env1, tpat1) ->
@@ -101,7 +102,7 @@ and typecheck_pattern expected_bTy (Pattern annots pat) =
         | (Dcons, _, []) ->
             E.fail loc (MismatchExpected "Ccons" expected_bTy "list")
         | (Dcons, _, _) ->
-            error "typecheck_pattern: Ccons: wrong number of arguments"
+            Utils.error "typecheck_pattern: Ccons: wrong number of arguments"
 
         | (Dtuple, BTy_tuple bTys, _) ->
             List.unzip <$> E.mapM (fun (bTy, pat) ->
@@ -116,7 +117,7 @@ and typecheck_pattern expected_bTy (Pattern annots pat) =
         | (Dspecified, _, [_]) ->
             E.fail loc (MismatchExpected "Civspecified" expected_bTy "loaded object")
         | (Dspecified, _, _) ->
-            error "typecheck_pattern: Cspecified: wrong number of arguments"
+            Utils.error "typecheck_pattern: Cspecified: wrong number of arguments"
         | (Dunspecified, BTy_loaded oTy, [pat']) ->
             (* TODO: dependent types here .... *)
             typecheck_pattern BTy_ctype pat' >>= fun (env, tpat') ->
@@ -124,7 +125,7 @@ and typecheck_pattern expected_bTy (Pattern annots pat) =
         | (Dunspecified, _, [_]) ->
             E.fail loc (MismatchExpected "Civunspecified" expected_bTy "loaded object")
         | (Dunspecified, _, _) ->
-            error "typecheck_pattern: Cunspecified: wrong number of arguments"
+            Utils.error "typecheck_pattern: Cunspecified: wrong number of arguments"
       end
 end
 
@@ -140,14 +141,14 @@ let rec typeof_object_value loc env oval =
        E.return OTy_pointer
    | OVarray [] ->
        (* TODO(V): impossible to write an example *)
-       error "TODO: EmptyArray"
+       Utils.error "TODO: EmptyArray"
    | OVarray (lval'::lvals') ->
        typeof_loaded_value loc env lval' >>= fun oTy ->
        E.mapM (fun lval ->
          typeof_loaded_value loc env lval >>= fun oTy' ->
          if oTy <> oTy' then
            (* TODO(V): impossible to write an example *)
-           error "TODO HeterogenousArray oTy oTy'"
+           Utils.error "TODO HeterogenousArray oTy oTy'"
          else
            E.return ()
        ) lvals' >>
@@ -172,7 +173,7 @@ and typeof_loaded_value loc env (lval: loaded_value) : E.eff core_object_type =
         typeof_object_value loc env oval
     | LVunspecified ty ->
        (* TODO(V): impossible to write an example *)
-        error "TODO: typeof_loaded_value, LVunspecified"
+        Utils.error "TODO: typeof_loaded_value, LVunspecified"
   end
 
 
@@ -190,7 +191,7 @@ let rec typeof_value loc env cval =
               E.return (BTy_loaded oTy)
           | Nothing ->
              (* TODO(V): impossible to write an example *)
-              error "TODO typeof_value, Vunspecified not oTy"
+              Utils.error "TODO typeof_value, Vunspecified not oTy"
         end
     | Vunit ->
         E.return BTy_unit
@@ -231,7 +232,7 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
         end
     (* FIXME: match type for each impl constant??? *)
     | PEimpl impl ->
-        error "E.return (Pexpr (BTy_object OTy_integer) (PEimpl impl))"
+        Utils.error "E.return (Pexpr (BTy_object OTy_integer) (PEimpl impl))"
     | PEval cval ->
         typeof_value loc env cval >>= fun bTy ->
         E.return (Pexpr annot (toInferred bTy) (PEval cval))
@@ -247,7 +248,7 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
               let infer = toInferred (BTy_list bTy) in
               E.return (Pexpr annot infer (PEctor (Cnil bTy) []))
           | (Cnil _, _) ->
-              error "infer_pexpr: Cnil: wrong number of arguments"
+              Utils.error "infer_pexpr: Cnil: wrong number of arguments"
           | (Ccons, [pe1; pe2]) ->
               infer_pexpr tagDefs env pe1 >>= fun (Pexpr _ infer1 _ as pe1') ->
               match toCoreBaseType infer1 with
@@ -288,7 +289,7 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
               E.return (Pexpr infer2 (PEctor Ccons [pe1'; pe2']))
 *)
           | (Ccons, _) ->
-              error "infer_pexpr: Ccons: wrong number of arguments"
+              Utils.error "infer_pexpr: Ccons: wrong number of arguments"
           | (Ctuple, _) ->
             E.mapM (infer_pexpr tagDefs env) pes >>= fun pes' ->
             let (infers, pes') = List.unzip (
@@ -298,49 +299,49 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
               typecheck_pexpr tagDefs env BTy_ctype pe >>= fun pe' ->
               ret_ctor (InferredType_object OTy_integer) Civmax [pe']
           | (Civmax, _) ->
-              error "infer_pexpr: Civmax: wrong number of arguments"
+              Utils.error "infer_pexpr: Civmax: wrong number of arguments"
           | (Civmin, [pe]) ->
               typecheck_pexpr tagDefs env BTy_ctype pe >>= fun pe' ->
               ret_ctor (InferredType_object OTy_integer) Civmin [pe']
           | (Civmin, _) ->
-              error "infer_pexpr: Civmin: wrong number of arguments"
+              Utils.error "infer_pexpr: Civmin: wrong number of arguments"
           | (Civsizeof, [pe]) ->
               typecheck_pexpr tagDefs env BTy_ctype pe >>= fun pe' ->
               ret_ctor (InferredType_object OTy_integer) Civsizeof [pe']
           | (Civsizeof, _) ->
-              error "infer_pexpr: Civsizeof: wrong number of arguments"
+              Utils.error "infer_pexpr: Civsizeof: wrong number of arguments"
           | (Civalignof, [pe]) ->
               typecheck_pexpr tagDefs env BTy_ctype pe >>= fun pe' ->
               ret_ctor (InferredType_object OTy_integer) Civalignof [pe']
           | (Civalignof, _) ->
-              error "infer_pexpr: Civalignof: wrong number of arguments"
+              Utils.error "infer_pexpr: Civalignof: wrong number of arguments"
           | (CivCOMPL, [pe1; pe2]) ->
               typecheck_pexpr tagDefs env BTy_ctype pe1                >>= fun pe1' ->
               typecheck_pexpr tagDefs env (BTy_object OTy_integer) pe2 >>= fun pe2' ->
               ret_ctor (InferredType_object OTy_integer) CivCOMPL [pe1'; pe2']
           | (CivCOMPL, _) ->
-              error "infer_pexpr: CivCOMPL: wrong number of arguments"
+              Utils.error "infer_pexpr: CivCOMPL: wrong number of arguments"
           | (CivAND, [pe1; pe2; pe3]) ->
               typecheck_pexpr tagDefs env BTy_ctype pe1                >>= fun pe1' ->
               typecheck_pexpr tagDefs env (BTy_object OTy_integer) pe2 >>= fun pe2' ->
               typecheck_pexpr tagDefs env (BTy_object OTy_integer) pe3 >>= fun pe3' ->
               ret_ctor (InferredType_object OTy_integer) CivAND [pe1'; pe2']
           | (CivAND, _) ->
-              error "infer_pexpr: CivAND: wrong number of arguments"
+              Utils.error "infer_pexpr: CivAND: wrong number of arguments"
           | (CivOR, [pe1; pe2; pe3]) ->
               typecheck_pexpr tagDefs env BTy_ctype pe1                >>= fun pe1' ->
               typecheck_pexpr tagDefs env (BTy_object OTy_integer) pe2 >>= fun pe2' ->
               typecheck_pexpr tagDefs env (BTy_object OTy_integer) pe3 >>= fun pe3' ->
               ret_ctor (InferredType_object OTy_integer) CivOR [pe1'; pe2']
           | (CivOR, _) ->
-              error "infer_pexpr: CivOR: wrong number of arguments"
+              Utils.error "infer_pexpr: CivOR: wrong number of arguments"
           | (CivXOR, [pe1; pe2; pe3]) ->
               typecheck_pexpr tagDefs env BTy_ctype pe1                >>= fun pe1' ->
               typecheck_pexpr tagDefs env (BTy_object OTy_integer) pe2 >>= fun pe2' ->
               typecheck_pexpr tagDefs env (BTy_object OTy_integer) pe3 >>= fun pe3' ->
               ret_ctor (InferredType_object OTy_integer) CivXOR [pe1'; pe2']
           | (CivXOR, _) ->
-              error "infer_pexpr: CivXOR: wrong number of arguments"
+              Utils.error "infer_pexpr: CivXOR: wrong number of arguments"
           
           | (Cspecified, [pe]) ->
               infer_pexpr tagDefs env pe >>= fun (Pexpr _ infer _ as pe') ->
@@ -351,7 +352,7 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
                     E.fail loc TooGeneral
               end
           | (Cspecified, _) ->
-              error "infer_pexpr: Cspecified: wrong number of arguments"
+              Utils.error "infer_pexpr: Cspecified: wrong number of arguments"
           | (Cunspecified, [Pexpr _ _ (PEval (Vctype ty))]) ->
               let pe' = Pexpr annot InferredType_ctype (PEval (Vctype ty)) in
               match core_object_type_of_ctype ty with
@@ -361,11 +362,11 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
                     E.fail loc (CoreTyping_TODO "Cunspecified, not oTy")
               end
           | (Cunspecified, [pe]) ->
-              error "Core_typing, Cunspecified non-trivial"
+              Utils.error "Core_typing, Cunspecified non-trivial"
           | (Cunspecified, _) ->
-              error "infer_pexpr: Cunspecified: wrong number of arguments"
+              Utils.error "infer_pexpr: Cunspecified: wrong number of arguments"
           | _ ->
-              error ("WIP: infer_pexpr, " ^ Pp.stringFromCore_pexpr pexpr)
+              Utils.error ("WIP: infer_pexpr, " ^ Pp.stringFromCore_pexpr pexpr)
         end
     | PEcase pe cases ->
         infer_pexpr tagDefs env pe >>= fun (Pexpr _ infer _ as pe') ->
@@ -491,7 +492,7 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
             (PEcatch_exceptional_condition ity iop pe1' pe2')
         end
     | PEstruct tag_sym fields ->
-        match snd $ fromJust "Core_typing.infer_pexpr, PEstruct" (Map.lookup tag_sym tagDefs) with
+        match snd $ Utils.fromJust "Core_typing.infer_pexpr, PEstruct" (Map.lookup tag_sym tagDefs) with
           | Cty.UnionDef _ ->
               E.fail loc (InvalidTag tag_sym)
           | Cty.StructDef xs _ ->
@@ -517,7 +518,7 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
             (PEstruct tag_sym fields')
         end
     | PEunion tag_sym ident pe ->
-        match snd $ fromJust "Core_typing.infer_pexpr, PEunion" (Map.lookup tag_sym tagDefs) with
+        match snd $ Utils.fromJust "Core_typing.infer_pexpr, PEunion" (Map.lookup tag_sym tagDefs) with
           | Cty.StructDef _ _ ->
               E.fail loc (InvalidTag tag_sym)
           | Cty.UnionDef xs ->
@@ -541,11 +542,11 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
         E.return $ Pexpr annot (InferredType_tuple [InferredType_ctype; InferredType_list InferredType_ctype;
                                          InferredType_boolean; InferredType_boolean]) (PEcfunction pe')
     | PEmemberof tag_sym memb_ident pe ->
-        let (oty_ctor, xs) = match snd $ fromJust "Core_typing.infer_pexpr, PEmemberof" (Map.lookup tag_sym tagDefs) with
+        let (oty_ctor, xs) = match snd $ Utils.fromJust "Core_typing.infer_pexpr, PEmemberof" (Map.lookup tag_sym tagDefs) with
           | Cty.StructDef xs Nothing ->
               (OTy_struct, xs)
           | Cty.StructDef xs (Just _) ->
-                error "TODO: Core_typing, PEmemberof => struct with flexible array member"
+                Utils.error "TODO: Core_typing, PEmemberof => struct with flexible array member"
           | Cty.UnionDef xs ->
               (OTy_union, xs)
         end in
@@ -885,7 +886,7 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
           <*> typecheck_pexpr tagDefs env (BTy_object OTy_integer) pe2
     | PEstruct tag_sym fields ->
         guard_match loc "struct()" bTy (BTy_object (OTy_struct tag_sym)) >>
-        match snd $ fromJust "Core_typing.typecheck_pexpr, PEstruct" (Map.lookup tag_sym tagDefs) with
+        match snd $ Utils.fromJust "Core_typing.typecheck_pexpr, PEstruct" (Map.lookup tag_sym tagDefs) with
           | Cty.UnionDef _ ->
               E.fail loc (InvalidTag tag_sym)
           | Cty.StructDef xs flexible_opt ->
@@ -909,7 +910,7 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
         E.return (PEstruct tag_sym fields')
     | PEunion tag_sym ident pe ->
         guard_match loc "union()" bTy (BTy_object (OTy_union tag_sym)) >>
-        match snd $ fromJust "Core_typing.typecheck_pexpr, PEunion" (Map.lookup tag_sym tagDefs) with
+        match snd $ Utils.fromJust "Core_typing.typecheck_pexpr, PEunion" (Map.lookup tag_sym tagDefs) with
           | Cty.StructDef _ _ ->
               E.fail loc (InvalidTag tag_sym)
           | Cty.UnionDef xs ->
@@ -931,11 +932,11 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
         guard_match loc "cfunction()" bTy (BTy_tuple [BTy_ctype; BTy_list BTy_ctype; BTy_boolean; BTy_boolean]) >>
         (PEcfunction <$> typecheck_pexpr tagDefs env (BTy_loaded OTy_pointer) pe)
     | PEmemberof tag_sym memb_ident pe ->
-        let (oty_ctor, xs) = match snd $ fromJust "Core_typing.typecheck_pexpr, PEmemberof" (Map.lookup tag_sym tagDefs) with
+        let (oty_ctor, xs) = match snd $ Utils.fromJust "Core_typing.typecheck_pexpr, PEmemberof" (Map.lookup tag_sym tagDefs) with
           | Cty.StructDef xs Nothing ->
               (OTy_struct, xs)
           | Cty.StructDef xs (Just _) ->
-              error "TODO: Core_typing, PEmemberof => struct with flexible array member"
+              Utils.error "TODO: Core_typing, PEmemberof => struct with flexible array member"
           | Cty.UnionDef xs ->
               (OTy_union, xs)
         end in
@@ -1105,13 +1106,13 @@ let infer_action tagDefs env (Action loc annot act_) =
               E.fail loc (CoreTyping_TODO "Load, non-trivial ctype")
         end
     | RMW pe1 pe2 pe3 pe4 mo1 mo2 ->
-        error "WIP infer_paction: RMW"
+        Utils.error "WIP infer_paction: RMW"
     | Fence mo ->
         E.return (BTy_unit, Fence mo)
     | CompareExchangeStrong pe1 pe2 pe3 pe4 mo1 mo2 ->
-        error "WIP infer_paction: CompareExchangeStrong"
+        Utils.error "WIP infer_paction: CompareExchangeStrong"
     | CompareExchangeWeak pe1 pe2 pe3 pe4 mo1 mo2 ->
-        error "WIP infer_paction: CompareExchangeWeak"
+        Utils.error "WIP infer_paction: CompareExchangeWeak"
     | LinuxFence mo ->
         E.return (BTy_unit, LinuxFence mo)
     | LinuxStore pe1 pe2 pe3 mo ->
@@ -1253,7 +1254,7 @@ let typecheck_action tagDefs env bTy (Action loc annot act_) =
             E.fail loc (CoreTyping_TODO "Load, non-trivial ctype")
       end
   | RMW pe1 pe2 pe3 pe4 mo1 mo2 ->
-      error "WIP: RMW"
+      Utils.error "WIP: RMW"
   | Fence mo ->
       guard_match loc "fence()" bTy BTy_unit >>
       E.return (Fence mo)
@@ -1397,7 +1398,7 @@ let memop_signature = function
         | (Just ret_oTy, Just oTys) ->
             (BTy_loaded ret_oTy, List.map BTy_object oTys)
         | _ ->
-            error "when typechecking CHERI intrinsics failed to get the params object types"
+            Utils.error "when typechecking CHERI intrinsics failed to get the params object types"
       end
 end
 
@@ -1484,7 +1485,7 @@ and typecheck_expr callconv tagDefs (env: typing_env) expected_bTy (Expr annot e
         guard_match loc "memop()" expected_bTy ret_bTy >>
         E.return (Ememop memop pes')
     | (Eaction (Paction p act)) ->
-        (Eaction -| Paction p)
+        (fun z -> Eaction (Paction p z))
           <$> typecheck_action tagDefs env expected_bTy act
     | Ecase pe cases ->
         infer_pexpr tagDefs env pe >>= fun (Pexpr _ infer _ as pe') ->
@@ -1652,13 +1653,13 @@ and typecheck_expr callconv tagDefs (env: typing_env) expected_bTy (Expr annot e
               E.fail loc (CoreTyping_TODO "Epar has as tuple type")
         end
     | Ewait id ->
-        error "typecheck_expr, Ewait"
+        Utils.error "typecheck_expr, Ewait"
 
 
     | Eannot _ _ ->
-        error "typecheck_expr, Eannot"
+        Utils.error "typecheck_expr, Eannot"
     | Eexcluded _ _ ->
-        error "typecheck_expr, Eexcluded"
+        Utils.error "typecheck_expr, Eexcluded"
   end
 
 
@@ -1689,7 +1690,7 @@ let typecheck_program file =
         | BuiltinDecl _ bTy bTys ->
             let name = match sym with
               | Symbol.Symbol _ _ (Symbol.SD_Id name) -> name
-              | _ -> error "typecheck_program: BuiltinDecl"
+              | _ -> Utils.error "typecheck_program: BuiltinDecl"
             end in
             insert_tdecl (Impl (I.BuiltinFunction name)) (TDproc bTy bTys) acc
       end) file.stdlib $
@@ -1748,7 +1749,7 @@ let typecheck_program file =
         | BuiltinDecl _ bTy bTys ->
             let name = match sym with
               | Symbol.Symbol _ _ (Symbol.SD_Id name) -> name
-              | _ -> error "typecheck_program: BuiltinDecl"
+              | _ -> Utils.error "typecheck_program: BuiltinDecl"
             end in
             insert_tdecl (Impl (I.BuiltinFunction name)) (TDproc bTy bTys) acc
         | Proc _ _ bTy sym_bTys _ ->

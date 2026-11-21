@@ -1,4 +1,5 @@
-open import Pervasives Utils Range Ctype
+open import Pervasives Range Ctype
+import Utils
 
 type binaryMode =
   | Two'sComplement
@@ -90,11 +91,11 @@ let min_integer_range = function
   | Signed   ibty -> min_range_signed   ibty
   (* TODO: making an implementation choice here (see §6.7.2.3#4) *)
   | Enum _ -> min_range_signed Int_
-  | Size_t -> error "TODO: min_integer_range, Size_t"
-  | Wchar_t -> error "TODO: min_integer_range, Wchar_t"
-  | Wint_t -> error "TODO: min_integer_range, Wint_t"
-  | Ptrdiff_t -> error "TODO: min_integer_range, Ptrdiff_t"
-  | Ptraddr_t -> error "TODO: min_integer_range, Ptraddr_t"
+  | Size_t -> Utils.error "TODO: min_integer_range, Size_t"
+  | Wchar_t -> Utils.error "TODO: min_integer_range, Wchar_t"
+  | Wint_t -> Utils.error "TODO: min_integer_range, Wint_t"
+  | Ptrdiff_t -> Utils.error "TODO: min_integer_range, Ptrdiff_t"
+  | Ptraddr_t -> Utils.error "TODO: min_integer_range, Ptraddr_t"
 end
 
 val min_implementation_signed_char: implementation
@@ -108,11 +109,11 @@ let min_implementation_signed_char =
         | Unsigned _ -> false
         (* TODO: making an implementation choice here (see §6.7.2.3#4) *)
         | Enum _ -> true
-        | Size_t -> error "TODO: min_implementation_signed_char, Size_t 1"
-        | Wchar_t -> error "TODO: min_implementation_signed_char, Wchar_t 1"
-        | Wint_t -> error "TODO: min_implementation_signed_char, Wint_t 1"
-        | Ptrdiff_t -> error "TODO: min_implementation_signed_char, Ptrdiff_t 1"
-        | Ptraddr_t -> error "TODO: min_implementation_signed_char, Ptraddr_t 1"
+        | Size_t -> Utils.error "TODO: min_implementation_signed_char, Size_t 1"
+        | Wchar_t -> Utils.error "TODO: min_implementation_signed_char, Wchar_t 1"
+        | Wint_t -> Utils.error "TODO: min_implementation_signed_char, Wint_t 1"
+        | Ptrdiff_t -> Utils.error "TODO: min_implementation_signed_char, Ptrdiff_t 1"
+        | Ptraddr_t -> Utils.error "TODO: min_implementation_signed_char, Ptraddr_t 1"
       end
     )
     ( function
@@ -131,28 +132,28 @@ let min_implementation_signed_char =
         | Signed (IntN_t n) -> n-1
         | Unsigned (IntN_t n) -> n
         | Signed (Int_leastN_t _)   ->
-            error "TODO: min_implementation_signed_char, Signed Int_leastN_t"
+            Utils.error "TODO: min_implementation_signed_char, Signed Int_leastN_t"
         | Unsigned (Int_leastN_t _) ->
-            error "TODO: min_implementation_signed_char, Unsigned Int_leastN_t"
+            Utils.error "TODO: min_implementation_signed_char, Unsigned Int_leastN_t"
         | Signed (Int_fastN_t n)    ->
-            error "TODO: min_implementation_signed_char, Signed Int_fastN_t"
+            Utils.error "TODO: min_implementation_signed_char, Signed Int_fastN_t"
         | Unsigned (Int_fastN_t n)  ->
-            error "TODO: min_implementation_signed_char, Unsigned Int_fastN_t"
+            Utils.error "TODO: min_implementation_signed_char, Unsigned Int_fastN_t"
         | Signed Intmax_t           ->
-            error "TODO: min_implementation_signed_char, Signed Intmax_t"
+            Utils.error "TODO: min_implementation_signed_char, Signed Intmax_t"
         | Unsigned Intmax_t         ->
-            error "TODO: min_implementation_signed_char, Signed Intmax_t"
+            Utils.error "TODO: min_implementation_signed_char, Signed Intmax_t"
         | Signed Intptr_t           ->
-            error "TODO: min_implementation_signed_char, Unsigned Intptr_t"
+            Utils.error "TODO: min_implementation_signed_char, Unsigned Intptr_t"
         | Unsigned Intptr_t         ->
-            error "TODO: min_implementation_signed_char, Unsigned Intptr_t"
+            Utils.error "TODO: min_implementation_signed_char, Unsigned Intptr_t"
         (* TODO: making an implementation choice here (see §6.7.2.3#4) *)
         | Enum _ -> 15
-        | Size_t -> error "TODO: min_implementation_signed_char, Size_t 2"
-        | Wchar_t -> error "TODO: min_implementation_signed_char, Wchar_t 2"
-        | Wint_t -> error "TODO: min_implementation_signed_char, Wint_t 2"
-        | Ptrdiff_t -> error "TODO: min_implementation_signed_char, Ptrdiff_t 2"
-        | Ptraddr_t -> error "TODO: min_implementation_signed_char, Ptraddr_t 2"
+        | Size_t -> Utils.error "TODO: min_implementation_signed_char, Size_t 2"
+        | Wchar_t -> Utils.error "TODO: min_implementation_signed_char, Wchar_t 2"
+        | Wint_t -> Utils.error "TODO: min_implementation_signed_char, Wint_t 2"
+        | Ptrdiff_t -> Utils.error "TODO: min_implementation_signed_char, Ptrdiff_t 2"
+        | Ptraddr_t -> Utils.error "TODO: min_implementation_signed_char, Ptraddr_t 2"
       end
     )
     (fun ity -> ity)
@@ -171,11 +172,11 @@ let min_implementation_unsigned_char =
   | Unsigned _ -> false
         (* TODO: making an implementation choice here (see §6.7.2.3#4) *)
         | Enum _ -> true
-        | Size_t -> error "TODO: min_implementation_unsigned_char, Size_t 1"
-        | Wchar_t -> error "TODO: min_implementation_unsigned_char, Wchar_t 1"
-        | Wint_t -> error "TODO: min_implementation_unsigned_char, Wint_t 1"
-        | Ptrdiff_t -> error "TODO: min_implementation_unsigned_char, Ptrdiff_t 1"
-        | Ptraddr_t -> error "TODO: min_implementation_unsigned_char, Ptraddr_t 1"
+        | Size_t -> Utils.error "TODO: min_implementation_unsigned_char, Size_t 1"
+        | Wchar_t -> Utils.error "TODO: min_implementation_unsigned_char, Wchar_t 1"
+        | Wint_t -> Utils.error "TODO: min_implementation_unsigned_char, Wint_t 1"
+        | Ptrdiff_t -> Utils.error "TODO: min_implementation_unsigned_char, Ptrdiff_t 1"
+        | Ptraddr_t -> Utils.error "TODO: min_implementation_unsigned_char, Ptraddr_t 1"
       end
     )
     ( function
@@ -194,28 +195,28 @@ let min_implementation_unsigned_char =
         | Signed (IntN_t n) -> n-1
         | Unsigned (IntN_t n) -> n
         | Signed (Int_leastN_t _)   ->
-            error "TODO: min_implementation_unsigned_char, Signed Int_leastN_t"
+            Utils.error "TODO: min_implementation_unsigned_char, Signed Int_leastN_t"
         | Unsigned (Int_leastN_t _) ->
-            error "TODO: min_implementation_unsigned_char, Unsigned Int_leastN_t"
+            Utils.error "TODO: min_implementation_unsigned_char, Unsigned Int_leastN_t"
         | Signed (Int_fastN_t n)    ->
-            error "TODO: min_implementation_unsigned_char, Signed Int_fastN_t"
+            Utils.error "TODO: min_implementation_unsigned_char, Signed Int_fastN_t"
         | Unsigned (Int_fastN_t n)  ->
-            error "TODO: min_implementation_unsigned_char, Unsigned Int_fastN_t"
+            Utils.error "TODO: min_implementation_unsigned_char, Unsigned Int_fastN_t"
         | Signed Intmax_t           ->
-            error "TODO: min_implementation_unsigned_char, Signed Intmax_t"
+            Utils.error "TODO: min_implementation_unsigned_char, Signed Intmax_t"
         | Unsigned Intmax_t         ->
-            error "TODO: min_implementation_unsigned_char, Signed Intmax_t"
+            Utils.error "TODO: min_implementation_unsigned_char, Signed Intmax_t"
         | Signed Intptr_t           ->
-            error "TODO: min_implementation_unsigned_char, Unsigned Intptr_t"
+            Utils.error "TODO: min_implementation_unsigned_char, Unsigned Intptr_t"
         | Unsigned Intptr_t         ->
-            error "TODO: min_implementation_unsigned_char, Unsigned Intptr_t"
+            Utils.error "TODO: min_implementation_unsigned_char, Unsigned Intptr_t"
         (* TODO: making an implementation choice here (see §6.7.2.3#4) *)
         | Enum _ -> 15
-        | Size_t -> error "TODO: min_implementation_unsigned_char, Size_t 2"
-        | Wchar_t -> error "TODO: min_implementation_unsigned_char, Wchar_t 2"
-        | Wint_t -> error "TODO: min_implementation_unsigned_char, Wint_t 2"
-        | Ptrdiff_t -> error "TODO: min_implementation_unsigned_char, Ptrdiff_t 2"
-        | Ptraddr_t -> error "TODO: min_implementation_unsigned_char, Ptraddr_t 2"
+        | Size_t -> Utils.error "TODO: min_implementation_unsigned_char, Size_t 2"
+        | Wchar_t -> Utils.error "TODO: min_implementation_unsigned_char, Wchar_t 2"
+        | Wint_t -> Utils.error "TODO: min_implementation_unsigned_char, Wint_t 2"
+        | Ptrdiff_t -> Utils.error "TODO: min_implementation_unsigned_char, Ptrdiff_t 2"
+        | Ptraddr_t -> Utils.error "TODO: min_implementation_unsigned_char, Ptraddr_t 2"
       end
     )
     (fun ity -> ity)

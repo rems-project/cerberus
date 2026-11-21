@@ -1,4 +1,5 @@
-open import Pervasives AilSyntax Range ErrorMonad TypingError GenTypes Utils Ctype
+open import Pervasives AilSyntax Range ErrorMonad TypingError GenTypes Ctype
+import Utils
 import AilTypesAux AilTyping IntegerImpl Debug
 
 let unatomic = function
@@ -125,7 +126,7 @@ let function_coercion = function
   | GenFunction ty params isVariadic ->
       GenPointer no_qualifiers (Ctype [] (Function ty params isVariadic))
   | GenFunctionNoParams _ ->
-      error "GenTypesAux.function_coercion ==> GenFunctionNoParams"  
+      Utils.error "GenTypesAux.function_coercion ==> GenFunctionNoParams"  
   | gty ->
       gty
   end
@@ -227,7 +228,7 @@ let integer_promote = function
   | GenBasic (GenInteger git) ->
       GenBasic (GenInteger (Promote git))
   |  _ ->
-      error "GenTypesAux.integer_promote: called on a non-integer type"
+      Utils.error "GenTypesAux.integer_promote: called on a non-integer type"
 end
 
 
@@ -247,7 +248,7 @@ let corresponding_real_type gt =
     | GenBasic (GenFloating (RealFloating rfty)) ->
         Just rfty
     | _ ->
-        error "GenTypesAux.corresponding_real_type"
+        Utils.error "GenTypesAux.corresponding_real_type"
     end
   else
     Nothing
@@ -277,7 +278,7 @@ let usual_arithmetic gty1 gty2 =
           | (_, Just Float) ->
               GenBasic (GenFloating (RealFloating Float))
           | _ ->
-              error "GenTypesAux.usual_arithmetic must only be called on arithmetic types"
+              Utils.error "GenTypesAux.usual_arithmetic must only be called on arithmetic types"
         end
   end
 
@@ -391,9 +392,9 @@ let is_complete sigm gty =
         isJust n_opt
       (* the notion of complete/incomplete types only applies to object types *)
     | GenFunction _ _ _ ->
-        error "GenTypesAux.is_complete: called an a function type"
+        Utils.error "GenTypesAux.is_complete: called an a function type"
     | GenFunctionNoParams _ ->
-        error "GenTypesAux.is_complete: called an a function type (no params)"
+        Utils.error "GenTypesAux.is_complete: called an a function type (no params)"
     | GenPointer _ _ ->
         true
     | GenAtomic _ ->

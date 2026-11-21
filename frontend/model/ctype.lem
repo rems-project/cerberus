@@ -3,7 +3,8 @@
  *     Victor Gomes
  *)
 
-open import Pervasives Utils Loc Show
+open import Pervasives Loc Show
+import Utils
 import Symbol Annot IntegerType
 include IntegerType
 
@@ -296,7 +297,7 @@ let mk_ctype_atomic (Ctype _ ty_ as cty) =
           false
     end in
   if invalid then
-    error "Ctyp.mk_ctype_atomic: called on an invalid inner type"
+    Utils.error "Ctyp.mk_ctype_atomic: called on an invalid inner type"
   else
     Ctype [] (Atomic cty)
 
@@ -407,7 +408,7 @@ let ptraddr_t _ =
   if Global.is_CHERI() then
     Ctype [] (Basic (Integer Ptraddr_t))
   else
-    error "ptraddr_t is CHERI-specific"
+    Utils.error "ptraddr_t is CHERI-specific"
 
 val is_ptr_t: ctype -> bool
 let is_ptr_t (Ctype _ ty_) =

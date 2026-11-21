@@ -1,7 +1,7 @@
 open import Pervasives
-import Map_extra
+import Utils Map_extra
 
-open import Utils Exception Core Errors
+open import Exception Core Errors
 
 import Core_typing_effect
 module E = Core_typing_effect
@@ -78,7 +78,7 @@ let rec equalInferred infer1 infer2 =
 
 instance (Eq inferred)
   let (=) = equalInferred
-  let (<>) = curry (not -| uncurry equalInferred)
+  let (<>) = curry (fun z -> not (uncurry equalInferred z))
 end
 
 val     toInferred: core_base_type -> inferred
@@ -114,9 +114,9 @@ let rec toCoreBaseType infer =
     | InferredType_ctype ->
         Just BTy_ctype
     | InferredType_list infer' ->
-        maybe Nothing (Just -| BTy_list) (toCoreBaseType infer')
+        maybe Nothing (fun z -> Just (BTy_list z)) (toCoreBaseType infer')
     | InferredType_tuple infers ->
-        (flip Maybe.bind) (Just -| BTy_tuple) $
+        (flip Maybe.bind) (fun z -> Just (BTy_tuple z)) $
           List.foldr (fun infer acc_opt  ->
             match acc_opt with
               | Just acc ->
@@ -352,7 +352,7 @@ let rec unify infer1 infer2 =
               Just (Just (InferredType_list elem_infer1'), Just (InferredType_list elem_infer2'))
         end
     | (InferredType_tuple infers1, InferredType_tuple infers2) ->
-        error "TODO: Core_typing_aux.unify tuples"
+        Utils.error "TODO: Core_typing_aux.unify tuples"
     | _ ->
         if infer1 = infer2 then
           Just (Nothing, Nothing)

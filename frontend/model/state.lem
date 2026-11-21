@@ -1,4 +1,4 @@
-open import Pervasives Utils
+open import Pervasives
 
 type stateM 'a 's = 's -> ('a * 's)
 
@@ -9,8 +9,8 @@ let state_bind m f =
     let (a, s') = m s in
     f a s'
 
-let state_app mf m = state_bind mf (fun f -> state_bind m (state_return -| f))
-let state_fmap f m = state_bind m (state_return -| f)
+let state_app mf m = state_bind mf (fun f -> state_bind m (fun z -> state_return (f z)))
+let state_fmap f m = state_bind m (fun z -> state_return (f z))
 
 
 let rec state_mapM_aux f acc = function

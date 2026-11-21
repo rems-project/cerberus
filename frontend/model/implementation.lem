@@ -1,4 +1,5 @@
-open import Pervasives Utils
+open import Pervasives
+import Utils
 import AilSyntax Ctype IntegerImpl
 
 type implementation
@@ -47,7 +48,7 @@ let integerImpl impl =
     (fun ity ->
       match precision_ity impl ity with
         | Just n -> n
-        | Nothing -> error "Implemetation.integerImpl, is_precision_ity Nothing"
+        | Nothing -> Utils.error "Implemetation.integerImpl, is_precision_ity Nothing"
       end
     )
     (normalise_integerType impl)
@@ -701,7 +702,7 @@ let is_compatible_with_size_t impl ity =
         sz1 = sz2 && not (is_signed_ity impl ity)
     | _ ->
         (* the Implementation is not sufficiently specified *)
-        error "Implementation.is_compatible_with_size_t"
+        Utils.error "Implementation.is_compatible_with_size_t"
   end
 
 let is_compatible_with_ptrdiff_t impl ity =
@@ -710,7 +711,7 @@ let is_compatible_with_ptrdiff_t impl ity =
         sz1 = sz2 && is_signed_ity impl ity
     | _ ->
         (* the Implementation is not sufficiently specified *)
-        error "Implementation.is_compatible_with_ptrdiff_t"
+        Utils.error "Implementation.is_compatible_with_ptrdiff_t"
   end
 
   (* val is_signed_ity: Ctype.integerType -> bool
@@ -720,20 +721,20 @@ let is_signed_or_unsigned_aux impl ibty =
   fun (Ctype _ ty_) ->
     match ty_ with
       | Basic (Integer Char) ->
-          error "TODO: Implementation.is_signed_or_unsigned Char" (* ibty = Ichar *)
+          Utils.error "TODO: Implementation.is_signed_or_unsigned Char" (* ibty = Ichar *)
       | Basic (Integer Bool) ->
-          error "TODO: Implementation.is_signed_or_unsigned Bool" 
+          Utils.error "TODO: Implementation.is_signed_or_unsigned Bool" 
       | Basic (Integer (Signed ibty')) ->
           ibty' = ibty
       | Basic (Integer (Unsigned ibty')) ->
           ibty' = ibty
       | Basic (Integer (Enum tag_sym)) ->
           (* this should not be possible*)
-          error "Implementation.is_signed_or_unsigned_aux: Enum"
+          Utils.error "Implementation.is_signed_or_unsigned_aux: Enum"
       | Basic (Integer Wchar_t) ->
-          error "TODO: Implementation.is_signed_or_unsigned Wchar_t" 
+          Utils.error "TODO: Implementation.is_signed_or_unsigned Wchar_t" 
       | Basic (Integer Wint_t) ->
-          error "TODO: Implementation.is_signed_or_unsigned Wint_t" 
+          Utils.error "TODO: Implementation.is_signed_or_unsigned Wint_t" 
       | Basic (Integer Size_t) ->
           is_compatible_with_size_t impl (Unsigned ibty)
       | Basic (Integer Ptrdiff_t) ->

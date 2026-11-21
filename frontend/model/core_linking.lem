@@ -1,4 +1,5 @@
-open import Pervasives Utils Show Map Map_extra
+open import Pervasives Show Map Map_extra
+import Utils
 open import Loc Cabs Core Errors
 import Symbol Exception
 
@@ -130,7 +131,7 @@ let rec free_pexpr acc (Pexpr _ _ pe) =
   | PEare_compatible pe1 pe2 ->
       free_pexpr (free_pexpr acc pe1) pe2
   | PEbmc_assume _ ->
-      error "free_pexpr PEbmc_assume"
+      Utils.error "free_pexpr PEbmc_assume"
   end
 
 let free_action acc (Action _ _ act_) =
@@ -156,17 +157,17 @@ let free_action acc (Action _ _ act_) =
   | Fence _ ->
       acc
  | CompareExchangeStrong _ _ _ _ _ _ ->
-      error "free_paction: CompareExchangeStrong"
+      Utils.error "free_paction: CompareExchangeStrong"
  | CompareExchangeWeak _ _ _ _ _ _ ->
-      error "free_paction: CompareExchangeWeak"
+      Utils.error "free_paction: CompareExchangeWeak"
  | LinuxFence _ ->
-      error "free_paction: LinuxFence"
+      Utils.error "free_paction: LinuxFence"
  | LinuxLoad _ _ _ ->
-      error "free_paction: LinuxLoad"
+      Utils.error "free_paction: LinuxLoad"
  | LinuxStore _ _ _ _ ->
-      error "free_paction: LinuxStore"
+      Utils.error "free_paction: LinuxStore"
  | LinuxRMW _ _ _ _ ->
-      error "free_paction: LinuxRMW"
+      Utils.error "free_paction: LinuxRMW"
   end
 
 let free_paction acc (Paction _ act) =
@@ -208,15 +209,15 @@ let rec free_expr acc (Expr _ e) =
       List.foldl free_expr acc es
   | Esave _ _ _ ->
       (* globals should not depend on Esave *)
-      error ("TODO: free_expr Esave")
+      Utils.error ("TODO: free_expr Esave")
   | Erun _ _ _  ->
       (* globals should not depend on Erun *)
-      error ("TODO: free_expr Erun")
+      Utils.error ("TODO: free_expr Erun")
   | Epar es ->
       List.foldl free_expr acc es
   | Ewait _ ->
       (* globals should not depend on Ewait *)
-      error ("TODO: free_expr Ewait")
+      Utils.error ("TODO: free_expr Ewait")
 
   | Eannot _ e ->
       free_expr acc e
@@ -262,7 +263,7 @@ let merge_globs gs1 gs2 def_tents =
   let ordered_gs = List.map (fun k ->
     match Map.lookup k gs_map with
     | Just g -> (k, g)
-    | Nothing -> error "merge_globs"
+    | Nothing -> Utils.error "merge_globs"
     end) ordered_syms
   in
   (* remove reduntant tentative definitions *)
@@ -307,7 +308,7 @@ val link: forall 'a 'b. list (generic_file 'a 'b) ->
                         Exception.exceptM (generic_file 'a 'b) (Loc.t * cause)
 let link = function
   | [] ->
-    error "linking: no core files"
+    Utils.error "linking: no core files"
   | f::fs ->
     List.foldl (fun m_acc f -> m_acc >>= link_aux f) (Exception.return f) fs
 end

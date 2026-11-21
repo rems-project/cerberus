@@ -1,5 +1,6 @@
 (* Symbols table with stacked scopes *)
-open import Pervasives Utils
+open import Pervasives
+import Utils
 import Map_extra Symbol
 
 type t 'a_scope 'b_ident 'c_a = list ('a_scope * map 'b_ident 'c_a)
@@ -14,7 +15,7 @@ let register ident a = function
   | (scope, m) :: ms ->
       (scope, Map.insert ident a m) :: ms
   | _ ->
-      error "Scope_table.register' called on a table without any opened scope"
+      Utils.error "Scope_table.register' called on a table without any opened scope"
 end
 
 
@@ -74,7 +75,7 @@ let destroy_scope = function
   | (_ ,m) :: ms ->
       (m, ms)
   | _ ->
-      error "[Scope_table.destroy_scope] the table is empty."
+      Utils.error "[Scope_table.destroy_scope] the table is empty."
 end
 
 
@@ -83,7 +84,7 @@ let return_scope = function
   | m :: _ ->
       [m]
   | _ ->
-      error "[Scope_table.return_scope] the table is empty."
+      Utils.error "[Scope_table.return_scope] the table is empty."
 end
 
 
@@ -97,7 +98,7 @@ let current_scope_is = function
   | (scope, _) :: _ ->
       scope
   | _ ->
-      error "[Scope_table.current_scope_is] the table is empty."
+      Utils.error "[Scope_table.current_scope_is] the table is empty."
 end
 
 

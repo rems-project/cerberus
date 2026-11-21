@@ -1,5 +1,5 @@
 open import Pervasives
-open import Utils Debug
+import Utils Debug
 import Undefined
 
 
@@ -143,7 +143,7 @@ let inline foldlM = nd_foldlM
 val pick: forall 'a 'info 'err 'st. Show 'info => 'info -> list 'a -> ndM 'a 'info 'err 'st
 let pick info = function
   | [] ->
-      error ("ND2.pick(" ^ show info ^ "), empty list")
+      Utils.error ("ND2.pick(" ^ show info ^ "), empty list")
   | [x] ->
       let () = Debug.print_debug 2 [] (fun () ->
         "ND2.pick [" ^ show info ^ "] (|ms| = singleton)"

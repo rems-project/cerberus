@@ -1,4 +1,5 @@
-open import Pervasives Utils AilSyntax ErrorMonad TypingError Annot Ctype
+open import Pervasives AilSyntax ErrorMonad TypingError Annot Ctype
+import Utils
 import Global Implementation IntegerImpl Loc Debug
 
 (* == Predicates on qualifiers ================================================ *)
@@ -175,7 +176,7 @@ let rec has_flexible_array_member sigm = function
         | Just (_, _, StructDef _ (Just _)) ->
             true
         | _ ->
-            error "AilTypesAux.has_flexible_array_member: Struct, UnionDef or Nothing"
+            Utils.error "AilTypesAux.has_flexible_array_member: Struct, UnionDef or Nothing"
       end
   | Ctype _ (Union tag_sym) ->
       match List.lookup tag_sym sigm.tag_definitions with
@@ -184,7 +185,7 @@ let rec has_flexible_array_member sigm = function
               has_flexible_array_member sigm memb_ty
             ) xs
         | _ ->
-            error "AilTypesAux.has_flexible_array_member: Union, StructDef or Nothing"
+            Utils.error "AilTypesAux.has_flexible_array_member: Union, StructDef or Nothing"
       end
   | _ ->
       false
@@ -237,9 +238,9 @@ let rec is_complete sigm ty =
       &&  isJust n_opt
     (* the notion of complete/incomplete types only applies to object types *)
   | Function _ _ _ ->
-      error "AilTypesAux.is_complete: called an a function type"
+      Utils.error "AilTypesAux.is_complete: called an a function type"
   | FunctionNoParams _ ->
-      error "AilTypesAux.is_complete: called an a function type (no params)"
+      Utils.error "AilTypesAux.is_complete: called an a function type (no params)"
   | Pointer _ _ ->
       true
   | Atomic atom_ty ->
@@ -253,7 +254,7 @@ let rec is_complete sigm ty =
                            is still a complete type *)
             true
         | Just (_, _, UnionDef _) ->
-            error "AilTypesAux.is_complete: Struct --> tag resolved to a UnionDef"
+            Utils.error "AilTypesAux.is_complete: Struct --> tag resolved to a UnionDef"
         | Nothing ->
             false
       end
@@ -261,7 +262,7 @@ let rec is_complete sigm ty =
   | Union sym ->
       match List.lookup sym sigm.tag_definitions with
         | Just (_, _, StructDef _ _) ->
-            error "AilTypesAux.is_complete: Struct --> tag resolved to a StructDef"
+            Utils.error "AilTypesAux.is_complete: Struct --> tag resolved to a StructDef"
         | Just (_, _, UnionDef _) ->
             true
         | Nothing ->
@@ -291,7 +292,7 @@ val le_integer_range: IntegerImpl.implementation -> integerType -> integerType -
 let le_integer_range impl ity1 ity2 =
   let ity1 = impl.IntegerImpl.impl_normalise ity1 in
   let ity2 = impl.IntegerImpl.impl_normalise ity2 in
-  let fail () = error "AilTypesAux.le_integer_range: internal error" in
+  let fail () = Utils.error "AilTypesAux.le_integer_range: internal error" in
   if ity1 = ity2 then
     (* reflexive cases *)
     true
@@ -419,22 +420,22 @@ let le_integer_range impl ity1 ity2 =
   | (Ptraddr_t, Ptraddr_t) -> true
 
   | (Char, Ptraddr_t) ->
-      error "WIP le_integer_range: Char, Ptraddr_t"
+      Utils.error "WIP le_integer_range: Char, Ptraddr_t"
   | (Bool, Ptraddr_t) ->
-      error "WIP le_integer_range: Bool, Ptraddr_t"
+      Utils.error "WIP le_integer_range: Bool, Ptraddr_t"
   | (Signed _, Ptraddr_t) ->
-      error "WIP le_integer_range: Signed, Ptraddr_t"
+      Utils.error "WIP le_integer_range: Signed, Ptraddr_t"
   | (Unsigned _, Ptraddr_t) ->
-      error "WIP le_integer_range: Unsigned, Ptraddr_t"
+      Utils.error "WIP le_integer_range: Unsigned, Ptraddr_t"
   
   | (Ptraddr_t, Char) ->
-      error "WIP le_integer_range: Ptraddr_t, Char"
+      Utils.error "WIP le_integer_range: Ptraddr_t, Char"
   | (Ptraddr_t, Bool) ->
-      error "WIP le_integer_range: Ptraddr_t, Bool"
+      Utils.error "WIP le_integer_range: Ptraddr_t, Bool"
   | (Ptraddr_t, Signed _) ->
-      error "WIP le_integer_range: Ptraddr_t, Signed"
+      Utils.error "WIP le_integer_range: Ptraddr_t, Signed"
   | (Ptraddr_t, Unsigned _) ->
-      error "WIP le_integer_range: Ptraddr_t, Unsigned"
+      Utils.error "WIP le_integer_range: Ptraddr_t, Unsigned"
   end
 
 
@@ -766,7 +767,7 @@ let corresponding_real_type (Ctype _ ty as cty) =
         Basic (Floating fty)
 *)
     | _ ->
-        error "AilTypesAux.corresponding_real_type"
+        Utils.error "AilTypesAux.corresponding_real_type"
     end
   else
     Nothing
@@ -976,7 +977,7 @@ let rec ~{coq} make_composite impl (Ctype a1 ty1 as cty1) (Ctype a2 ty2 as cty2)
               Nothing
         end
     | (_, FunctionNoParams _) ->
-          error "AilTypesAux.make_composite ==> FunctionNoParams (right)"
+          Utils.error "AilTypesAux.make_composite ==> FunctionNoParams (right)"
     | (Pointer ref_qs1 ref_ty1, Pointer ref_qs2 ref_ty2) ->
         (* thanks to the compatibility test we know ref_qs1 = ref_qs2  *)
         Maybe.map (fun ref_ty -> Ctype (a1++a2) (Pointer ref_qs1 ref_ty)) (make_composite impl ref_ty1 ref_ty2)
@@ -1022,7 +1023,7 @@ Ctype loc $ match ty with
   | Function ret_qs_ty params isVariadic ->
       Pointer no_qualifiers (Ctype [] (Function ret_qs_ty params isVariadic))
   | FunctionNoParams _ ->
-      error "AilTypesAux.function_coercion ==> FunctionNoParams"
+      Utils.error "AilTypesAux.function_coercion ==> FunctionNoParams"
   | ty ->
       ty
 end
@@ -1207,7 +1208,7 @@ let has_unknown_size sigm (Ctype _ ty_) =
     | Array elem_ty (Just _) ->
         is_incomplete sigm elem_ty
     | _ ->
-        error "AilTypesAux.has_unknown_size: not called an Array"
+        Utils.error "AilTypesAux.has_unknown_size: not called an Array"
 end
 
 val is_vla: ctype -> bool
@@ -1239,7 +1240,7 @@ match ty with
      ) in
      (no_qualifiers, Ctype a (Pointer qs (Ctype [] (Function ret_qs_ty params isVariadic))))
  | FunctionNoParams _ ->
-     error "AilTypesAux.adjust ==> FunctionNoParams"
+     Utils.error "AilTypesAux.adjust ==> FunctionNoParams"
  | ty ->
      (qs, Ctype a ty)
 end
@@ -1250,7 +1251,7 @@ end
 val lvalue_conversion: forall 'a. sigma 'a -> ctype -> errorM ctype
 let lvalue_conversion S cty =
   if is_array cty then
-    error "trying to do a lvalue conversion on an array type"
+    Utils.error "trying to do a lvalue conversion on an array type"
   
   else if is_incomplete S cty && not (is_array cty) then
     undef (Loc.locOf cty) Undefined.UB020_nonarray_incomplete_lvalue_conversion

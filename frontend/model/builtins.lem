@@ -1,4 +1,5 @@
-open import Pervasives Utils AilSyntax AilTypesAux Ctype
+open import Pervasives AilSyntax AilTypesAux Ctype
+import Utils
 import Cmm
 
 (* Things needed to model in a implementation independent way,
@@ -168,7 +169,7 @@ let translate_errno = function
   | "__cerbvar_ETXTBSY"         -> 79
   | "__cerbvar_EWOULDBLOCK"     -> 80
   | "__cerbvar_EXDEV"           -> 81
-  | str -> error $ "Unknown errno code: " ^ str
+  | str -> Utils.error ("Unknown errno code: " ^ str)
 end
 
 val encode_memory_order: Cmm.memory_order -> integer
@@ -179,7 +180,7 @@ let encode_memory_order  = function
   | Cmm.Release -> 3
   | Cmm.Acq_rel -> 4
   | Cmm.Seq_cst -> 5
-  | Cmm.NA -> error $ "encode_memory_order NA"
+  | Cmm.NA -> Utils.error "encode_memory_order NA"
 end
 
 val decode_memory_order: nat -> maybe Cmm.memory_order

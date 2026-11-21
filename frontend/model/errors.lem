@@ -1,4 +1,4 @@
-open import Pervasives Utils AilSyntax Core
+open import Pervasives AilSyntax Core
 import Loc TypingError Undefined Constraint Symbol
 
 type extension_cause =

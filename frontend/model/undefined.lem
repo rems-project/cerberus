@@ -1,5 +1,5 @@
 open import Pervasives String_extra Loc
-open import Utils
+import Utils
 import Bimap
 
 type unspecified_ub_context =
@@ -1111,7 +1111,7 @@ let stringFromUndefined_behaviour = function
           | Invalid_format str ->
               "Invalid_format[" ^ str ^ "]"
           | _ ->
-              error "Undefined.stringFromUndefined_behaviour"
+              Utils.error "Undefined.stringFromUndefined_behaviour"
         end
   end
 end
