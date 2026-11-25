@@ -906,22 +906,40 @@ let eff_member_shift_ptrval _ tag_sym membr_ident ptrval =
   get >>= fun st ->
   return (member_shift_ptrval st.tagDefs tag_sym membr_ident ptrval)
 
+let validate_region_ptrval loc ptrval size_n : (allocation_id * address) memM =
+  match ptrval with
+    | PVnull
+    | PVfunptr _
+    | PVloc (Prov_empty, _) ->
+        fail ~loc (MerrUndefinedMemcpy Memcpy_non_object)
+    | PVloc (Prov_some alloc_id, addr) ->
+        lookup_alloc alloc_id >>= fun alloc ->
+        if alloc.killed then
+          fail ~loc (MerrUndefinedMemcpy Memcpy_dead_object)
+        else if not (Z.leq alloc.base addr
+                     && Z.leq (Z.add addr size_n) (Z.add alloc.base alloc.length)) then
+          fail ~loc (MerrUndefinedMemcpy Memcpy_out_of_bound)
+        else
+          return (alloc_id, addr)
+
 let memcpy loc ptrval1 ptrval2 sz_ival : pointer_value memM =
-  get >>= fun st ->
-  let sz = ival_to_int sz_ival in
-  (* TODO: if ptrval1 and ptrval2 overlap ==> UB *)
-  (* TODO: copy ptrval2 into ptrval1 *)
-  (* NOTE: we are using the pure array_shift because if we go out of bound there is a UB right away *)
-  let rec aux i =
-    if Z.lt i sz then
-      Nondeterminism.lift_undef (array_shift_ptrval st.tagDefs loc ptrval1 Ctype.unsigned_char (IVint i)) >>= fun ptrval1' ->
-      Nondeterminism.lift_undef (array_shift_ptrval st.tagDefs loc ptrval2 Ctype.unsigned_char (IVint i)) >>= fun ptrval2' ->
-      load loc Ctype.unsigned_char ptrval2' >>= fun (_, mval) ->
-      store loc Ctype.unsigned_char false ptrval1' mval >>= fun _ ->
-      aux (Z.succ i)
-    else
-      return ptrval1 in
-  aux Z.zero
+  let size_n = ival_to_int sz_ival in
+  validate_region_ptrval loc ptrval1 size_n >>= fun (dst_alloc_id, dst_addr) ->
+  validate_region_ptrval loc ptrval2 size_n >>= fun (_, src_addr) ->
+  if Z.(lt dst_addr (add src_addr size_n) && lt src_addr (add dst_addr size_n)) then
+    (* STD §7.24.2.1#2, sentence 2 *)
+    fail ~loc (MerrUndefinedMemcpy Memcpy_overlap)
+  else
+    update begin fun st ->
+      (* TODO(fix-Overflow) *)
+      let bs = fetch_bytes st.bytemap src_addr (Z.to_int size_n) in
+      let (_, bytemap) =
+        List.fold_left (fun (addr, acc) b ->
+          (Z.succ addr, IntMap.add addr b acc)
+        ) (dst_addr, st.bytemap) bs in
+      { st with last_used= Some dst_alloc_id; bytemap }
+    end >>= fun () ->
+    return ptrval1
 
 let memcmp loc ptrval1 ptrval2 sz_ival : integer_value memM =
   get >>= fun st ->
