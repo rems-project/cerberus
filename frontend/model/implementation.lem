@@ -3,7 +3,7 @@ import Utils
 import AilSyntax Ctype IntegerImpl
 
 type implementation
-declare ocaml target_rep type implementation = `Ocaml_implementation.implementation`
+declare ocaml target_rep type implementation = `Ocaml_implementation.t`
 
 (* NOTE: only use this for desugaring (and entry points of the later stages) because
  * registering is enumerated types still updates an internal reference.
@@ -24,15 +24,15 @@ val register_enum: implementation -> Symbol.sym -> list integer -> bool
 val typeof_enum: implementation -> Symbol.sym -> Ctype.integerType
 val normalise_integerType: implementation -> Ctype.integerType -> Ctype.integerType
 
-declare ocaml target_rep function max_alignment = `(fun impl -> impl.Ocaml_implementation.max_alignment)`
-declare ocaml target_rep function is_signed_ity = `(fun impl -> impl.Ocaml_implementation.is_signed_ity)`
-declare ocaml target_rep function sizeof_ity = `(fun impl -> impl.Ocaml_implementation.sizeof_ity)`
-declare ocaml target_rep function precision_ity = `(fun impl -> impl.Ocaml_implementation.precision_ity)`
-declare ocaml target_rep function sizeof_fty = `(fun impl -> impl.Ocaml_implementation.sizeof_fty)`
-declare ocaml target_rep function alignof_ity = `(fun impl -> impl.Ocaml_implementation.alignof_ity)`
-declare ocaml target_rep function alignof_fty = `(fun impl -> impl.Ocaml_implementation.alignof_fty)`
-declare ocaml target_rep function register_enum = `(fun impl -> impl.Ocaml_implementation.register_enum)`
-declare ocaml target_rep function typeof_enum = `(fun impl -> impl.Ocaml_implementation.typeof_enum)`
+declare ocaml target_rep function max_alignment = `Ocaml_implementation.max_alignment`
+declare ocaml target_rep function is_signed_ity = `Ocaml_implementation.is_signed_ity`
+declare ocaml target_rep function sizeof_ity = `Ocaml_implementation.sizeof_ity`
+declare ocaml target_rep function precision_ity = `Ocaml_implementation.precision_ity`
+declare ocaml target_rep function sizeof_fty = `Ocaml_implementation.sizeof_fty`
+declare ocaml target_rep function alignof_ity = `Ocaml_implementation.alignof_ity`
+declare ocaml target_rep function alignof_fty = `Ocaml_implementation.alignof_fty`
+declare ocaml target_rep function register_enum = `Ocaml_implementation.register_enum`
+declare ocaml target_rep function typeof_enum = `Ocaml_implementation.typeof_enum`
 declare ocaml target_rep function normalise_integerType = `Ocaml_implementation.normalise_integerType`
 
 val sizeof_ty: implementation -> Ctype.tag_definitions -> Ctype.ctype -> integer

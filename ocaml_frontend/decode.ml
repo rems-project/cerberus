@@ -198,11 +198,11 @@ let decode_character_constant_aux = function
         else
           failwith ("decode_character_constant: invalid char constant ==> " ^ str)
 
-let decode_character_constant (impl: Ocaml_implementation.implementation) str =
+let decode_character_constant (impl: Ocaml_implementation.t) str =
   let open Z in
   (* let Some sz = impl.sizeof_ity Ctype.Char in *)
   let (min, max) =
-    if impl.Ocaml_implementation.is_signed_ity Ctype.Char then
+    if Ocaml_implementation.is_signed_ity impl Ctype.Char then
       (neg (pow (of_int 2) Stdlib.(8-1)), sub (pow (of_int 2) Stdlib.(8-1)) (of_int 1))
     else
       (zero, sub (pow (of_int 2) (8)) (of_int 1)) in

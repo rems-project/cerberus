@@ -111,7 +111,7 @@ module BmcM = struct
         }
 
   (* Convert to SMT expressions *)
-  let do_z3 : unit eff =
+  let do_z3 ~impl : unit eff =
     get >>= fun st ->
     let initial_state =
       BmcZ3.mk_initial st.file
@@ -120,7 +120,7 @@ module BmcM = struct
                       (Option.get st.sym_expr_table)
                       (Option.get st.fn_call_map) in
     let (file, final_state) =
-      BmcZ3.run initial_state (BmcZ3.z3_file st.file st.fn_to_check) in
+      BmcZ3.run initial_state (BmcZ3.z3_file ~impl st.file st.fn_to_check) in
     bmc_debug_print 7 "Done BmcZ3 phase";
     put {st with file = file;
                  expr_map       = Some final_state.expr_map;
@@ -209,7 +209,7 @@ module BmcM = struct
                  ret_bindings = Some simplified_bindings}
 
   (* Compute memory bindings using sequential mode *)
-  let do_seq_mem : unit eff =
+  let do_seq_mem ~impl : unit eff =
     get >>= fun st ->
     let initial_state =
       BmcSeqMem.mk_initial st.file
@@ -224,7 +224,7 @@ module BmcM = struct
                            (Option.get st.prov_syms) in
     let (bindings, _) =
       BmcSeqMem.run initial_state
-                    (BmcSeqMem.do_file st.file st.fn_to_check) in
+                    (BmcSeqMem.do_file ~impl st.file st.fn_to_check) in
     let simplified_bindings =
       List.map (fun e -> Expr.simplify e None) bindings in
 
@@ -232,7 +232,7 @@ module BmcM = struct
     put { st with mem_bindings = Some simplified_bindings }
 
   (* TODO: temporary for testing; get actions *)
-  let do_conc_actions : unit eff =
+  let do_conc_actions ~impl : unit eff =
     get >>= fun st ->
     (*let memory_module = (module C11MemoryModel : MemoryModel) in*)
     let initial_state =
@@ -249,7 +249,7 @@ module BmcM = struct
                                 (*memory_module*) in
     let ((preexec, assertions, vcs, extract_executions), _) =
       BmcConcActions.run initial_state
-                         (BmcConcActions.do_file st.file st.fn_to_check) in
+                         (BmcConcActions.do_file ~impl st.file st.fn_to_check) in
 
     bmc_debug_print 7 "Done BmcConcActions phase";
     put { st with mem_bindings  = Some assertions;
@@ -282,7 +282,8 @@ let initialise_solver (solver: Solver.solver) =
   Params.add_bool params (mk_sym "macro_finder") g_macro_finder;
   Solver.set_parameters solver params
 
-let bmc_file (file              : unit typed_file)
+let bmc_file ~impl
+             (file              : unit typed_file)
              (fn_to_check       : sym_ty)
              (ail_opt: GenTypes.genTypeCategory AilSyntax.ail_program option) =
   let initial_state : BmcM.state =
@@ -294,16 +295,16 @@ let bmc_file (file              : unit typed_file)
   let all_phases =
     BmcM.do_inlining  >>
     BmcM.do_ssa       >>
-    BmcM.do_z3        >>
+    BmcM.do_z3 ~impl  >>
     BmcM.do_drop_cont >>
     BmcM.do_bindings  >>
     BmcM.do_vcs       >>
     BmcM.do_ret_cond  >>
 
     (if !!bmc_conf.concurrent_mode then
-      BmcM.do_conc_actions
+      BmcM.do_conc_actions ~impl
     else
-      BmcM.do_seq_mem
+      BmcM.do_seq_mem ~impl
     ) >>
 
     BmcM.get_file >>= fun file ->
@@ -516,7 +517,8 @@ let find_function (f_name: string)
 (* Main bmc function: typechecks and sequentialises file.
  * The symbol supply is used to ensure fresh symbols when renaming.
  *)
-let bmc (core_file  : unit file)
+let bmc ~impl
+        (core_file  : unit file)
         (ail_opt    : GenTypes.genTypeCategory AilSyntax.ail_program option) =
   match Core_typing.typecheck_program core_file with
   | Result.Ok typed_core -> begin
@@ -531,7 +533,7 @@ let bmc (core_file  : unit file)
 
         bmc_debug_print 1 "START: model checking";
         let fn_sym = find_function !!bmc_conf.fn_to_check core_to_check.funs in
-        let ret = bmc_file core_to_check fn_sym ail_opt in
+        let ret = bmc_file ~impl core_to_check fn_sym ail_opt in
         bmc_debug_print 1 (sprintf "BMC execution time: %fs"
                                    (Sys.time() -. t));
         ret

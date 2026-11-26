@@ -207,19 +207,20 @@ module CtypeSort = struct
     | _ -> mk_expr ctype
 end
 
-let rec alignof_type (Ctype (_, ctype): ctype) (file: unit typed_file) : int =
+let rec alignof_type ~impl (Ctype (_, ctype): ctype) (file: unit typed_file) : int =
+  let alignof_type = alignof_type ~impl in
   match ctype with
   | Void -> assert false
   | Basic (Integer ity) ->
-      Option.get ((Ocaml_implementation.get ()).alignof_ity ity)
+      Option.get (Ocaml_implementation.alignof_ity impl ity)
   | Array(ty, _) -> alignof_type ty file
   | Function _ -> assert false
   | Pointer _ ->
-      Option.get ((Ocaml_implementation.get ()).sizeof_pointer)
+      Option.get (Ocaml_implementation.sizeof_pointer impl)
   | Atomic (Ctype (_, Basic _) as _ty) ->
       alignof_type _ty file
   | Atomic (Ctype (_, Pointer _) as _ty) ->
-      Option.get ((Ocaml_implementation.get ()).alignof_pointer)
+      Option.get (Ocaml_implementation.alignof_pointer impl)
   | Struct sym ->
       begin match Pmap.lookup sym file.tagDefs with
       | Some (_, StructDef (members, _)) ->
@@ -312,25 +313,26 @@ module AddressSortPNVI = struct
     mk_eq (mk_is_atomic addr) is_atomic
 
   (* TODO: This really uses bmc_common; need to toggle based on global conf *)
-  let sizeof_ity ity = Option.get ((Ocaml_implementation.get ()).sizeof_ity ity)
+  let sizeof_ity ~impl ity = Option.get (Ocaml_implementation.sizeof_ity impl ity)
 
   (* TODO: Move this elsewhere *)
-  let rec type_size (Ctype (_, ctype): ctype) (file: unit typed_file): int =
+  let rec type_size ~impl (Ctype (_, ctype): ctype) (file: unit typed_file): int =
+    let type_size = type_size ~impl in
     match ctype with
     | Void -> assert false
     | Basic (Integer ity) ->
-        sizeof_ity ity
+        sizeof_ity ~impl ity
     | Array(ty, Some n) -> (Z.to_int n) * (type_size ty file)
     | Array _ -> assert false
     | Function _ -> assert false
-    | Pointer _ -> Option.get ((Ocaml_implementation.get ()).sizeof_pointer)
+    | Pointer _ -> Option.get (Ocaml_implementation.sizeof_pointer impl)
     | Atomic (Ctype (_, Basic _) as _ty) (* fall through *)
     | Atomic (Ctype (_, Pointer _) as _ty) ->
         type_size _ty file
     | Struct tag ->
-        fst (struct_member_index_list tag file)
+        fst (struct_member_index_list ~impl tag file)
     | _ -> assert false
-  and struct_member_index_list tag (file: unit typed_file) =
+  and struct_member_index_list ~impl tag (file: unit typed_file) =
     (* Compute offset of member from base addr *)
     begin match Pmap.lookup tag file.tagDefs with
     | Some (_, StructDef (members, _)) ->
@@ -342,13 +344,13 @@ module AddressSortPNVI = struct
               match ty with
               | Ctype.Ctype (_, Ctype.Struct tag_inner) ->
                 let (ty_size, (_, flat_indices)) =
-                  struct_member_index_list tag_inner file in
+                  struct_member_index_list ~impl tag_inner file in
                 (ty_size, flat_indices)
               | _ ->
-                let ty_size = type_size ty file in
+                let ty_size = type_size ~impl ty file in
                 (ty_size, [0])
               in
-            let align = alignof_type ty file in
+            let align = alignof_type ~impl ty file in
             (* Add padding to total size *)
             let padding = (align - (total_size mod align)) mod align in
             let start_index = total_size + padding in
@@ -368,7 +370,7 @@ module AddressSortPNVI = struct
           helper members 0 ([],[]) in
         (* TODO: Padding at the end to the largest member (alignment?) *)
         let largest_align = List.fold_left (fun acc (_, (_, _, _, ty)) ->
-          max acc (alignof_type ty file)
+          max acc (alignof_type ~impl ty file)
         ) 0 members in
         let last_padding =
           (largest_align - (total_size mod largest_align)) mod largest_align in
@@ -540,8 +542,9 @@ module type PointerSortAPI = sig
   val ptr_eq : Expr.expr -> Expr.expr -> Expr.expr
   val ptr_diff_raw : Expr.expr -> Expr.expr -> Expr.expr
 
-  val type_size : ctype -> unit typed_file -> int
-  val struct_member_index_list : sym_ty -> unit typed_file ->
+  val type_size : impl:Ocaml_implementation.t -> ctype -> unit typed_file -> int
+  val struct_member_index_list :
+    impl:Ocaml_implementation.t -> sym_ty -> unit typed_file ->
     int * (int list * int list)
 
   val mk_nd_addr : int -> Expr.expr

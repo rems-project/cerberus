@@ -12,7 +12,7 @@ type type_alias_map = {
   ptrdiff_t_alias: integerType;
 }
 
-type implementation = {
+type t = {
   name: string;
   details: string;
   sizeof_pointer: int option;
@@ -30,7 +30,7 @@ type implementation = {
 }
 
 module type Implementation = sig
-  val impl: implementation
+  val impl: t
 end
 
 module Common = struct
@@ -253,7 +253,7 @@ module DefaultImpl = struct
         Some 8 (* TODO:hack ==> 16 *)
   
   (* CAUTION!! new implementions based on DefaultImpl should redefine this *)
-  let impl: implementation =
+  let impl: t =
     let is_signed_ity = Common.is_signed_ity ~typeof_enum ~char_is_signed:true in
     {
       name;
@@ -332,7 +332,7 @@ module MorelloImpl = struct
   let sizeof_fty = DefaultImpl.sizeof_fty
   let alignof_fty = DefaultImpl.alignof_fty
 
-  let impl: implementation =
+  let impl: t =
     let is_signed_ity = Common.is_signed_ity ~typeof_enum ~char_is_signed:true in
     {
       name;
@@ -374,7 +374,7 @@ module HafniumImpl = struct
     | RealFloating LongDouble ->
         Some 16 *)
   
-  let impl: implementation =
+  let impl: t =
     let is_signed_ity = Common.is_signed_ity ~typeof_enum:DefaultImpl.typeof_enum ~char_is_signed:false in
     let sizeof_ity= DefaultImpl.sizeof_ity in
     {
@@ -411,7 +411,7 @@ let hafniumIntImpl: IntegerImpl.implementation =
 
 
 (* TODO: this is horrible... *)
-let (set, get) : (implementation -> unit) * (unit -> implementation) =
+let (set, get) : (t -> unit) * (unit -> t) =
   (* NOTE: to prevent nasty bugs the setter can only be called once *)
   let selected =
     ref (false, DefaultImpl.impl) in
@@ -432,6 +432,19 @@ module Z = struct
 end
 
 exception Missing_implementation_detail of string
+
+let sizeof_pointer impl = impl.sizeof_pointer
+let alignof_pointer impl = impl.alignof_pointer
+let max_alignment impl = impl.max_alignment
+let is_signed_ity impl = impl.is_signed_ity
+let sizeof_ity impl = impl.sizeof_ity
+let precision_ity impl = impl.precision_ity
+let sizeof_fty impl = impl.sizeof_fty
+let alignof_ity impl = impl.alignof_ity
+let alignof_fty impl = impl.alignof_fty
+let register_enum impl = impl.register_enum
+let typeof_enum impl = impl.typeof_enum
+
 
 (* TODO: memoise this, it's stupid to recompute this every time... *)
 (* NOTE: returns ([(memb_ident, type, offset)], last_offset) *)

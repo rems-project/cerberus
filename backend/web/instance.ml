@@ -205,7 +205,9 @@ let bmc ~filename ~name ~conf ~bmc_model:bmc_model ~filename () =
         (Some filename, Bmc_globals.MemoryMode_C)
     in
     Bmc_globals.set 3 conf.instance.sequentialise_core true "main" 0 true false cat_file_opt mem_model;
-    return @@ match Bmc.bmc core (Some ail) with
+    (* NOTE: read after the frontend, which adds the enumerated types to the reference *)
+    let impl = Ocaml_implementation.get () in
+    return @@ match Bmc.bmc ~impl core (Some ail) with
     | `Satisfiable (out, dots) -> `Satisfiable (Str.replace_first (Str.regexp_string filename) name out, dots)
     | `Unknown out -> `Unknown (Str.replace_first (Str.regexp_string filename) name out)
     | `Unsatisfiable (out, dots) -> `Unsatisfiable (Str.replace_first (Str.regexp_string filename) name out, dots)

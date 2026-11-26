@@ -1534,7 +1534,8 @@ value:
 | n= INT_CONST
     { Vobject (OVinteger (Impl_mem.integer_ival n)) }
 | IVMAX_ALIGNMENT
-    { Vobject (OVinteger (Impl_mem.integer_ival (Z.of_int (Ocaml_implementation.(get ()).max_alignment)))) }
+    { let impl = Ocaml_implementation.get () in
+      Vobject (OVinteger (Impl_mem.integer_ival (Z.of_int (Ocaml_implementation.max_alignment impl)))) }
 | NULL ty= delimited(LPAREN, ctype, RPAREN)
     { Vobject (OVpointer (Impl_mem.null_ptrval ty)) }
 | CFUNCTION_VALUE _nm= delimited(LPAREN, name, RPAREN)

@@ -701,11 +701,11 @@ module Concrete : Memory = struct
        forall ty bs bs' mval.
          has_size ty -> |bs| >= sizeof ty -> abst ty bs = (mval, bs') ->
          |bs'| + sizeof ty  = |bs| /\ typeof mval = ty *)
-  let rec abst ?(is_zap=false) ~tagDefs find_overlaping ~(addr : address) unionmap funptrmap
+  let rec abst ?(is_zap=false) ~impl ~tagDefs find_overlaping ~(addr : address) unionmap funptrmap
     (Ctype (_, ty) as cty) (bs : AbsByte.t list) 
   : [`NoTaint | `NewTaint of storage_instance_id list] * mem_value * AbsByte.t list =
     let self ?(offset=0) =
-      abst ~tagDefs find_overlaping ~addr:(Z.add addr (Z.of_int offset)) unionmap funptrmap in
+      abst ~impl ~tagDefs find_overlaping ~addr:(Z.add addr (Z.of_int offset)) unionmap funptrmap in
     let extract_unspec xs =
       List.fold_left (fun acc_opt c_opt ->
         match acc_opt, c_opt with
@@ -745,7 +745,7 @@ module Concrete : Memory = struct
           , begin match extract_unspec bs1' with
               | Some cs ->
                   MVinteger ( ity
-                            , mk_ival prov (int_of_bytes ((Ocaml_implementation.get ()).is_signed_ity ity) cs))
+                            , mk_ival prov (int_of_bytes (Ocaml_implementation.is_signed_ity impl ity) cs))
               | None ->
                   MVunspecified cty
             end , bs2)
@@ -927,7 +927,7 @@ module Concrete : Memory = struct
       )
   
   (* INTERNAL repr *)
-  let rec repr ~tagDefs funptrmap mval : ((Digest.t * string) IntMap.t * AbsByte.t list) =
+  let rec repr ~impl ~tagDefs funptrmap mval : ((Digest.t * string) IntMap.t * AbsByte.t list) =
     let ret bs = (funptrmap, bs) in
     match mval with
       | MVunspecified ty ->
@@ -936,7 +936,7 @@ module Concrete : Memory = struct
       | MVinteger (ity, IV (prov, n)) ->
           ret @@List.map (AbsByte.v prov) begin
             bytes_of_int
-              ((Ocaml_implementation.get ()).is_signed_ity ity)
+              (Ocaml_implementation.is_signed_ity impl ity)
               (Z.to_int (sizeof ~tagDefs (Ctype ([], Basic (Integer ity))))) n
           end
       | MVfloating (fty, fval) ->
@@ -947,7 +947,7 @@ module Concrete : Memory = struct
           end
       | MVpointer (_, PV (prov, ptrval_)) ->
           Cerb_debug.print_debug 1 [] (fun () -> "NOTE: we fix the sizeof pointers to 8 bytes");
-          let ptr_size = match (Ocaml_implementation.get ()).sizeof_pointer with
+          let ptr_size = match Ocaml_implementation.sizeof_pointer impl with
             | None ->
                 failwith "the concrete memory model requires a complete implementation"
             | Some z ->
@@ -984,7 +984,7 @@ module Concrete : Memory = struct
       | MVarray mvals ->
           let (funptrmap, bs_s) =
             List.fold_left begin fun (funptrmap, bs) mval ->
-              let (funptrmap, bs') = repr ~tagDefs funptrmap mval in
+              let (funptrmap, bs') = repr ~impl ~tagDefs funptrmap mval in
               (funptrmap, bs' :: bs)
             end (funptrmap, []) mvals in
           (* TODO: use a fold? *)
@@ -998,7 +998,7 @@ module Concrete : Memory = struct
           let (funptrmap, _, bs) = List.fold_left2 begin fun (funptrmap, last_off, acc) (ident, ty, off) (_, _, mval) ->
               (* NOTE: this Z.to_int is fine because we can't have huge paddings *)
               let pad = Z.to_int (Z.sub off last_off) in
-              let (funptrmap, bs) = repr ~tagDefs funptrmap mval in
+              let (funptrmap, bs) = repr ~impl ~tagDefs funptrmap mval in
               (funptrmap, Z.add off (sizeof ~tagDefs ty), acc @ List.init pad padding_byte @ bs)
             end (funptrmap, Z.zero, []) offs xs
           in
@@ -1006,17 +1006,17 @@ module Concrete : Memory = struct
       | MVunion (tag_sym, memb_ident, mval) ->
           (* TODO: the Z.to_int on the sizeof() will raise Overflow on huge structs/unions *)
           let size = Z.to_int (sizeof ~tagDefs (Ctype ([], Union tag_sym))) in
-          let (funptrmap', bs) = repr ~tagDefs funptrmap mval in
+          let (funptrmap', bs) = repr ~impl ~tagDefs funptrmap mval in
           (funptrmap', bs @ List.init (size - List.length bs) (fun _ -> AbsByte.v Prov_none None))
   
   
   (* BEGIN DEBUG *)
-  let dot_of_mem_state ~tagDefs st =
+  let dot_of_mem_state ~impl ~tagDefs st =
     let get_value alloc =
       let bs = fetch_bytes st.bytemap alloc.base (Z.to_int alloc.size) in
       match alloc.ty with
         | Some ty ->
-            let (_, mval, _) = abst ~tagDefs (find_overlaping st) ~addr:alloc.base st.last_used_union_members st.funptrmap ty bs in
+            let (_, mval, _) = abst ~impl ~tagDefs (find_overlaping st) ~addr:alloc.base st.last_used_union_members st.funptrmap ty bs in
             mval
         | None ->
             failwith "Concrete.dot_of_mem_state: alloc.ty = None"
@@ -1078,6 +1078,8 @@ module Concrete : Memory = struct
   
   let allocate_object tid pref (*is_zero_init*) (IV (_, align)) ty req_addr_opt init_opt : pointer_value memM =
     get_tagDefs >>= fun tagDefs ->
+    (* TODO(state-removal) *)
+    let impl = Ocaml_implementation.get () in
 (*    print_bytemap "ENTERING ALLOC_STATIC" >>= fun () -> *)
     let size = sizeof ~tagDefs ty in
     begin match req_addr_opt with
@@ -1107,7 +1109,7 @@ module Concrete : Memory = struct
                             IntMap.add addr b acc
                           ) st.bytemap bs
                         else
-                          let (_, pre_bs) = repr ~tagDefs st.funptrmap (MVunspecified ty) in
+                          let (_, pre_bs) = repr ~impl ~tagDefs st.funptrmap (MVunspecified ty) in
                           let bs = List.mapi (fun i b -> (Z.add addr (Z.of_int i), b)) pre_bs in              
                           List.fold_left (fun acc (addr, b) ->
                             IntMap.add addr b acc
@@ -1125,7 +1127,7 @@ module Concrete : Memory = struct
           let alloc = {prefix= pref; base= addr; size= size; ty= Some ty; is_readonly= readonly_status; taint= `Unexposed} in
           (* TODO: factorise this with do_store inside Concrete.store *)
           update (fun st ->
-            let (funptrmap, pre_bs) = repr ~tagDefs st.funptrmap mval in
+            let (funptrmap, pre_bs) = repr ~impl ~tagDefs st.funptrmap mval in
             let bs = List.mapi (fun i b -> (Z.add addr (Z.of_int i), b)) pre_bs in
             { st with
                 allocations= IntMap.add alloc_id alloc st.allocations;
@@ -1229,6 +1231,8 @@ module Concrete : Memory = struct
   (* zap (make unspecified) any pointer in the memory with provenance matching a
      given allocation id *)
   let zap_pointers ~tagDefs alloc_id =
+    (* TODO(state-removal) *)
+    let impl = Ocaml_implementation.get () in
     modify (fun st ->
       let bytemap' = IntMap.fold (fun _ alloc acc ->
         let bs = fetch_bytes st.bytemap alloc.base (Z.to_int alloc.size) in
@@ -1237,7 +1241,7 @@ module Concrete : Memory = struct
               (* TODO: zapping doesn't work yet for dynamically allocated pointers *)
               acc
           | Some ty ->
-              begin match abst ~is_zap:true ~tagDefs (find_overlaping st) ~addr:alloc.base st.last_used_union_members st.funptrmap ty bs with
+              begin match abst ~is_zap:true ~impl ~tagDefs (find_overlaping st) ~addr:alloc.base st.last_used_union_members st.funptrmap ty bs with
                 | (_, MVpointer (ref_ty, (PV (Prov_some ptr_alloc_id, _))), []) when alloc_id = ptr_alloc_id ->
                     let bs' = List.init (Z.to_int alloc.size) (fun i ->
                       (Z.add alloc.base (Z.of_int i), AbsByte.v Prov_none None)
@@ -1347,12 +1351,14 @@ module Concrete : Memory = struct
     Cerb_debug.print_debug 10(*KKK*) [] (fun () ->
       "ENTERING LOAD: " ^ Cerb_location.location_to_string loc
     );
+    (* TODO(state-removal) *)
+    let impl = Ocaml_implementation.get () in
     get_tagDefs >>= fun tagDefs ->
     let do_load alloc_id_opt addr =
       get >>= fun st ->
       (* TODO: the Z.to_int will fail on huge objects *)
       let bs = fetch_bytes st.bytemap addr (Z.to_int (sizeof ~tagDefs ty)) in
-      let (taint, mval, bs') = abst ~tagDefs (find_overlaping st) ~addr st.last_used_union_members st.funptrmap ty bs in
+      let (taint, mval, bs') = abst ~impl ~tagDefs (find_overlaping st) ~addr st.last_used_union_members st.funptrmap ty bs in
       (* PNVI-ae-udi *)
       begin if Switches.(has_switch (SW_PNVI `AE) || has_switch (SW_PNVI `AE_UDI)) then
         expose_allocations taint
@@ -1460,6 +1466,8 @@ module Concrete : Memory = struct
   
   
   let store loc ty is_locking (PV (prov, ptrval_)) mval =
+    (* TODO(state-removal) *)
+    let impl = Ocaml_implementation.get () in
     get_tagDefs >>= fun tagDefs ->
     Cerb_debug.print_debug 10(*KKK*) [] (fun () ->
       "ENTERING STORE: ty=" ^ String_core_ctype.string_of_ctype ty ^
@@ -1478,7 +1486,7 @@ module Concrete : Memory = struct
     end else
       let do_store alloc_id_opt addr =
         update begin fun st ->
-          let (funptrmap, pre_bs) = repr ~tagDefs st.funptrmap mval in
+          let (funptrmap, pre_bs) = repr ~impl ~tagDefs st.funptrmap mval in
           let bs = List.mapi (fun i b -> (Z.add addr (Z.of_int i), b)) pre_bs in
           { st with last_used= alloc_id_opt;
                     bytemap=
@@ -1920,13 +1928,15 @@ module Concrete : Memory = struct
 
   
   let ptrfromint loc _ ref_ty (IV (prov, n)) =
+    (* TODO(state-removal) *)
+    let impl = Ocaml_implementation.get () in
     if not (Z.equal n Z.zero) then
       (* STD §6.3.2.3#5 *)
       Cerb_debug.warn [] (fun () ->
         "implementation defined cast from integer to pointer"
       );
     let n =
-      let (min, max) = match (Ocaml_implementation.get ()).sizeof_pointer with
+      let (min, max) = match Ocaml_implementation.sizeof_pointer impl with
         | Some sz ->
             let open Z in
             (zero, sub (pow (of_int 2) Stdlib.(8*sz)) (of_int 1))
@@ -2164,12 +2174,14 @@ let eff_member_shift_ptrval _ tag_sym membr_ident ptrval =
     IV (Prov_none, n)
   
   let max_ival ity =
+    (* TODO(state-removal) *)
+    let impl = Ocaml_implementation.get () in
     let open Z in
     (* aliased types (size_t, wchar_t, ...) and enumerated types have the range of the
      * standard integer type the implementation chooses for them *)
     let ity =
-      Ocaml_implementation.normalise_integerType (Ocaml_implementation.get ()) ity in
-    IV (Prov_none, begin match (Ocaml_implementation.get ()).sizeof_ity ity with
+      Ocaml_implementation.normalise_integerType impl ity in
+    IV (Prov_none, begin match Ocaml_implementation.sizeof_ity impl ity with
       | Some n ->
           let signed_max =
             sub (pow (of_int 2) Stdlib.(8*n-1)) (of_int 1) in
@@ -2177,7 +2189,7 @@ let eff_member_shift_ptrval _ tag_sym membr_ident ptrval =
             sub (pow (of_int 2) Stdlib.(8*n)) (of_int 1) in
           begin match ity with
             | Char ->
-                if (Ocaml_implementation.get ()).is_signed_ity Char then
+                if Ocaml_implementation.is_signed_ity impl Char then
                   signed_max
                 else
                   unsigned_max
@@ -2202,14 +2214,16 @@ let eff_member_shift_ptrval _ tag_sym membr_ident ptrval =
     end)
   
   let min_ival ity =
+    (* TODO(state-removal) *)
+    let impl = Ocaml_implementation.get () in
     let open Z in
     (* aliased types (size_t, wchar_t, ...) and enumerated types have the range of the
      * standard integer type the implementation chooses for them *)
     let ity =
-      Ocaml_implementation.normalise_integerType (Ocaml_implementation.get ()) ity in
+      Ocaml_implementation.normalise_integerType impl ity in
     IV (Prov_none, begin match ity with
       | Char ->
-          if (Ocaml_implementation.get ()).is_signed_ity Char then
+          if Ocaml_implementation.is_signed_ity impl Char then
             neg (pow (of_int 2) Stdlib.(8-1))
           else
             zero
@@ -2223,7 +2237,7 @@ let eff_member_shift_ptrval _ tag_sym membr_ident ptrval =
       | Ptrdiff_t
       | Signed _ ->
           (* and all of these are signed *)
-          begin match (Ocaml_implementation.get ()).sizeof_ity ity with
+          begin match Ocaml_implementation.sizeof_ity impl ity with
             | Some n ->
                 neg (pow (of_int 2) Stdlib.(8*n-1))
             | None ->
@@ -2659,6 +2673,8 @@ VIP:type pointer_value =
     }
 
   let rec mk_ui_values st bs ty mval : ui_value list =
+    (* TODO(state-removal) *)
+    let impl = Ocaml_implementation.get () in
     let mk_ui_values = mk_ui_values st in
     let mk_scalar kind v p bs_opt =
       (* TODO: the Z.to_int on the sizeof() will raise Overflow on huge objects *)
@@ -2715,7 +2731,7 @@ VIP:type pointer_value =
           fun (acc_rowss, previous_offset, acc_bs) (Symbol.Identifier (_, memb), memb_ty, memb_offset) ->
             let pad = to_int (sub memb_offset previous_offset) in
             let acc_bs' = L.drop pad acc_bs in
-            let (_, mval, acc_bs'') = abst ~tagDefs:st.tagDefs (find_overlaping st) ~addr:Z.zero(*TODO!!!!*) st.last_used_union_members st.funptrmap memb_ty acc_bs' in
+            let (_, mval, acc_bs'') = abst ~impl ~tagDefs:st.tagDefs (find_overlaping st) ~addr:Z.zero(*TODO!!!!*) st.last_used_union_members st.funptrmap memb_ty acc_bs' in
             let rows = mk_ui_values acc_bs' memb_ty mval in
             let rows' = List.map (add_path memb) rows in
             (* TODO: set padding value here *)
@@ -2727,10 +2743,12 @@ VIP:type pointer_value =
       List.map (add_path memb) (mk_ui_values bs ty mval) (* FIXME: THE TYPE IS WRONG *)
 
   let mk_ui_alloc st id alloc : ui_alloc =
+    (* TODO(state-removal) *)
+    let impl = Ocaml_implementation.get () in
     let ty = match alloc.ty with Some ty -> ty | None -> Ctype ([], Array (Ctype ([], Basic (Integer Char)), Some alloc.size)) in
     let size = Z.to_int alloc.size in
     let bs = fetch_bytes st.bytemap alloc.base size in
-    let (_, mval, _) = abst ~tagDefs:st.tagDefs (find_overlaping st) ~addr:alloc.base st.last_used_union_members st.funptrmap ty bs in
+    let (_, mval, _) = abst ~impl ~tagDefs:st.tagDefs (find_overlaping st) ~addr:alloc.base st.last_used_union_members st.funptrmap ty bs in
     { id = id;
       base = Z.to_string alloc.base;
       prefix = alloc.prefix;

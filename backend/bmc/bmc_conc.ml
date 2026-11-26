@@ -73,7 +73,8 @@ let ctype_of_bmcaction(bmcaction: bmc_action) : ctype =
   ctype_of_action (get_action bmcaction)
 
 let size_of_bmcaction(bmcaction: bmc_action) (file: unit typed_file) : int =
-  PointerSort.type_size (ctype_of_bmcaction bmcaction) file
+  let impl = Ocaml_implementation.get () in
+  PointerSort.type_size ~impl (ctype_of_bmcaction bmcaction) file
 
 let max_addr_of_bmcaction (bmcaction: bmc_action) (file: unit typed_file) =
   let base_addr = addr_of_bmcaction bmcaction in

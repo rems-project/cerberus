@@ -234,7 +234,8 @@ let cerberus debug_level progress core_obj
             prelude >>= fun (core_std, elab_conf) ->
             c_frontend_and_elaboration elab_conf (cli_conf, io) core_std ~filename >>= fun (_, ail_opt, core) ->
             core_passes (cli_conf, io) ~filename core >>= fun core ->
-            ignore @@ Bmc.bmc core (Option.map snd ail_opt);
+            let impl = Ocaml_implementation.get () in
+            ignore @@ Bmc.bmc ~impl core (Option.map snd ail_opt);
             Result.ok success
           | _ ->
               fatal "bmc mode accepts only one file"

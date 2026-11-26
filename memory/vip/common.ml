@@ -12,8 +12,10 @@ let sizeof ~tagDefs ty = Ocaml_implementation.sizeof (Ocaml_implementation.get (
 let alignof ~tagDefs ty = Ocaml_implementation.alignof (Ocaml_implementation.get ()) tagDefs ty
 
 let ity_max ity =
+  (* TODO(state-removal) *)
+  let impl = Ocaml_implementation.get () in
   let open Z in
-  match (Ocaml_implementation.get ()).sizeof_ity ity with
+  match Ocaml_implementation.sizeof_ity impl ity with
     | Some n ->
         let signed_max =
           sub (pow (of_int 2) Stdlib.(8*n-1)) one in
@@ -22,10 +24,10 @@ let ity_max ity =
         (* aliased types (size_t, wchar_t, ...) and enumerated types have the
          * range of the standard integer type the implementation chooses for them *)
         let ity =
-          Ocaml_implementation.normalise_integerType (Ocaml_implementation.get ()) ity in
+          Ocaml_implementation.normalise_integerType impl ity in
         begin match ity with
           | Char ->
-              if (Ocaml_implementation.get ()).is_signed_ity Char then
+              if Ocaml_implementation.is_signed_ity impl Char then
                 signed_max
               else
                 unsigned_max
@@ -49,14 +51,16 @@ let ity_max ity =
         failwith "the VIP memory model requires a complete implementation MAX"
 
 let ity_min ity =
+    (* TODO(state-removal) *)
+    let impl = Ocaml_implementation.get () in
   let open Z in
   (* aliased types (size_t, wchar_t, ...) and enumerated types have the range of the
    * standard integer type the implementation chooses for them *)
   let ity =
-    Ocaml_implementation.normalise_integerType (Ocaml_implementation.get ()) ity in
+    Ocaml_implementation.normalise_integerType impl ity in
   match ity with
     | Char ->
-        if (Ocaml_implementation.get ()).is_signed_ity Char then
+        if Ocaml_implementation.is_signed_ity impl Char then
           neg (pow (of_int 2) Stdlib.(8-1))
         else
           zero
@@ -70,7 +74,7 @@ let ity_min ity =
     | Ptrdiff_t
     | Signed _ ->
         (* and all of these are signed *)
-        begin match (Ocaml_implementation.get ()).sizeof_ity ity with
+        begin match Ocaml_implementation.sizeof_ity impl ity with
           | Some n ->
               neg (pow (of_int 2) Stdlib.(8*n-1))
           | None ->

@@ -1275,7 +1275,8 @@ module BmcZ3 = struct
     (vc, case_guards)
 
   (* SMT stuff *)
-  let rec z3_pe (Pexpr(annots, bTy, pe_) as pexpr) : Expr.expr eff =
+  let rec z3_pe ~impl (Pexpr(annots, bTy, pe_) as pexpr) : Expr.expr eff =
+    let z3_pe = z3_pe ~impl in
     let uid = get_id_pexpr pexpr in
     (match pe_ with
     | PEsym sym ->
@@ -1322,7 +1323,7 @@ module BmcZ3 = struct
     | PEctor(Civsizeof, [Pexpr(_, BTy_ctype, PEval (Vctype ctype))]) ->
         (*let raw_ctype = strip_atomic ctype in*)
         get_file >>= fun file ->
-        let type_size = PointerSort.type_size ctype file in
+        let type_size = PointerSort.type_size ~impl ctype file in
         return (int_to_z3 type_size)
         (*
         if is_pointer_type raw_ctype then
@@ -1345,7 +1346,7 @@ module BmcZ3 = struct
          * roundabout way as in the above *)
         let raw_ctype = strip_atomic ctype in
         get_file >>= fun file ->
-        return (int_to_z3 (alignof_type raw_ctype file));
+        return (int_to_z3 (alignof_type ~impl raw_ctype file));
     | PEctor (ctor, pes) ->
         get_file >>= fun file ->
         mapM z3_pe pes >>= fun z3d_pes ->
@@ -1363,7 +1364,7 @@ module BmcZ3 = struct
         z3_pe index    >>= fun z3d_index ->
         get_file >>= fun file ->
         (* TODO: different w/ address type *)
-        let ty_size = PointerSort.type_size ty file in
+        let ty_size = PointerSort.type_size ~impl ty file in
           (*bmcz3sort_size (ctype_to_bmcz3sort ty file) in*)
         let shift_size = binop_to_z3 OpMul z3d_index (int_to_z3 ty_size) in
 
@@ -1379,7 +1380,7 @@ module BmcZ3 = struct
         begin match Pmap.lookup sym file.tagDefs with
         | Some (_, StructDef (memlist, _)) ->
             let (size, (index_list, _)) =
-              PointerSort.struct_member_index_list sym file in
+              PointerSort.struct_member_index_list ~impl sym file in
             let member_indices = zip index_list memlist in
             let shift_opt = List.find_opt (fun (shift, (mem, _)) ->
               if ident_cmp mem member = 0 then true
@@ -1463,6 +1464,7 @@ module BmcZ3 = struct
                     (permission: permission_flag) =
     get_file >>= fun file ->
     get_fresh_alloc >>= fun alloc_id ->
+    let impl = Ocaml_implementation.get () in
     (* TODO: we probably don't actually want to flatten the sort list *)
     let flat_sortlist = flatten_bmcz3sort (ctype_to_bmcz3sort ctype file) in
     (* TODO: replace aid list -> single aid *)
@@ -1473,9 +1475,9 @@ module BmcZ3 = struct
      | _         -> get_fresh_aid >>= fun aid -> return [aid]
     ) >>= fun aids ->*)
     let base_addr = PointerSort.mk_nd_addr alloc_id in
-    add_metadata alloc_id (PointerSort.type_size ctype file,
+    add_metadata alloc_id (PointerSort.type_size ~impl ctype file,
                            Some ctype,
-                           alignof_type align_ty file,
+                           alignof_type ~impl align_ty file,
                            base_addr,
                            permission, pref) >>
 
@@ -1498,7 +1500,8 @@ module BmcZ3 = struct
     return (PointerSort.mk_ptr (int_to_z3 alloc_id) base_addr,
             ICreate (aids, ctype, align_ty, flat_sortlist, alloc_id))
 
-  let z3_action (Paction(p, Action(loc, a, action_)) ) uid =
+  let z3_action ~impl (Paction(p, Action(loc, a, action_)) ) uid =
+    let z3_pe = z3_pe ~impl in
     (match action_ with
     | Create (Pexpr(_, _, PEctor(Civalignof, [Pexpr(_, BTy_ctype, PEval (Vctype align))])),
               Pexpr(_, BTy_ctype, PEval (Vctype ctype)), prefix) ->
@@ -1660,7 +1663,9 @@ module BmcZ3 = struct
     add_action uid intermediate_action >>
     return z3d_action
 
-  let rec z3_e (Expr(annots, expr_) as expr: unit typed_expr) : Expr.expr eff =
+  let rec z3_e ~impl (Expr(annots, expr_) as expr: unit typed_expr) : Expr.expr eff =
+    let z3_pe = z3_pe ~impl in
+    let z3_e = z3_e ~impl in
     let uid = get_id_expr expr in
 
     (match expr_ with
@@ -1731,7 +1736,7 @@ module BmcZ3 = struct
 
         (* TODO: assert PNVI model *)
         let raw_ptr_diff = PointerSort.ptr_diff_raw z3d_p1 z3d_p2 in
-        let type_size = PointerSort.type_size ctype file in
+        let type_size = PointerSort.type_size ~impl ctype file in
         (* TODO *)
         return (binop_to_z3 OpDiv raw_ptr_diff (int_to_z3 type_size))
     | Ememop(IntFromPtr, [ctype_src; ctype_dst; ptr]) ->
@@ -1782,7 +1787,7 @@ module BmcZ3 = struct
         z3_pe ptr      >>= fun z3d_ptr ->
         get_file       >>= fun file ->
         let addr_of_ptr = PointerSort.get_addr_index z3d_ptr in
-        let alignment = int_to_z3 (alignof_type ctype file) in
+        let alignment = int_to_z3 (alignof_type ~impl ctype file) in
         return (mk_eq (Z3.Arithmetic.Integer.mk_mod g_ctx addr_of_ptr alignment)
                       (int_to_z3 0)
                )
@@ -1797,7 +1802,7 @@ module BmcZ3 = struct
         z3_pe index    >>= fun z3d_index ->
         get_file >>= fun file ->
         (* TODO: different w/ address type *)
-        let ty_size = PointerSort.type_size ctype file in
+        let ty_size = PointerSort.type_size ~impl ctype file in
         let shift_size = binop_to_z3 OpMul z3d_index (int_to_z3 ty_size) in
         let ret_ptr = PointerSort.shift_by_n z3d_ptr shift_size in
 
@@ -1813,7 +1818,7 @@ module BmcZ3 = struct
         failwith (sprintf "TODO: support %s"
                           (pp_to_string (Pp_mem.pp_memop memop)))
     | Eaction action ->
-        z3_action action uid
+        z3_action ~impl action uid
     | Ecase (pe, cases) ->
         z3_pe pe                       >>= fun z3d_pe ->
         mapM z3_e (List.map snd cases) >>= fun z3d_cases_e ->
@@ -1898,10 +1903,10 @@ module BmcZ3 = struct
     add_expr uid ret >>
     return ret
 
-    let z3_globs (gname, glb) =
+    let z3_globs ~impl (gname, glb) =
       match glb with
       | GlobalDef (bty, e) ->
-        z3_e e >>= fun z3d_e ->
+        z3_e ~impl e >>= fun z3d_e ->
 (*        return (gname, bty, z3d_e)*)
         return ()
       | GlobalDecl ty ->
@@ -1930,16 +1935,16 @@ module BmcZ3 = struct
       | Some (_, _, _, param_tys, _, _) ->
           mapM2 (fun p ty -> z3_param p ty fn_to_check) params @@ List.map snd param_tys
 
-    let z3_file (file: unit typed_file) (fn_to_check: sym_ty)
+    let z3_file ~impl (file: unit typed_file) (fn_to_check: sym_ty)
                 : (unit typed_file) eff =
-      mapM z3_globs file.globs >>
+      mapM (z3_globs ~impl) file.globs >>
       (match Pmap.lookup fn_to_check file.funs with
       | Some (Proc(annot, _, bTy, params, e)) ->
           z3_params params fn_to_check >>= fun param_actions ->
           set_param_actions param_actions >>
-          z3_e e
+          z3_e ~impl e
       | Some (Fun(ty, params, pe)) ->
-          z3_pe pe
+          z3_pe ~impl pe
       | _ -> assert false
       ) >>= fun _ ->
       return file
@@ -3301,12 +3306,13 @@ module BmcMemCommon = struct
 
     (*TODO: this is probably the wrong place to do it *)
     (* Constrain provenances from cast_ival_to_ptrval *)
-    let provenance_assertions ((sym,(ival, ctype)) : Expr.expr * (Expr.expr * ctype))
+    let provenance_assertions ~impl
+                              ((sym,(ival, ctype)) : Expr.expr * (Expr.expr * ctype))
                               (data: (int, allocation_metadata) Pmap.map)
                               (file: unit typed_file)
                               : Expr.expr list =
       let ival_max =
-        binop_to_z3 OpAdd ival (int_to_z3 ((PointerSort.type_size ctype file) - 1)) in
+        binop_to_z3 OpAdd ival (int_to_z3 ((PointerSort.type_size ~impl ctype file) - 1)) in
       let prov = PointerSort.get_provenance ival ival_max data in
       assert (is_some prov);
       [mk_eq sym (Option.get prov)]
@@ -3522,6 +3528,7 @@ module BmcSeqMem = struct
           (int * allocation_metadata) list -> Expr.expr list
 
     val provenance_assertions :
+          impl:Ocaml_implementation.t ->
           (Expr.expr * (Expr.expr * ctype)) list ->
           (int, allocation_metadata) Pmap.map ->
           unit typed_file ->
@@ -3599,7 +3606,7 @@ module BmcSeqMem = struct
 
     let metadata_assertions = fun _ -> []
 
-    let provenance_assertions = fun _ _ _ -> []
+    let provenance_assertions ~impl:_ = fun _ _ _ -> []
   end
 
   module MemPNVI : SEQMEM = struct
@@ -3674,12 +3681,13 @@ module BmcSeqMem = struct
                             : Expr.expr list =
       BmcMemCommon.metadata_assertions data
 
-    let provenance_assertions (provsyms : (Expr.expr * (Expr.expr * ctype)) list)
+    let provenance_assertions ~impl
+                              (provsyms : (Expr.expr * (Expr.expr * ctype)) list)
                               (data: (int , allocation_metadata) Pmap.map)
                               (file: unit typed_file)
                               : Expr.expr list =
       List.concat (List.map
-          (fun x -> BmcMemCommon.provenance_assertions x data file)
+          (fun x -> BmcMemCommon.provenance_assertions ~impl x data file)
           provsyms)
   end
 
@@ -3945,6 +3953,7 @@ module BmcSeqMem = struct
   *)
 
   let do_create (*(aid: aid)*)
+                ~impl
                 (ctype: ctype)
                 (sortlist: BmcZ3.ctype_sort list)
                 (alloc_id: BmcZ3.alloc)
@@ -3957,7 +3966,7 @@ module BmcSeqMem = struct
     let base_addr = get_metadata_base metadata in
     mapMi (fun i (ctype,sort) ->
       let index = List.fold_left
-          (fun acc (ty, _) -> acc + (PointerSort.type_size ty file))
+          (fun acc (ty, _) -> acc + (PointerSort.type_size ~impl ty file))
           0 (list_take i sortlist) in
       let addr = SeqMem.mk_shift alloc_id index base_addr in
 
@@ -3977,13 +3986,14 @@ module BmcSeqMem = struct
            }
 
   (* TODO: mod_addr *)
-  let do_paction (Paction(p, Action(loc, a, action_)) : unit typed_paction)
+  let do_paction ~impl
+                 (Paction(p, Action(loc, a, action_)) : unit typed_paction)
                  uid
                  : ret_ty eff =
     get_action uid >>= fun action ->
     match action with
     | ICreate(_, ctype, _, sortlist, alloc_id) ->
-        do_create ctype sortlist alloc_id false
+        do_create ~impl ctype sortlist alloc_id false
     | ICreateReadOnly _ ->
         failwith "TODO: CreateReadOnly in sequential mode"
     | IKill(_) ->
@@ -4150,8 +4160,9 @@ module BmcSeqMem = struct
   let guard_assert (guard: Expr.expr) =
     mk_implies guard
 
-  let rec do_e (Expr(annots, expr_) as expr)
+  let rec do_e ~impl (Expr(annots, expr_) as expr)
                : ret_ty eff =
+    let do_e = do_e ~impl in
     let uid = get_id_expr expr in
     match expr_ with
     | Epure pe      ->
@@ -4159,7 +4170,7 @@ module BmcSeqMem = struct
     | Ememop (memop, pes) ->
         return empty_ret
     | Eaction paction ->
-        do_paction paction uid
+        do_paction ~impl paction uid
     | Ecase (pe, cases) ->
         get_memory >>= fun old_memory ->
         mapM (fun (_, case_e) ->
@@ -4258,13 +4269,14 @@ module BmcSeqMem = struct
     | Ewait _       -> assert false
     | Eannot _ | Eexcluded _ -> assert false
 
-  let do_globs (gname, glb) =
+  let do_globs ~impl (gname, glb) =
     match glb with
-    | GlobalDef(bty, e) -> do_e e
+    | GlobalDef(bty, e) -> do_e ~impl e
     | GlobalDecl _ -> return empty_ret
 
   (* Initialize value of argument to something specified in valid range *)
-  let initialise_param ((sym,cbt): (sym_ty * core_base_type))
+  let initialise_param ~impl
+                       ((sym,cbt): (sym_ty * core_base_type))
                        (action_opt: BmcZ3.intermediate_action option)
                        : ret_ty eff =
     match action_opt with
@@ -4273,7 +4285,7 @@ module BmcSeqMem = struct
         assert (not (is_core_ptr_bty cbt));
         return empty_ret
     | Some (ICreate(_, ctype, _, sortlist, alloc_id)) ->
-        do_create (*aid*) ctype sortlist alloc_id true >>= fun ret ->
+        do_create (*aid*) ~impl ctype sortlist alloc_id true >>= fun ret ->
         (* Make let binding *)
         get_sym_expr sym >>= fun sym_expr ->
         let eq_expr =
@@ -4287,23 +4299,24 @@ module BmcSeqMem = struct
     | _ ->
         assert false
 
-  let initialise_params (params: ((sym_ty * core_base_type) list))
+  let initialise_params ~impl
+                        (params: ((sym_ty * core_base_type) list))
                         (fn_to_check: sym_ty)
                         : ret_ty eff =
     get_param_actions >>= fun param_actions ->
-    mapM2 initialise_param params param_actions >>= fun rets ->
+    mapM2 (initialise_param ~impl) params param_actions >>= fun rets ->
     return (List.fold_left (fun acc ret ->
       { bindings = ret.bindings @ acc.bindings
       ; mod_addr = AddrSet.union ret.mod_addr acc.mod_addr
       }) empty_ret rets)
 
-  let do_file (file: unit typed_file) (fn_to_check: sym_ty)
+  let do_file ~impl (file: unit typed_file) (fn_to_check: sym_ty)
               : (Expr.expr list) eff =
-    mapM do_globs file.globs >>= fun globs ->
+    mapM (do_globs ~impl) file.globs >>= fun globs ->
     (match Pmap.lookup fn_to_check file.funs with
      | Some (Proc (annot, _, bTy, params, e)) ->
-        initialise_params params fn_to_check >>= fun ret_params ->
-        do_e e >>= fun ret_e ->
+        initialise_params ~impl params fn_to_check >>= fun ret_params ->
+        do_e ~impl e >>= fun ret_e ->
         return { bindings = ret_params.bindings @ ret_e.bindings
                ; mod_addr = AddrSet.union ret_params.mod_addr ret_e.mod_addr
                }
@@ -4316,7 +4329,7 @@ module BmcSeqMem = struct
     let metadata_list = Pmap.bindings_list metadata in
     let meta_asserts = SeqMem.metadata_assertions metadata_list in
     let provenance_asserts =
-      SeqMem.provenance_assertions prov_syms metadata file in
+      SeqMem.provenance_assertions ~impl prov_syms metadata file in
     return (provenance_asserts @ meta_asserts @ ret.bindings @ (List.concat (List.map get_bindings globs)))
 end
 
@@ -4538,7 +4551,8 @@ module BmcConcActions = struct
    * Note: this is essentially a hack to simplify indexing into complex types in Z3.
    * TODO: make this work nicely with unspecified subarrays too. Currently we assume   * array types are specified.
    *)
-  let flatten_multid_arrays ((Ctype.Ctype (_, ctype)) as cty)
+  let flatten_multid_arrays ~impl
+                            ((Ctype.Ctype (_, ctype)) as cty)
                             (file: unit typed_file)
                             (value: Expr.expr)
                             (initial: bool)
@@ -4564,7 +4578,7 @@ module BmcConcActions = struct
       | Array (ctype', Some n) ->
           (*let size_of_bmcz3sort_ctype' : int =
             bmcz3sort_size (ctype_to_bmcz3sort ctype' file) in*)
-          let size_of_ctype' : int = PointerSort.type_size ctype' file in
+          let size_of_ctype' : int = PointerSort.type_size ~impl ctype' file in
           (* TODO: Need to rewrite loaded sorts.
            * No guarantee value was created in this manner.
            *)
@@ -4611,7 +4625,8 @@ module BmcConcActions = struct
     BmcAction(pol, guard, Store(aid, tid, memorder, ptr, wval, ctype))
   *)
 
-  let mk_store_and_flatten_multid_arrays (pol: polarity)
+  let mk_store_and_flatten_multid_arrays ~impl
+                                        (pol: polarity)
                                          (guard: Expr.expr)
                                          (aid: aid)
                                          (tid: tid)
@@ -4622,7 +4637,7 @@ module BmcConcActions = struct
                                          (initial: bool)
                                          : bmc_action eff =
     get_file >>= fun file ->
-    let (new_wval, assertions) = flatten_multid_arrays ctype file wval initial in
+    let (new_wval, assertions) = flatten_multid_arrays ~impl ctype file wval initial in
     mapM_ add_assertion assertions >>
     return (BmcAction(pol, guard, Store(aid, tid, memorder, ptr, new_wval, ctype)))
 
@@ -4634,7 +4649,8 @@ module BmcConcActions = struct
 
   (* TODO: allocation size assertions *)
   (* Make a single create *)
-  let do_create (aids: aid list)
+  let do_create ~impl
+                (aids: aid list)
                 (ctype: ctype)
                 (sortlist: BmcZ3.ctype_sort list)
                 (alloc_id: BmcZ3.alloc)
@@ -4657,7 +4673,7 @@ module BmcConcActions = struct
 
     mapMi_ (fun i (ctype,sort) ->
       let index = List.fold_left
-          (fun acc (ty, _) -> acc + (PointerSort.type_size ctype file))
+          (fun acc (ty, _) -> acc + (PointerSort.type_size ~impl ctype file))
           0 (list_take i sortlist) in
       let target_addr =
         PointerSort.shift_index_by_n base_addr (int_to_z3 index) in
@@ -4698,6 +4714,7 @@ module BmcConcActions = struct
     let is_initial = (CreateMode_Unspecified = create_mode) in
     mapM add_assertion assumptions >>= fun _ ->
     mk_store_and_flatten_multid_arrays
+              ~impl
               pol mk_true aid initial_tid
               (C_mem_order Cmm.NA) ptr_0 initial_value ctype
               is_initial
@@ -4743,16 +4760,17 @@ module BmcConcActions = struct
         *)
 
 
-  let intermediate_to_bmc_actions (action: BmcZ3.intermediate_action)
+  let intermediate_to_bmc_actions ~impl
+                                  (action: BmcZ3.intermediate_action)
                                   (pol : polarity)
                                   (uid : int)
                                   : (bmc_action list) eff =
     (match action with
     | ICreate(aids, ctype, _, sortlist, alloc_id) ->
-        do_create aids ctype sortlist alloc_id pol CreateMode_Unspecified
+        do_create ~impl aids ctype sortlist alloc_id pol CreateMode_Unspecified
     | ICreateReadOnly(aids, ctype, _, sortlist, alloc_id, initial_value) ->
         add_read_only_alloc alloc_id >>
-        do_create aids ctype sortlist alloc_id pol
+        do_create ~impl aids ctype sortlist alloc_id pol
           (CreateMode_InitialValue initial_value)
     | IKill (aid,ptr, b) ->
         get_tid >>= fun tid ->
@@ -4769,6 +4787,7 @@ module BmcConcActions = struct
     | IStore (aid,ctype,_,ptr,wval,mo) ->
         get_tid >>= fun tid ->
         mk_store_and_flatten_multid_arrays
+                ~impl
                 pol mk_true aid tid (C_mem_order mo) ptr wval ctype false
             >>= fun store ->
         return [store]
@@ -4834,6 +4853,7 @@ module BmcConcActions = struct
     | ILinuxStore(aid, ctype, _, ptr, wval, mo) ->
         get_tid >>= fun tid ->
         mk_store_and_flatten_multid_arrays
+                ~impl
                 pol mk_true aid tid (Linux_mem_order mo) ptr wval ctype false
             >>= fun store ->
         return [store]
@@ -4849,8 +4869,9 @@ module BmcConcActions = struct
                             (aid_of_bmcaction action) action) actions >>
     return actions
 
-  let rec do_actions_e (Expr(annots, expr_) as expr)
+  let rec do_actions_e ~impl (Expr(annots, expr_) as expr)
                        : (bmc_action list) eff =
+    let do_actions_e = do_actions_e ~impl in
     let uid = get_id_expr expr in
     (match expr_ with
     | Epure pe ->
@@ -4859,7 +4880,7 @@ module BmcConcActions = struct
     | Ememop(Ptrdiff, _)  (* fall through *)
     | Ememop(PtrArrayShift, _) ->
         get_action uid >>= fun interm_action ->
-        intermediate_to_bmc_actions interm_action Pos uid
+        intermediate_to_bmc_actions ~impl interm_action Pos uid
     | Ememop(PtrEq, args)            (* fall through *)
     | Ememop(PtrNe, args)            (* fall through *)
     | Ememop(PtrLt, args)            (* fall through *)
@@ -4875,7 +4896,7 @@ module BmcConcActions = struct
                           (pp_to_string (Pp_mem.pp_memop memop)))
     | Eaction (Paction(pol, action)) ->
         get_action uid >>= fun interm_action ->
-        intermediate_to_bmc_actions interm_action pol uid
+        intermediate_to_bmc_actions ~impl interm_action pol uid
     | Ecase (pe, cases) ->
         mapM do_actions_e (List.map snd cases) >>= fun case_actions ->
         get_case_guards uid            >>= fun case_guards ->
@@ -4937,12 +4958,13 @@ module BmcConcActions = struct
     add_aids_to_bmc_actions uid aids >>
     return actions
 
-  let do_actions_globs(gname, glb) =
+  let do_actions_globs ~impl (gname, glb) =
     match glb with
-    | GlobalDef(_, e) -> do_actions_e e
+    | GlobalDef(_, e) -> do_actions_e ~impl e
     | GlobalDecl _ -> return []
 
-  let do_actions_param ((sym,cbt): (sym_ty * core_base_type))
+  let do_actions_param ~impl
+                       ((sym,cbt): (sym_ty * core_base_type))
                        (action_opt : BmcZ3.intermediate_action option)
                        : bmc_action list eff =
     match action_opt with
@@ -4952,7 +4974,7 @@ module BmcConcActions = struct
         return []
     | Some (ICreate(aids, ctype, _, sortlist, alloc_id)) ->
         (* Polarity is irrelevant? *)
-        do_create aids ctype sortlist alloc_id Pos CreateMode_Specified >>= fun actions ->
+        do_create ~impl aids ctype sortlist alloc_id Pos CreateMode_Specified >>= fun actions ->
         (* Make let binding *)
         get_sym_expr sym >>= fun sym_expr ->
         get_meta alloc_id >>= fun metadata ->
@@ -4966,11 +4988,12 @@ module BmcConcActions = struct
         return actions
     | _ -> assert false
 
-  let do_actions_params (params: ((sym_ty * core_base_type) list))
+  let do_actions_params ~impl
+                        (params: ((sym_ty * core_base_type) list))
                         (fn_to_check: sym_ty)
                         : bmc_action list eff =
     get_param_actions >>= fun param_actions ->
-    mapM2 do_actions_param params param_actions >>= fun actionss ->
+    mapM2 (do_actions_param ~impl) params param_actions >>= fun actionss ->
     let actions = List.concat actionss in
     mapM (fun action -> add_action_to_bmc_action_map
                             (aid_of_bmcaction action) action) actions >>
@@ -5490,18 +5513,18 @@ module BmcConcActions = struct
 
     return vcs
 
-  let do_file (file: unit Core.typed_file) (fn_to_check: sym_ty)
+  let do_file ~impl (file: unit Core.typed_file) (fn_to_check: sym_ty)
               : (preexec * Expr.expr list * bmc_vc list * 't option) eff =
-    mapM do_actions_globs file.globs >>= fun globs_actions ->
+    mapM (do_actions_globs ~impl) file.globs >>= fun globs_actions ->
     mapM do_po_globs file.globs      >>= fun globs_po ->
     mapM do_taint_globs file.globs   >>
 
     (match Pmap.lookup fn_to_check file.funs with
      | Some (Proc(annot, _, bTy, params, e)) ->
-         do_actions_params params fn_to_check >>= fun actions_params ->
-         do_actions_e e >>= fun actions ->
-         do_taint_e e   >>= fun (_, deps) ->
-         do_po_e e      >>= fun po ->
+         do_actions_params ~impl params fn_to_check >>= fun actions_params ->
+         do_actions_e ~impl e >>= fun actions ->
+         do_taint_e e         >>= fun (_, deps) ->
+         do_po_e e            >>= fun po ->
          return (actions @ actions_params,
                  (compute_po actions_params actions) @ po, deps)
      | Some (Fun(ty, params, pe)) ->
@@ -5543,7 +5566,7 @@ module BmcConcActions = struct
         let meta_asserts = BmcMemCommon.metadata_assertions metadata_list in
         let provenance_asserts =
           List.concat (List.map (fun x ->
-                BmcMemCommon.provenance_assertions x metadata file) prov_syms) in
+                BmcMemCommon.provenance_assertions ~impl x metadata file) prov_syms) in
         meta_asserts @ provenance_asserts
       end else
         []

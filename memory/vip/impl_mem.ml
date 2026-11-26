@@ -266,9 +266,8 @@ end else
    Some (char_of_int (Z.to_int (Z.extract i (8*n) 8)))
  )
 
-let rec repr ~tagDefs funptrmap mval : ((Digest.t * string) IntMap.t * AbsByte.t list) =
-  let impl = Ocaml_implementation.get () in
-  let repr = repr ~tagDefs in
+let rec repr ~impl ~tagDefs funptrmap mval : ((Digest.t * string) IntMap.t * AbsByte.t list) =
+  let repr = repr ~impl ~tagDefs in
   let ret bs = (funptrmap, bs) in
   match mval with
     | MVunspecified ty ->
@@ -285,20 +284,20 @@ let rec repr ~tagDefs funptrmap mval : ((Digest.t * string) IntMap.t * AbsByte.t
                 (prov, z) in
         (* TODO(state-removal) *)
         (* TODO(fix-missing-impl) *)
-        let sz = Option.get (Ocaml_implementation.(get ()).sizeof_ity ity) in
+        let sz = Option.get (Ocaml_implementation.sizeof_ity impl ity) in
         ret @@ List.map (fun value -> AbsByte.{prov; value; ptrfrag_idx= None}) begin
-          bytes_of_int (impl.is_signed_ity ity) sz z
+          bytes_of_int (Ocaml_implementation.is_signed_ity impl ity) sz z
         end
     | MVfloating (fty, fval) ->
       (* TODO(state-removal) *)
       (* TODO(fix-missing-impl) *)
-      let sz = Option.get (Ocaml_implementation.(get ()).sizeof_fty fty) in
+      let sz = Option.get (Ocaml_implementation.sizeof_fty impl fty) in
       ret @@ List.map (fun value -> AbsByte.{prov= Prov_empty; value; ptrfrag_idx= None}) begin
         bytes_of_int true sz (Z.of_int64 (Int64.bits_of_float fval))
       end
     | MVpointer (_, ptrval) ->
         Cerb_debug.print_debug 1 [] (fun () -> "NOTE: we fix the sizeof pointers to 8 bytes");
-        let ptr_size = match (Ocaml_implementation.get ()).sizeof_pointer with
+        let ptr_size = match Ocaml_implementation.sizeof_pointer impl with
           | None ->
               failwith "INTERNAL ERROR: the VIP memory model requires a complete implementation"
           | Some z ->
@@ -356,8 +355,10 @@ let rec repr ~tagDefs funptrmap mval : ((Digest.t * string) IntMap.t * AbsByte.t
         (funptrmap', bs @ List.init (size - List.length bs) padding_byte)
 
 
-let rec abst ~tagDefs (*allocations*) (*funptrmap*) (Ctype (_, ty) as cty) (bs : AbsByte.t list) : mem_value * AbsByte.t list =
-let self ty bs = abst ~tagDefs (*allocations*) ty bs in
+let rec abst ~impl ~tagDefs (*allocations*) (*funptrmap*)
+  (Ctype (_, ty) as cty) (bs : AbsByte.t list) : mem_value * AbsByte.t list
+=
+let self ty bs = abst ~impl ~tagDefs (*allocations*) ty bs in
 let interp_bytes xs : [ `SPECIFIED of   [ `PROV of allocation_id | `NOPROV ]
                                      * [ `PROV2 of allocation_id | `NOPROV2 ]
                                      * char list
@@ -418,11 +419,11 @@ match ty with
  | Basic (Integer ity) ->
      (* TODO(state-removal) *)
      (* TODO(fix-missing-impl) *)
-     let sz = Option.get (Ocaml_implementation.(get ()).sizeof_ity ity) in
+     let sz = Option.get (Ocaml_implementation.sizeof_ity impl ity) in
      let (bs1, bs2) = L.split_at sz bs in
      ( begin match interp_bytes bs1 with
          | `SPECIFIED (prov_status, _, cs, _) ->
-             let n = int_of_bytes ((Ocaml_implementation.get ()).is_signed_ity ity) cs in
+             let n = int_of_bytes (Ocaml_implementation.is_signed_ity impl ity) cs in
              MVinteger ( ity
                        , match prov_status with
                            | `NOPROV ->
@@ -457,7 +458,7 @@ match ty with
  | Basic (Floating fty) ->
      (* TODO(state-removal) *)
      (* TODO(fix-missing-impl) *)
-     let sz = Option.get (Ocaml_implementation.(get ()).sizeof_fty fty) in
+     let sz = Option.get (Ocaml_implementation.sizeof_fty impl fty) in
      let (bs1, bs2) = L.split_at sz bs in
      (* let (_, _, bs1') = AbsByte.split_bytes bs1 in *)
      ( begin match interp_bytes bs1 with
@@ -530,6 +531,8 @@ let in_bounds addr alloc =
 
 let allocate_object tid prefix al_ival ty _ init_opt : pointer_value memM =
   get >>= fun st ->
+  (* TODO(state-removal) *)
+  let impl = Ocaml_implementation.get () in
   let tagDefs = st.tagDefs in
   let n = Common.sizeof ~tagDefs ty in
   allocator n (ival_to_int al_ival) >>= fun (alloc_id, addr) ->
@@ -538,7 +541,7 @@ let allocate_object tid prefix al_ival ty _ init_opt : pointer_value memM =
       | None -> MVunspecified ty
       | Some mval -> mval in
   update (fun st ->
-    let (funptrmap, pre_bs) = repr ~tagDefs st.funptrmap init_mval in
+    let (funptrmap, pre_bs) = repr ~impl ~tagDefs st.funptrmap init_mval in
     let bs = List.mapi (fun i b -> (Z.add addr (Z.of_int i), b)) pre_bs in
     { st with
       allocations= IntMap.add alloc_id {base= addr; length= n; killed= false; ty; prefix} st.allocations;
@@ -574,6 +577,8 @@ let kill loc is_dyn ptrval : unit memM =
 
 
 let load loc ty ptrval : (footprint * mem_value) memM =
+  (* TODO(state-removal) *)
+  let impl = Ocaml_implementation.get () in
   get >>= fun st ->
   let tagDefs = st.tagDefs in
   match ptrval with
@@ -593,12 +598,14 @@ let load loc ty ptrval : (footprint * mem_value) memM =
           (* TODO(fix-Overflow) *)
           let sz = Z.to_int (Common.sizeof ~tagDefs ty) in
           let bs = fetch_bytes st.bytemap addr sz in
-          return (FOOTPRINT, fst (abst ~tagDefs (*st.allocations*) ty bs))
+          return (FOOTPRINT, fst (abst ~impl ~tagDefs (*st.allocations*) ty bs))
     | PVfunptr _ ->
       fail ~loc (MerrAccess (LoadAccess, FunctionPtr))
 
 
 let store loc ty is_locking ptrval mval : footprint memM =
+  (* TODO(state-removal) *)
+  let impl = Ocaml_implementation.get () in
   get >>= fun st ->
   let tagDefs = st.tagDefs in
   match ptrval with
@@ -614,7 +621,7 @@ let store loc ty is_locking ptrval mval : footprint memM =
           fail ~loc (MerrAccess (StoreAccess, OutOfBoundPtr))
         else
           update begin fun st ->
-            let (funptrmap, pre_bs) = repr ~tagDefs st.funptrmap mval in
+            let (funptrmap, pre_bs) = repr ~impl ~tagDefs st.funptrmap mval in
             let bs = List.mapi (fun i b -> (Z.add addr (Z.of_int i), b)) pre_bs in
             { st with last_used= Some alloc_id;
                       bytemap=
@@ -1310,6 +1317,8 @@ type ui_alloc = {
 }
 
 let rec mk_ui_values st bs ty mval : ui_value list =
+  (* TODO(state-removal) *)
+  let impl = Ocaml_implementation.get () in
   let mk_ui_values = mk_ui_values st in
   let mk_scalar kind v p bs_opt =
     (* TODO(fix-Overflow) *)
@@ -1373,7 +1382,7 @@ let rec mk_ui_values st bs ty mval : ui_value list =
             fun (acc_rowss, previous_offset, acc_bs) (Symbol.Identifier (_, memb), memb_ty, memb_offset) ->
               let pad = to_int (sub memb_offset previous_offset) in
               let acc_bs' = L.drop pad acc_bs in
-              let (mval, acc_bs'') = abst ~tagDefs:st.tagDefs memb_ty acc_bs' in
+              let (mval, acc_bs'') = abst ~impl ~tagDefs:st.tagDefs memb_ty acc_bs' in
               let rows = mk_ui_values acc_bs' memb_ty mval in
               let rows' = List.map (add_path memb) rows in
               (* TODO: set padding value here *)
@@ -1385,10 +1394,12 @@ let rec mk_ui_values st bs ty mval : ui_value list =
         List.map (add_path memb) (mk_ui_values bs ty mval) (* FIXME: THE TYPE IS WRONG *)
 
 let mk_ui_alloc st id (alloc: allocation) : ui_alloc =
+  (* TODO(state-removal) *)
+  let impl = Ocaml_implementation.get () in
   (* let ty = match alloc.ty with Some ty -> ty | None -> Ctype ([], Array (Ctype ([], Basic (Integer Char)), Some alloc.length)) in *)
   let length = Z.to_int alloc.length in
   let bs = fetch_bytes st.bytemap alloc.base length in
-  let (mval, _) = abst ~tagDefs:st.tagDefs alloc.ty bs in
+  let (mval, _) = abst ~impl ~tagDefs:st.tagDefs alloc.ty bs in
   {
     id;
     base = Z.to_string alloc.base;
