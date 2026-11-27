@@ -2879,7 +2879,7 @@ end
       
       | A.AilEstruct tag_sym ident_e_opts ->
           let ident_tys = match Map.lookup tag_sym tagDefs with
-            | Just (_, Cty.StructDef z _) ->
+            | Just (_, _, Cty.StructDef z _) ->
                 z
             | (*BISECT-IGNORE*) _ ->
                 illTypedAil loc "AilEstruct"
@@ -2920,9 +2920,9 @@ end
           match Map.lookup tag_sym tagDefs with
             | (*BISECT-IGNORE*) Nothing ->
                 illTypedAil loc "AilEunion: couldn't find the definition"
-            | (*BISECT-IGNORE*) Just (_, Cty.StructDef _ _) ->
+            | (*BISECT-IGNORE*) Just (_, _, Cty.StructDef _ _) ->
                 illTypedAil loc "AilEunion: found a struct definition"
-            | Just (_, Cty.UnionDef ident_tys) ->
+            | Just (_, _, Cty.UnionDef ident_tys) ->
                 match List.lookup memb_ident ident_tys with
                   | (*BISECT-IGNORE*) Nothing ->
                       illTypedAil loc "AilEunion: couldn't find a union definition"
@@ -4381,12 +4381,6 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
   end
 
 
-val translate_tag_definitions:
-  list (Symbol.sym * (Loc.t * Annot.attributes * Ctype.tag_definition)) ->
-  Ctype.tag_definitions
-let translate_tag_definitions ctx =
-  Map.fromList (List.map (fun (x, (loc, _, y)) -> (x, (loc, y))) ctx)
-
 import Cerb_attributes
 
 let is_inner_arg_temps conf =
@@ -4408,7 +4402,7 @@ let translate_program stdlib (startup_sym_opt, sigm) =
   E.read_config >>= fun conf ->
   E.read_implementation >>= fun impls ->
   let ctype_of = ctype_of conf impls in
-  let core_tagDefs = translate_tag_definitions sigm.A.tag_definitions in
+  let tagDefs = sigm.A.tag_definitions in
   E.foldlM (fun (gacc, facc, finfoacc) (sym, (loc, decl_attrs, decl)) ->
     (* for each Ail declaration *)
     match decl with
@@ -4448,7 +4442,7 @@ let translate_program stdlib (startup_sym_opt, sigm) =
                   else
                     (* NOTE: we use `with_block_objects`, for the compound_literal tracking *)
                     E.with_block_objects [] begin
-                      wrapped_translate_expression Nothing true (ECTX_glob sym sym_global) ((Nothing: maybe Symbol.sym), (Nothing: maybe Symbol.sym)) stdlib core_tagDefs expr
+                      wrapped_translate_expression Nothing true (ECTX_glob sym sym_global) ((Nothing: maybe Symbol.sym), (Nothing: maybe Symbol.sym)) stdlib tagDefs expr
                     end >>= fun (_, compound_lits, core) ->
                     let lit_pats_core_creates : list (C.pattern * C.expr unit) =
                       List.map (fun (loc, prefix, sym, is_const, ty) ->
@@ -4570,7 +4564,7 @@ let translate_program stdlib (startup_sym_opt, sigm) =
                   else
                     ((fun z -> z), visibles.label_visibles_) in
                 mk_body_wrapper
-                  (translate_stmt stdlib core_tagDefs sym <|
+                  (translate_stmt stdlib tagDefs sym <|
                     return_ty= return_ty;
                     return_lab= ret_label;
                     variadic_sym_opt= variadic_sym_opt;
@@ -4698,7 +4692,7 @@ let translate_program stdlib (startup_sym_opt, sigm) =
           (Symbol.PrefStringLiteral loc (Symbol.digest_of_sym sym)) in
       E.return ((sym, C.GlobalDef (C.BTy_object C.OTy_pointer, ty) expr) :: acc)
   end globs (List.reverse xs) >>= fun globs' ->
-  E.return (core_tagDefs, globs', cfuns, funinfo)
+  E.return (tagDefs, globs', cfuns, funinfo)
 
 
 let translate_extern_map (_, sigm) =
@@ -4720,14 +4714,14 @@ val translate:
     C.file unit
 let translate (ailnames, stdlib_fun_map) conf impl core_impl prog =
   let translation_stdlib = mk_translation_stdlib (ailnames, stdlib_fun_map) in
-  let ((core_tagDefs, cglobs, (*cdecls, *) cfuns, funinfo), st) =
+  let ((tagDefs, cglobs, (*cdecls, *) cfuns, funinfo), st) =
     E.runElabM_errors conf impl
       (translate_program translation_stdlib prog)
       E.elab_initial_state
   in
   <| C.main= fst prog;
      C.callconv= conf.Config.calling_convention;
-     C.tagDefs= core_tagDefs;
+     C.tagDefs= tagDefs;
      C.stdlib= stdlib_fun_map;
      C.impl= core_impl;
      C.globs= Core_linking.merge_globs cglobs [] []; (* topological sort *)

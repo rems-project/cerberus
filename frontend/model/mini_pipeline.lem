@@ -40,7 +40,7 @@ let empty_sigma = <|
   A.object_definitions= [];
   A.function_definitions= [];
   A.static_assertions= [];
-  A.tag_definitions= [];
+  A.tag_definitions= Map.empty;
   A.extern_idmap= Map.empty;
   A.typedef_attributes= Map.empty;
   A.loop_attributes= Map.empty;
@@ -101,7 +101,7 @@ let evalIntegerConstantExpressionAux
     let oTy = force_core_object_type_of_ctype ty in
     TranslateEff.elab_bind (translate_expression Nothing true ECTX_other
       ((Nothing: maybe Symbol.sym), (Nothing: maybe Symbol.sym)) stdlib
-      (translate_tag_definitions sigm.A.tag_definitions: Ctype.tag_definitions) a_e) (fun core_e ->
+      sigm.A.tag_definitions a_e) (fun core_e ->
     TranslateEff.elab_bind (TranslateEff.wrapped_fresh_symbol (C.BTy_loaded oTy)) (fun e_wrp ->
     TranslateEff.elab_bind (TranslateEff.wrapped_fresh_symbol (C.BTy_object oTy)) (fun obj_wrp ->
     TranslateEff.elab_return begin
@@ -137,7 +137,6 @@ let evalIntegerConstantExpressionAux
         (* elaborate the typed expression into Core *)
         let (core_expr, translate_final_st) =
           TranslateEff.runElabM conf impl (toCore a_expr) TranslateEff.elab_initial_state in
-        let core_tagDefs = Translation.translate_tag_definitions sigm.A.tag_definitions in
         let dr_st =
           (* this just builds the shell of the driver state *)
           let dummy_core_file = Core_run_aux.convert_file
@@ -147,7 +146,7 @@ let evalIntegerConstantExpressionAux
              ; C.impl= core_impl
              ; C.globs= []
              ; C.funs= Map.empty
-             ; C.tagDefs= core_tagDefs
+             ; C.tagDefs= sigm.A.tag_definitions
              ; C.extern= Map.empty
              ; C.funinfo= Map.empty
              ; C.loop_attributes= Map.empty

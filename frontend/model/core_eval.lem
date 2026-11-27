@@ -18,7 +18,7 @@ module ND = Nondeterminism
 
 let fetch_structdef loc tagDefs tag_sym =
   match Map.lookup tag_sym tagDefs with
-    | Just (loc, Ctype.StructDef membrs flexible_opt) ->
+    | Just (loc, _, Ctype.StructDef membrs flexible_opt) ->
         EU.return (loc, membrs, flexible_opt)
     | _ ->
         EU.fail (loc, Invalid_struct_tag tag_sym)
@@ -26,7 +26,7 @@ let fetch_structdef loc tagDefs tag_sym =
 
 let fetch_uniondef loc tagDefs tag_sym =
   match Map.lookup tag_sym tagDefs with
-    | Just (loc, Ctype.UnionDef membrs) ->
+    | Just (loc, _, Ctype.UnionDef membrs) ->
         EU.return (loc, membrs)
     | _ ->
         EU.fail (loc, Invalid_union_tag tag_sym)

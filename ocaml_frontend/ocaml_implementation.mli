@@ -45,18 +45,18 @@ val typeof_enum: t -> Symbol.sym -> integerType
 val offsetsof :
   ?ignore_flexible:bool ->
   t ->
-  (Symbol.sym, (Cerb_location.t * Ctype.tag_definition)) Pmap.map ->
+  Ctype.tag_definitions ->
   Symbol.sym ->
   (Symbol.identifier * Ctype.ctype * Z.t) list * Z.t
 
 val sizeof :
   t ->
-  (Symbol.sym, (Cerb_location.t * Ctype.tag_definition)) Pmap.map ->
+  Ctype.tag_definitions ->
   Ctype.ctype ->
   Z.t
 
 val alignof :
   t ->
-  (Symbol.sym, (Cerb_location.t * Ctype.tag_definition)) Pmap.map ->
+  Ctype.tag_definitions ->
   Ctype.ctype ->
   Z.t

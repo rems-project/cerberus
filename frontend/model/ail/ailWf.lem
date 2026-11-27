@@ -34,8 +34,8 @@ let wf_lvalue_aux qs ty =
         )
   end
 
-val     wf_parameters_aux: forall 'a. sigma 'a -> (ctype -> errorM unit) -> list (qualifiers * ctype * bool) -> errorM unit
-let rec wf_parameters_aux sigm wf_type params =
+val     wf_parameters_aux: Ctype.tag_definitions -> (ctype -> errorM unit) -> list (qualifiers * ctype * bool) -> errorM unit
+let rec wf_parameters_aux tagDefs wf_type params =
   match params with
     | [] ->
         return ()
@@ -49,19 +49,19 @@ let rec wf_parameters_aux sigm wf_type params =
         ) >>
         (* STD §6.7.6.3#4 *)
         guard (Loc.locOf ty) (TError_ConstraintViolation Constraint.IncompleteParameterTypeFunctionDeclarator) (
-          not (is_incomplete sigm ty)
+          not (is_incomplete tagDefs ty)
         ) >>
         wf_type ty >>
         wf_lvalue_aux qs ty >>
-        wf_parameters_aux sigm wf_type params'
+        wf_parameters_aux tagDefs wf_type params'
   end
 
 
 (* TODO: check *)
-val     wf_type: forall 'a. sigma 'a -> ctype -> errorM unit
-let rec wf_type sigm (Ctype _ ty) =
-  let wf_type ty = wf_type sigm ty in
-  let wf_parameters = wf_parameters_aux sigm wf_type in
+val     wf_type: Ctype.tag_definitions -> ctype -> errorM unit
+let rec wf_type tagDefs (Ctype _ ty) =
+  let wf_type ty = wf_type tagDefs ty in
+  let wf_parameters = wf_parameters_aux tagDefs wf_type in
   match ty with
   | Void ->
       return ()
@@ -72,10 +72,10 @@ let rec wf_type sigm (Ctype _ ty) =
         not (is_function elem_ty)
       ) >>
       guard (Loc.locOf elem_ty) (TError_ConstraintViolation Constraint.ArrayDeclarationIncompleteType) (
-        is_complete sigm elem_ty
+        is_complete tagDefs elem_ty
       ) >>
       guard (Loc.locOf elem_ty) (TError_ConstraintViolation Constraint.StructMemberFlexibleArrayInArray) (
-        not (has_flexible_array_member sigm elem_ty)
+        not (has_flexible_array_member tagDefs elem_ty)
       ) >>
       wf_type elem_ty
   | Function (ret_qs, ret_ty) params _ ->
@@ -122,11 +122,11 @@ let rec wf_type sigm (Ctype _ ty) =
   end
 
 
-val wf_lvalue: forall 'a. sigma 'a -> qualifiers -> ctype -> errorM unit
-let wf_lvalue S qs ty =
-  wf_type S ty >>
+val wf_lvalue: Ctype.tag_definitions -> qualifiers -> ctype -> errorM unit
+let wf_lvalue tagDefs qs ty =
+  wf_type tagDefs ty >>
   wf_lvalue_aux qs ty
 
 
-let wf_parameters sigm =
-  wf_parameters_aux sigm (wf_type sigm)
+let wf_parameters tagDefs =
+  wf_parameters_aux tagDefs (wf_type tagDefs)

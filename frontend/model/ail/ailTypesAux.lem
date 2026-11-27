@@ -167,10 +167,10 @@ val is_struct_or_union: ctype -> bool
 let is_struct_or_union ty =
   is_struct ty || is_union ty
 
-val     has_flexible_array_member: forall 'a. sigma 'a -> ctype -> bool
-let rec has_flexible_array_member sigm = function
+val     has_flexible_array_member: Ctype.tag_definitions -> ctype -> bool
+let rec has_flexible_array_member tagDefs = function
   | Ctype _ (Struct tag_sym) ->
-      match List.lookup tag_sym sigm.tag_definitions with
+      match Map.lookup tag_sym tagDefs with
         | Just (_, _, StructDef _ Nothing) ->
             false
         | Just (_, _, StructDef _ (Just _)) ->
@@ -179,10 +179,10 @@ let rec has_flexible_array_member sigm = function
             Utils.error "AilTypesAux.has_flexible_array_member: Struct, UnionDef or Nothing"
       end
   | Ctype _ (Union tag_sym) ->
-      match List.lookup tag_sym sigm.tag_definitions with
+      match Map.lookup tag_sym tagDefs with
         | Just (_, _, UnionDef xs) ->
             List.any (fun (_, (_, _, _, memb_ty)) ->
-              has_flexible_array_member sigm memb_ty
+              has_flexible_array_member tagDefs memb_ty
             ) xs
         | _ ->
             Utils.error "AilTypesAux.has_flexible_array_member: Union, StructDef or Nothing"
@@ -217,8 +217,8 @@ let is_aggregate ty =
 
 
 (* STD §6.2.5#1, sentence 4 *)
-val     is_complete: forall 'a. sigma 'a -> ctype -> bool
-let rec is_complete sigm ty =
+val     is_complete: Ctype.tag_definitions -> ctype -> bool
+let rec is_complete tagDefs ty =
   (* NOTE: for atomic types we look at the argument type. The standard doesn't say
      when/whether atomic types are complete...
      But I assume they are when their inner type is complete *)
@@ -234,7 +234,7 @@ let rec is_complete sigm ty =
       (* STD §6.7.6.2#4, sentence 1 *)
       (* NOTE: because this function is also called during the desugaring, it is possible for the element type
          to be incomplete: if it is a struct type whose declaration has not yet been completed *)
-          is_complete sigm elem_ty
+          is_complete tagDefs elem_ty
       &&  isJust n_opt
     (* the notion of complete/incomplete types only applies to object types *)
   | Function _ _ _ ->
@@ -245,10 +245,10 @@ let rec is_complete sigm ty =
       true
   | Atomic atom_ty ->
       (* NOTE: same as for Array, after desugaring there will never be an incomplete [atom_ty] *)
-      is_complete sigm atom_ty
+      is_complete tagDefs atom_ty
     (* STD §6.2.5#22, sentence 3-4 *)
   | Struct sym ->
-      match List.lookup sym sigm.tag_definitions with
+      match Map.lookup sym tagDefs with
         | Just (_, _, StructDef _ _) ->
             (* TODO[note]: as far as I can tell, a struct with a flexible array member
                            is still a complete type *)
@@ -260,7 +260,7 @@ let rec is_complete sigm ty =
       end
     (* STD §6.2.5#22, sentence 3-4 *)
   | Union sym ->
-      match List.lookup sym sigm.tag_definitions with
+      match Map.lookup sym tagDefs with
         | Just (_, _, StructDef _ _) ->
             Utils.error "AilTypesAux.is_complete: Struct --> tag resolved to a StructDef"
         | Just (_, _, UnionDef _) ->
@@ -273,9 +273,9 @@ let rec is_complete sigm ty =
 end
 
 (* STD §6.2.5#1, sentence 4 *)
-val is_incomplete: forall 'a. sigma 'a -> ctype -> bool
-let is_incomplete sigm ty =
-  not (is_complete sigm ty)
+val is_incomplete: Ctype.tag_definitions -> ctype -> bool
+let is_incomplete tagDefs ty =
+  not (is_complete tagDefs ty)
 
 
 (* ========================================================================= *)
@@ -779,12 +779,12 @@ let corresponding_real_type (Ctype _ ty as cty) =
 (*
 A modifiable lvalue is an lvalue that does not have array type, does not have an incomplete type, does not have a const- qualified type, and if it is a structure or union, does not have any member (including, recursively, any member or element of all contained aggregates or unions) with a const- qualified type.
 *)
-val modifiable: forall 'a. sigma 'a -> qualifiers -> ctype -> bool
-let modifiable sigm qs ty =
+val modifiable: Ctype.tag_definitions -> qualifiers -> ctype -> bool
+let modifiable tagDefs qs ty =
   not (is_array ty) &&
   not (qs.const) &&
   is_object ty &&
-  not (is_incomplete sigm ty)
+  not (is_incomplete tagDefs ty)
 
 val is_real: ctype -> bool
 let is_real (Ctype _ ty) =
@@ -1029,14 +1029,14 @@ Ctype loc $ match ty with
 end
 
 (* following (§6.3.2.1)#2 *)
-val lvalue_convertible: forall 'a. sigma 'a -> ctype -> bool
-let lvalue_convertible S ty =
-  not (is_array ty) && is_complete S ty
+val lvalue_convertible: Ctype.tag_definitions -> ctype -> bool
+let lvalue_convertible tagDefs ty =
+  not (is_array ty) && is_complete tagDefs ty
 
 (* following (§6.3.2.1)#2 and #3 *)
-val lvalue_coercion: forall 'a. sigma 'a -> ctype -> errorM ctype
-let lvalue_coercion S ty =
-  if lvalue_convertible S ty then
+val lvalue_coercion: Ctype.tag_definitions -> ctype -> errorM ctype
+let lvalue_coercion tagDefs ty =
+  if lvalue_convertible tagDefs ty then
     return ty
   else if is_array ty then
     return (array_coercion ty)
@@ -1054,19 +1054,20 @@ let rvalue_coercion ty =
     ty
 
 
-val is_pointer_to_complete_object: forall 'a. sigma 'a -> ctype -> bool
-let is_pointer_to_complete_object S = function
+val is_pointer_to_complete_object: Ctype.tag_definitions -> ctype -> bool
+let is_pointer_to_complete_object tagDefs = function
   | Ctype _ (Pointer _ ty) ->
-      is_complete S ty
+      is_complete tagDefs ty
   | _ ->
       false
   end
 
-val        are_pointers_to_compatible_complete_objects: forall 'a. IntegerImpl.implementation -> sigma 'a -> ctype -> ctype -> bool
-let ~{coq} are_pointers_to_compatible_complete_objects impl sigm (Ctype _ ty1) (Ctype _ ty2) =
+val are_pointers_to_compatible_complete_objects:
+  IntegerImpl.implementation -> Ctype.tag_definitions -> ctype -> ctype -> bool
+let ~{coq} are_pointers_to_compatible_complete_objects impl tagDefs (Ctype _ ty1) (Ctype _ ty2) =
   match (ty1, ty2) with
     | (Pointer ref_qs1 ref_ty1, Pointer ref_qs2 ref_ty2) ->
-           is_complete sigm ref_ty1 && is_complete sigm ref_ty2
+           is_complete tagDefs ref_ty1 && is_complete tagDefs ref_ty2
         && are_compatible impl (ref_qs1, ref_ty1) (ref_qs1, ref_ty2)
     | _ ->
         false
@@ -1200,13 +1201,13 @@ let variably_modified _ =
   false
 
 
-val has_unknown_size: forall 'a. sigma 'a -> ctype -> bool
-let has_unknown_size sigm (Ctype _ ty_) =
+val has_unknown_size: Ctype.tag_definitions -> ctype -> bool
+let has_unknown_size tagDefs (Ctype _ ty_) =
   match ty_ with
     | Array _ Nothing ->
         true
     | Array elem_ty (Just _) ->
-        is_incomplete sigm elem_ty
+        is_incomplete tagDefs elem_ty
     | _ ->
         Utils.error "AilTypesAux.has_unknown_size: not called an Array"
 end
@@ -1218,9 +1219,9 @@ let is_vla = function
       false (* TODO !!!!!!! *)
 end
 
-val is_complete_object: forall 'a. sigma 'a -> ctype -> bool
-let is_complete_object S ty =
-  is_object ty && is_complete S ty
+val is_complete_object: Ctype.tag_definitions -> ctype -> bool
+let is_complete_object tagDefs ty =
+  is_object ty && is_complete tagDefs ty
 
 
 (* Adjustment for function parameter types *)
@@ -1248,12 +1249,12 @@ end
 
 
 (* STD §6.3.2.1#2 *)
-val lvalue_conversion: forall 'a. sigma 'a -> ctype -> errorM ctype
-let lvalue_conversion S cty =
+val lvalue_conversion: Ctype.tag_definitions -> ctype -> errorM ctype
+let lvalue_conversion tagDefs cty =
   if is_array cty then
     Utils.error "trying to do a lvalue conversion on an array type"
   
-  else if is_incomplete S cty && not (is_array cty) then
+  else if is_incomplete tagDefs cty && not (is_array cty) then
     undef (Loc.locOf cty) Undefined.UB020_nonarray_incomplete_lvalue_conversion
   
   (* STD §6.3.2.1#2, sentence 2 *)

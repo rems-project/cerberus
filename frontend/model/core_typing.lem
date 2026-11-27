@@ -492,10 +492,10 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
             (PEcatch_exceptional_condition ity iop pe1' pe2')
         end
     | PEstruct tag_sym fields ->
-        match snd $ Utils.fromJust "Core_typing.infer_pexpr, PEstruct" (Map.lookup tag_sym tagDefs) with
-          | Cty.UnionDef _ ->
+        match Utils.fromJust "Core_typing.infer_pexpr, PEstruct" (Map.lookup tag_sym tagDefs) with
+          | (_, _, Cty.UnionDef _) ->
               E.fail loc (InvalidTag tag_sym)
-          | Cty.StructDef xs _ ->
+          | (_, _, Cty.StructDef xs _) ->
               E.mapM (fun (ident, pe) ->
                 match List.lookup ident xs with
                   | Nothing ->
@@ -518,10 +518,10 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
             (PEstruct tag_sym fields')
         end
     | PEunion tag_sym ident pe ->
-        match snd $ Utils.fromJust "Core_typing.infer_pexpr, PEunion" (Map.lookup tag_sym tagDefs) with
-          | Cty.StructDef _ _ ->
+        match Utils.fromJust "Core_typing.infer_pexpr, PEunion" (Map.lookup tag_sym tagDefs) with
+          | (_, _, Cty.StructDef _ _) ->
               E.fail loc (InvalidTag tag_sym)
-          | Cty.UnionDef xs ->
+          | (_, _, Cty.UnionDef xs) ->
               match List.lookup ident xs with
                 | Nothing ->
                     E.fail loc (InvalidMember tag_sym ident)
@@ -542,12 +542,12 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
         E.return $ Pexpr annot (InferredType_tuple [InferredType_ctype; InferredType_list InferredType_ctype;
                                          InferredType_boolean; InferredType_boolean]) (PEcfunction pe')
     | PEmemberof tag_sym memb_ident pe ->
-        let (oty_ctor, xs) = match snd $ Utils.fromJust "Core_typing.infer_pexpr, PEmemberof" (Map.lookup tag_sym tagDefs) with
-          | Cty.StructDef xs Nothing ->
+        let (oty_ctor, xs) = match Utils.fromJust "Core_typing.infer_pexpr, PEmemberof" (Map.lookup tag_sym tagDefs) with
+          | (_, _, Cty.StructDef xs Nothing) ->
               (OTy_struct, xs)
-          | Cty.StructDef xs (Just _) ->
+          | (_, _, Cty.StructDef xs (Just _)) ->
                 Utils.error "TODO: Core_typing, PEmemberof => struct with flexible array member"
-          | Cty.UnionDef xs ->
+          | (_, _, Cty.UnionDef xs) ->
               (OTy_union, xs)
         end in
         match List.lookup memb_ident xs with
@@ -886,10 +886,10 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
           <*> typecheck_pexpr tagDefs env (BTy_object OTy_integer) pe2
     | PEstruct tag_sym fields ->
         guard_match loc "struct()" bTy (BTy_object (OTy_struct tag_sym)) >>
-        match snd $ Utils.fromJust "Core_typing.typecheck_pexpr, PEstruct" (Map.lookup tag_sym tagDefs) with
-          | Cty.UnionDef _ ->
+        match Utils.fromJust "Core_typing.typecheck_pexpr, PEstruct" (Map.lookup tag_sym tagDefs) with
+          | (_, _, Cty.UnionDef _) ->
               E.fail loc (InvalidTag tag_sym)
-          | Cty.StructDef xs flexible_opt ->
+          | (_, _, Cty.StructDef xs flexible_opt) ->
               E.mapM (fun (ident, pe) ->
                 match List.lookup ident xs with
                   | Nothing ->
@@ -910,10 +910,10 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
         E.return (PEstruct tag_sym fields')
     | PEunion tag_sym ident pe ->
         guard_match loc "union()" bTy (BTy_object (OTy_union tag_sym)) >>
-        match snd $ Utils.fromJust "Core_typing.typecheck_pexpr, PEunion" (Map.lookup tag_sym tagDefs) with
-          | Cty.StructDef _ _ ->
+        match Utils.fromJust "Core_typing.typecheck_pexpr, PEunion" (Map.lookup tag_sym tagDefs) with
+          | (_, _, Cty.StructDef _ _) ->
               E.fail loc (InvalidTag tag_sym)
-          | Cty.UnionDef xs ->
+          | (_, _, Cty.UnionDef xs) ->
               match List.lookup ident xs with
                 | Nothing ->
                     E.fail loc (InvalidMember tag_sym ident)
@@ -932,12 +932,12 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
         guard_match loc "cfunction()" bTy (BTy_tuple [BTy_ctype; BTy_list BTy_ctype; BTy_boolean; BTy_boolean]) >>
         (PEcfunction <$> typecheck_pexpr tagDefs env (BTy_loaded OTy_pointer) pe)
     | PEmemberof tag_sym memb_ident pe ->
-        let (oty_ctor, xs) = match snd $ Utils.fromJust "Core_typing.typecheck_pexpr, PEmemberof" (Map.lookup tag_sym tagDefs) with
-          | Cty.StructDef xs Nothing ->
+        let (oty_ctor, xs) = match Utils.fromJust "Core_typing.typecheck_pexpr, PEmemberof" (Map.lookup tag_sym tagDefs) with
+          | (_, _, Cty.StructDef xs Nothing) ->
               (OTy_struct, xs)
-          | Cty.StructDef xs (Just _) ->
+          | (_, _, Cty.StructDef xs (Just _)) ->
               Utils.error "TODO: Core_typing, PEmemberof => struct with flexible array member"
-          | Cty.UnionDef xs ->
+          | (_, _, Cty.UnionDef xs) ->
               (OTy_union, xs)
         end in
         match List.lookup memb_ident xs with

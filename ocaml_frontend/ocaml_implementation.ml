@@ -451,7 +451,7 @@ let typeof_enum impl = impl.typeof_enum
 let rec offsetsof ?(ignore_flexible=false) impl tagDefs tag_sym =
   let open Z in
   match Pmap.find tag_sym tagDefs with
-  | _, StructDef (membrs_, flexible_opt) ->
+  | _, _, StructDef (membrs_, flexible_opt) ->
       (* NOTE: the offset of a flexible array member is just like
           that of any other member *)
       let membrs = match flexible_opt with
@@ -474,7 +474,7 @@ let rec offsetsof ?(ignore_flexible=false) impl tagDefs tag_sym =
           ((membr, ty, add last_offset pad) :: xs, add (add last_offset pad) size)
         ) ([], zero) membrs in
       (List.rev xs, maxoffset)
-  | _, UnionDef membrs ->
+  | _, _, UnionDef membrs ->
       (List.map (fun (ident, (_, _, _, ty)) -> (ident, ty, zero)) membrs, zero)
 
 
@@ -514,8 +514,8 @@ and sizeof impl tagDefs (Ctype (_, ty) as cty) : Z.t =
       if equal x zero then max_offset else Z.add max_offset (Z.sub align x)
   | Union tag_sym ->
       begin match Pmap.find tag_sym tagDefs with
-      | _, StructDef _ -> assert false
-      | _, UnionDef membrs ->
+      | _, _, StructDef _ -> assert false
+      | _, _, UnionDef membrs ->
           let (max_size, max_align) =
             List.fold_left (fun (acc_size, acc_align) (_, (_, align_opt, _, ty)) ->
               let align =
@@ -557,8 +557,8 @@ and alignof impl tagDefs (Ctype (_, ty)) : Z.t =
       alignof impl tagDefs atom_ty
   | Struct tag_sym ->
       begin match Pmap.find tag_sym tagDefs with
-      | _, UnionDef _ -> assert false
-      | _, StructDef (membrs, flexible_opt)  ->
+      | _, _, UnionDef _ -> assert false
+      | _, _, StructDef (membrs, flexible_opt)  ->
           (* NOTE: we take into account the potential flexible array member by tweaking
               the accumulator init of the fold. *)
           let init = match flexible_opt with
@@ -578,8 +578,8 @@ and alignof impl tagDefs (Ctype (_, ty)) : Z.t =
       end
   | Union tag_sym ->
       begin match Pmap.find tag_sym tagDefs with
-      | _, StructDef _ -> assert false
-      | _, UnionDef membrs ->
+      | _, _, StructDef _ -> assert false
+      | _, _, UnionDef membrs ->
           (* NOTE: Structs (and unions) alignment is that of the maximum alignment
               of any of their components. *)
           List.fold_left (fun acc (_, (_, align_opt, _, ty)) ->

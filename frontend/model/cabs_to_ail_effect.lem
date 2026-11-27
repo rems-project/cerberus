@@ -2127,10 +2127,10 @@ let get_alignof =
   get_tag_definitions >>= fun tagDefs ->
   let tagDefs = Map_extra.fold (fun k def acc ->
     match def with
-    | Struct_definition loc _ _ membrs flex_opt ->
-        Map.insert k (loc, Ctype.StructDef membrs flex_opt) acc
-    | Union_definition loc _ _ membrs ->
-        Map.insert k (loc, Ctype.UnionDef membrs) acc
+    | Struct_definition loc attrs _ membrs flex_opt ->
+        Map.insert k (loc, attrs, Ctype.StructDef membrs flex_opt) acc
+    | Union_definition loc attrs _ membrs ->
+        Map.insert k (loc, attrs, Ctype.UnionDef membrs) acc
     | Enum_definition _ ->
         acc
   end) tagDefs Map.empty in
@@ -2445,47 +2445,32 @@ let remove_block_scoped_identifiers st xs =
   ) xs
 *)
 
-val mk_current_ail_sigma : desugM (A.sigma unit)
-let mk_current_ail_sigma =
-  get_tag_definitions >>= fun ident_tagDefs ->
-  return
-    <|  A.declarations= [];
-        A.object_definitions= [];
-        A.function_definitions= [];
-        A.static_assertions= [];
-        A.tag_definitions=
-          List.reverse begin
-            List.foldl (fun acc (ident, tagDef) ->
-              match tagDef with
-                | Struct_definition loc attrs _ xs flexible_opt ->
-                    (ident, (loc, attrs, Ctype.StructDef xs flexible_opt)) :: acc
-                | Union_definition loc attrs _ xs ->
-                    (ident, (loc, attrs, Ctype.UnionDef xs)) :: acc
-                | Enum_definition _ ->
-                    acc
-              end
-            ) [] (Map_extra.toList ident_tagDefs)
-          end;
-        A.extern_idmap= Map.empty;
-        A.typedef_attributes= Map.empty;
-        A.loop_attributes= Map.empty;
-        A.cn_functions= [];
-        A.cn_lemmata= [];
-        A.cn_predicates= [];
-        A.cn_datatypes= [];
-        A.cn_decl_specs= [];
-        A.cn_idents= Map.empty; |>
+val mk_current_ail_tag_definitions : desugM Ctype.tag_definitions
+let mk_current_ail_tag_definitions =
+  get_tag_definitions >>= fun tagDefs ->
+  return (
+    Map_extra.fold (fun k def acc ->
+      match def with
+      | Struct_definition loc attrs _ membrs flex_opt ->
+          Map.insert k (loc, attrs, Ctype.StructDef membrs flex_opt) acc
+      | Union_definition loc attrs _ membrs ->
+          Map.insert k (loc, attrs, Ctype.UnionDef membrs) acc
+      | Enum_definition _ ->
+          acc
+    end) tagDefs Map.empty
+  )
+
 
 val is_complete_object: Ctype.ctype -> desugM bool
 let cabs_to_ail_is_complete_object ty =
-  mk_current_ail_sigma >>= fun sigm ->
-  return (AilTypesAux.is_complete_object sigm ty)
+  mk_current_ail_tag_definitions >>= fun tagDefs ->
+  return (AilTypesAux.is_complete_object tagDefs ty)
 let inline is_complete_object = cabs_to_ail_is_complete_object
 
 val is_incomplete: Ctype.ctype -> desugM bool
 let cabs_to_ail_effect_is_incomplete ty =
-  mk_current_ail_sigma >>= fun sigm ->
-  return (AilTypesAux.is_incomplete sigm ty)
+  mk_current_ail_tag_definitions >>= fun tagDefs ->
+  return (AilTypesAux.is_incomplete tagDefs ty)
 let inline is_incomplete = cabs_to_ail_effect_is_incomplete
 
 
@@ -2642,16 +2627,16 @@ let extract_program startup_str =
      A.function_definitions= (* remove_unused_identifiers st startup_sym $ *) Map_extra.toList st.function_definitions;
      A.static_assertions=    st.static_assertions;
      
-     A.tag_definitions= List.foldr (fun (sym, def) acc ->
+     A.tag_definitions= Map_extra.fold (fun sym def acc ->
                           match def with
                            | Struct_definition loc attrs _ membersDefs flexible_opt ->
-                               (sym, (loc, attrs, Ctype.StructDef membersDefs flexible_opt)) :: acc
+                                Map.insert sym (loc, attrs, Ctype.StructDef membersDefs flexible_opt) acc
                            | Union_definition loc attrs _ membersDefs ->
-                               (sym, (loc, attrs, Ctype.UnionDef membersDefs)) :: acc
+                                Map.insert sym (loc, attrs, Ctype.UnionDef membersDefs) acc
                            | Enum_definition _ ->
                                acc
                            end
-                        ) [] $ Map_extra.toList st.tag_definitions;
+                        ) st.tag_definitions Map.empty;
     A.extern_idmap= extern_idmap;
     A.typedef_attributes= Map.map (fun (z, _, _) -> z) st.typedef_definitions;
     A.loop_attributes = st.loop_attributes;
@@ -2727,16 +2712,16 @@ let get_sigma_sofar =
        A.function_definitions= (* remove_unused_identifiers st startup_sym $ *) Map_extra.toList st.function_definitions;
        A.static_assertions=    st.static_assertions;
        
-       A.tag_definitions= List.foldr (fun (sym, def) acc ->
+      A.tag_definitions= Map_extra.fold (fun sym def acc ->
                             match def with
-                             | Struct_definition loc attrs _ membersDefs flexible_opt ->
-                                 (sym, (loc, attrs, Ctype.StructDef membersDefs flexible_opt)) :: acc
-                             | Union_definition loc attrs _ membersDefs ->
-                                 (sym, (loc, attrs, Ctype.UnionDef membersDefs)) :: acc
-                             | Enum_definition _ ->
-                                 acc
-                             end
-                          ) [] $ Map_extra.toList st.tag_definitions;
+                            | Struct_definition loc attrs _ membersDefs flexible_opt ->
+                                  Map.insert sym (loc, attrs, Ctype.StructDef membersDefs flexible_opt) acc
+                            | Union_definition loc attrs _ membersDefs ->
+                                  Map.insert sym (loc, attrs, Ctype.UnionDef membersDefs) acc
+                            | Enum_definition _ ->
+                                acc
+                            end
+                          ) st.tag_definitions Map.empty;
        A.extern_idmap= Map.empty;
        A.typedef_attributes= Map.map (fun (z, _, _) -> z) st.typedef_definitions;
        A.loop_attributes= st.loop_attributes;

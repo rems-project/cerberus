@@ -737,7 +737,7 @@ let pp_cond loc d =
 
 let pp_tagDefinitions tagDefs =
   let tagDefs = Pmap.bindings_list tagDefs in
-  let pp (sym, (loc, tagDef)) =
+  let pp (sym, (loc, _, tagDef)) =
     let (ty, tags) = match tagDef with
       | Ctype.StructDef (membrs_, flexible_opt) ->
           let membrs = match flexible_opt with

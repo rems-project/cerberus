@@ -86,7 +86,7 @@ type tag_definition =
   | UnionDef of list (Symbol.identifier * (Annot.attributes * maybe alignment * qualifiers * ctype))
 
 type tag_definitions =
-  map Symbol.sym (Loc.t * tag_definition)
+  map Symbol.sym (Loc.t * Annot.attributes * tag_definition)
 
 
 (** Type class instances *)

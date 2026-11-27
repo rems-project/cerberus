@@ -3,7 +3,7 @@ open import AilSyntax AilSyntaxAux TypingError GenTypes Constraint Loc Ctype
 import AilWf GenTypesAux
 open import Config
 import Constraint Undefined Builtins Debug Pp Cmm
-
+import Map_extra
 
 import Implementation
 
@@ -15,9 +15,9 @@ module E = ErrorMonad
 let inline (>>=) m f = E.bind m f
 let inline (<$>) = E.fmap
 
-val lookup_tag_definition: forall 'a. sigma 'a -> Symbol.sym -> maybe tag_definition
-let lookup_tag_definition s sym =
-  Maybe.map (fun (_, _, z) -> z) (List.lookup sym s.tag_definitions)
+val lookup_tag_definition: Ctype.tag_definitions -> Symbol.sym -> maybe tag_definition
+let lookup_tag_definition tagDefs tag_sym =
+  Maybe.map (fun (_, _, z) -> z) (Map.lookup tag_sym tagDefs)
 
 
 (* NOTE: move in_range and try_ranges inside gen_typing_type_of_constant if Lem ever
@@ -171,7 +171,7 @@ let rec typeof_statement_as_expression stmt =
 
 (* STD §6.5.16.1#1 *)
 val well_typed_assignment:
-  sigma unit ->
+  Ctype.tag_definitions ->
   bool ->
   assignment_violation ->
   Loc.t ->
@@ -179,7 +179,7 @@ val well_typed_assignment:
   genType ->
   expression genTypeCategory ->
   E.errorM unit
-let well_typed_assignment s is_init f loc ty1 gty2 e2 =
+let well_typed_assignment tagDefs is_init f loc ty1 gty2 e2 =
   let throw err =
     E.constraint_violation (with_cursor_from (locOf e2) loc) (f err ty1 gty2)
   in
@@ -237,7 +237,7 @@ let well_typed_assignment s is_init f loc ty1 gty2 e2 =
     let () = Debug.print_debug 2 [] (fun () ->
       "TODO: check the use of AAux.lvalue_conversion"
     ) in
-    AAux.lvalue_conversion s ty1 >>= fun conv_ty1 ->
+    AAux.lvalue_conversion tagDefs ty1 >>= fun conv_ty1 ->
     let () = Debug.print_debug 2 [Debug.DB_ail_typing] (fun () ->
       "[well_typed_assignment] before bullet 3: conv_ty1= " ^
       Pp.stringFromCtype_human no_qualifiers conv_ty1 ^
@@ -622,6 +622,7 @@ val annotate_expression:
 let rec annotate_expression annotate_block sigm gamm ctx
   (AnnotatedExpression () std_annots loc expr_)
 =
+  let tagDefs = sigm.tag_definitions in
   let annotate_expression = annotate_expression annotate_block sigm gamm in
   let annotate_rvalue     = annotate_rvalue annotate_block sigm gamm     in
   let annotate_assignee   = annotate_assignee annotate_block sigm gamm   in
@@ -725,9 +726,9 @@ let rec annotate_expression annotate_block sigm gamm ctx
         match GenTypes.genTypeCategoryOf e' with
           | GenLValueType qs' ty' _ ->
               (* TODO(check): why are we doing an lvalue coercion here? *)
-              AAux.lvalue_coercion sigm ty' >>= fun ty' ->
+              AAux.lvalue_coercion tagDefs ty' >>= fun ty' ->
               let res = (AilEunary uop e', GenRValueType (inject_type ty')) in
-              let is_modifiable = AAux.modifiable sigm qs' ty' in
+              let is_modifiable = AAux.modifiable tagDefs qs' ty' in
               (* NOTE: the STD at §6.5.2.4#1 doesn't directly says that pointer operand
                * must be to complete object type, but then #2 defers to §6.5.6#2 which
                * does. *)
@@ -735,7 +736,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                 is_modifiable &&
                 (AAux.atomic_qualified_unqualified AAux.is_real ty' ||
                   AAux.atomic_qualified_unqualified
-                    (AAux.is_pointer_to_complete_object sigm) ty')
+                    (AAux.is_pointer_to_complete_object tagDefs) ty')
               then
                 E.return res
               else if
@@ -758,9 +759,9 @@ let rec annotate_expression annotate_block sigm gamm ctx
         match GenTypes.genTypeCategoryOf e' with
           | GenLValueType qs' ty' _ ->
               (* TODO(check): why are we doing an lvalue coercion here? *)
-              AAux.lvalue_coercion sigm ty' >>= fun ty' ->
+              AAux.lvalue_coercion tagDefs ty' >>= fun ty' ->
               let res = (AilEunary uop e', GenRValueType (inject_type ty')) in
-              let is_modifiable = AAux.modifiable sigm qs' ty' in
+              let is_modifiable = AAux.modifiable tagDefs qs' ty' in
               (* NOTE: the STD at §6.5.2.4#1 doesn't directly says that pointer operand
                * must be to complete object type, but then #2 defers to §6.5.6#2 which
                * does. *)
@@ -768,7 +769,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                 is_modifiable &&
                 (AAux.atomic_qualified_unqualified AAux.is_real ty' ||
                   AAux.atomic_qualified_unqualified
-                    (AAux.is_pointer_to_complete_object sigm) ty')
+                    (AAux.is_pointer_to_complete_object tagDefs) ty')
               then
                 E.return res
               else if
@@ -824,7 +825,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
 
     | AilEstruct tag_sym xs ->
         let struct_gty = GenStruct tag_sym in
-        match lookup_tag_definition sigm tag_sym with
+        match lookup_tag_definition tagDefs tag_sym with
           | Just (StructDef membersDefs _) ->
               (* NOTE: the potential flexible array member is never prevent in the list of expressions
                        (as it cannot be initialised with an initializer) *)
@@ -852,7 +853,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
         E.return (AilEunion tag_sym memb_ident Nothing, GenRValueType (GenUnion tag_sym))
     | AilEunion tag_sym memb_ident (Just e) ->
         let union_gty = GenUnion tag_sym in
-        match lookup_tag_definition sigm tag_sym with
+        match lookup_tag_definition tagDefs tag_sym with
           | Just (UnionDef membersDefs) ->
               match List.lookup memb_ident membersDefs with
                 | Just (_, align_opt, _, memb_ty) ->
@@ -869,7 +870,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
     | AilEcompound qs ty e ->
         (* STD §6.5.2.5#1 *)
         E.add "§6.5.2.5#1" >>= fun () ->
-        if    (AAux.is_complete sigm ty && AAux.is_object ty)
+        if    (AAux.is_complete tagDefs ty && AAux.is_object ty)
            || (AAux.is_array_unknown_size ty && not (AAux.is_vla ty)) then
           (* TODO: check that *)
           annotate_definition_aux loc annotate_block sigm gamm (ty, e) >>= fun a_e ->
@@ -1139,7 +1140,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
     | AilEcall e es ->
         E.add "§6.5.2.2#1" >>= fun () ->
         let check_return_type ret_ty =
-          if not (AAux.is_void ret_ty || AAux.is_complete_object sigm ret_ty) then
+          if not (AAux.is_void ret_ty || AAux.is_complete_object tagDefs ret_ty) then
             if AAux.is_array ret_ty then
               E.constraint_violation loc (FunctionCallArrayReturnType ret_ty)
             else
@@ -1210,14 +1211,14 @@ let rec annotate_expression annotate_block sigm gamm ctx
                  member type (see §6.5.2.3#3 and #8) *)
               (* NOTE: we use unatomic_ here because §6.5.2.3#1 says the first operand must be
                  "atomic, qualified, or unqualified structure or union type" *)
-              if AAux.is_incomplete sigm ty then
+              if AAux.is_incomplete tagDefs ty then
                   E.constraint_violation (locOf e) (MemberofIncompleteLvalue qs ty)
               else match unatomic_ ty with
                 | Struct tag_sym ->
                     let do_fail =
                       E.constraint_violation (Loc.with_cursor_from (Loc.locOf e) (Loc.locOf memb_ident))
                         (MemberofNoMemberLvalue memb_ident qs ty) in
-                    match lookup_tag_definition sigm tag_sym with
+                    match lookup_tag_definition tagDefs tag_sym with
                       | Just (StructDef membersDefs flexible_opt) ->
                           match (List.lookup memb_ident membersDefs, flexible_opt) with
                             | (Just (_, align_opt, memb_qs, memb_ty), _) ->
@@ -1236,7 +1237,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                           E.internal_error loc "annotate_expression(AilEmemberof struct): failed to find a valid tag definition"
                     end
                 | Union tag_sym ->
-                    match lookup_tag_definition sigm tag_sym with
+                    match lookup_tag_definition tagDefs tag_sym with
                       | Just (UnionDef membersDefs) ->
                           match List.lookup memb_ident membersDefs with
                             | Just (_, align_opt, memb_qs, memb_ty) ->
@@ -1260,7 +1261,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                 let do_fail =
                   E.constraint_violation (Loc.with_cursor_from (Loc.locOf e) (Loc.locOf memb_ident))
                     (MemberofNoMemberRvalue memb_ident gty) in
-                match lookup_tag_definition sigm tag_sym with
+                match lookup_tag_definition tagDefs tag_sym with
                   | Just (StructDef membersDefs flexible_opt) ->
                       match (List.lookup memb_ident membersDefs, flexible_opt) with
                         | (Just (_, align_opt, _, memb_ty), _) ->
@@ -1278,7 +1279,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                       E.internal_error loc "annotate_expression(AilEmemberof struct): failed to find a valid tag definition"
                 end in
               let do_union tag_sym =
-                match lookup_tag_definition sigm tag_sym with
+                match lookup_tag_definition tagDefs tag_sym with
                   | Just (UnionDef membersDefs) ->
                       match List.lookup memb_ident membersDefs with
                         | Just (_, align_opt, _, memb_ty) ->
@@ -1290,7 +1291,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                   | _ ->
                       E.internal_error loc "annotate_expression(AilEmemberof union): failed to find a valid tag definition"
                 end in
-              if GAux.is_incomplete sigm gty then
+              if GAux.is_incomplete tagDefs gty then
                 E.constraint_violation (locOf e) (MemberofIncompleteRvalue gty)
               else match gty with
                 | GenAtomic (GenStruct tag_sym) ->
@@ -1330,9 +1331,9 @@ let rec annotate_expression annotate_block sigm gamm ctx
                     let do_fail =
                       E.constraint_violation (with_cursor_from (locOf e) (locOf memb_ident))
                         (MemberofptrNoMember memb_ident ref_qs ref_ty) in
-                    if AAux.is_incomplete sigm ref_ty then
+                    if AAux.is_incomplete tagDefs ref_ty then
                       E.constraint_violation (locOf e) (MemberofptrIncomplete ref_qs ref_ty)
-                    else match lookup_tag_definition sigm tag_sym with
+                    else match lookup_tag_definition tagDefs tag_sym with
                       | Just (StructDef membersDefs flexible_opt) ->
                           match (List.lookup memb_ident membersDefs, flexible_opt) with
                             | (Just (_, align_opt, memb_qs, memb_ty), _) ->
@@ -1351,9 +1352,9 @@ let rec annotate_expression annotate_block sigm gamm ctx
                           E.internal_error loc "annotate_expression(AilEmemberofptr struct): failed to find a valid tag definition"
                     end
                 | (ref_qs, Right tag_sym, ref_ty) ->
-                    if AAux.is_incomplete sigm ref_ty then
+                    if AAux.is_incomplete tagDefs ref_ty then
                       E.constraint_violation (locOf e) (MemberofptrIncomplete ref_qs ref_ty)
-                    else match lookup_tag_definition sigm tag_sym with
+                    else match lookup_tag_definition tagDefs tag_sym with
                       | Just (UnionDef membersDefs) ->
                           match List.lookup memb_ident membersDefs with
                             | Just (_, align_opt, memb_qs, memb_ty) ->
@@ -1373,7 +1374,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
         annotate_expression CTXassign e1 >>= fun e1' ->
         match GenTypes.genTypeCategoryOf e1' with
           | GenLValueType qs1 ty1 _ ->
-              if AAux.modifiable sigm qs1 ty1 then
+              if AAux.modifiable tagDefs qs1 ty1 then
                 let assign_ty = AAux.rvalue_coercion ty1 in
                 E.add "§6.5.16#3, sentence 3" >>= fun () ->
                 annotate_assignee false SimpleAssignmentViolation loc assign_ty e2 >>= fun e2' ->
@@ -1437,9 +1438,9 @@ let rec annotate_expression annotate_block sigm gamm ctx
         annotate_rvalue e2 >>= fun (e2', gty2) ->
         (* NOTE: TODO: this is also relates to §6.5.2.1#1 *)
         (* STD §6.5.6#2 *)
-        if GAux.is_pointer_to_complete_object sigm gty1 && GAux.is_integer gty2 then
+        if GAux.is_pointer_to_complete_object tagDefs gty1 && GAux.is_integer gty2 then
           E.return (AilEbinary e1' bop e2', GenRValueType gty1)
-        else if GAux.is_pointer_to_complete_object sigm gty2 && GAux.is_integer gty1 then
+        else if GAux.is_pointer_to_complete_object tagDefs gty2 && GAux.is_integer gty1 then
           E.return (AilEbinary e1' bop e2', GenRValueType gty2)
         else if conf.allow_void_ptr_arithmetic && GAux.is_pointer_to_void gty1 && GAux.is_integer gty2 then
           (* NOTE: this is a GNU extension (arithmetic on void pointers) *)
@@ -1457,14 +1458,14 @@ let rec annotate_expression annotate_block sigm gamm ctx
         let a_expr = AilEbinary e1' bop e2' in
         if
           GAux.are_pointers_to_qualifiedOrUnqualified_compatible_complete_objects
-            int_impl sigm gty1 gty2
+            int_impl tagDefs gty1 gty2
               (* GNU extension: arithmetic on void pointers *)
           ||  (conf.allow_void_ptr_arithmetic &&
                 GAux.is_pointer_to_void gty1 && GAux.is_pointer_to_void gty2)
         then
           E.return (a_expr, GenRValueType (GenBasic (GenInteger PtrdiffT)))
         else if
-          GAux.is_pointer_to_complete_object sigm gty1 && GAux.is_integer gty2
+          GAux.is_pointer_to_complete_object tagDefs gty1 && GAux.is_integer gty2
               (* GNU extension: arithmetic on void pointers *)
           ||  (conf.allow_void_ptr_arithmetic &&
                 GAux.is_pointer_to_void gty1 && GAux.is_integer gty2)
@@ -1573,9 +1574,9 @@ let rec annotate_expression annotate_block sigm gamm ctx
           E.constraint_violation (with_regions_and_cursor [locOf e1; locOf e2] (Just loc)) (EqualityInvalidOperandsType gty1 gty2)
 
     | AilEsizeof qs ty ->
-        AilWf.wf_lvalue sigm qs ty >>= fun () ->
+        AilWf.wf_lvalue tagDefs qs ty >>= fun () ->
         E.add "§6.5.3.4#1, sentence 1" >>= fun () ->
-        if AAux.is_function ty || AAux.is_incomplete sigm ty then
+        if AAux.is_function ty || AAux.is_incomplete tagDefs ty then
           E.constraint_violation (with_cursor_from (locOf ty) loc) (SizeofInvalidApplication (inject_type ty))
         else
           E.add "§6.5.3.4#5" >>= fun () ->
@@ -1594,28 +1595,28 @@ let rec annotate_expression annotate_block sigm gamm ctx
               inject_type ty
         end in
         E.add "§6.5.3.4#1, sentence 1" >>= fun () ->
-        if GAux.is_function gty || GAux.is_incomplete sigm gty then
+        if GAux.is_function gty || GAux.is_incomplete tagDefs gty then
           E.constraint_violation (with_cursor_from (locOf e) loc) (SizeofInvalidApplication gty)
         else
           E.add "§6.5.3.4#5" >>= fun () ->
           E.return (AilEsizeof_expr a_e, GenRValueType size_t_gty)
 
     | AilEalignof qs ty ->
-        AilWf.wf_lvalue sigm qs ty >>= fun () ->
+        AilWf.wf_lvalue tagDefs qs ty >>= fun () ->
         E.add "§6.5.3.4#1, sentence 1" >>= fun () ->
-        if AAux.is_function ty || AAux.is_incomplete sigm ty then
+        if AAux.is_function ty || AAux.is_incomplete tagDefs ty then
           E.constraint_violation (with_cursor_from (locOf ty) loc) (AlignofInvalidApplication qs ty)
         else
           E.add "§6.5.3.4#5" >>= fun () ->
           E.return (AilEalignof qs ty, GenRValueType size_t_gty)
 
     | AilEcast qs (Ctype _ Void as cty) e ->
-        AilWf.wf_lvalue sigm qs cty >>= fun () ->
+        AilWf.wf_lvalue tagDefs qs cty >>= fun () ->
         annotate_rvalue e >>= fun (e', _) ->
         E.return (AilEcast qs cty e', GenRValueType GenVoid)
 
     | AilEcast qs ty e ->
-        AilWf.wf_lvalue sigm qs ty >>= fun () ->
+        AilWf.wf_lvalue tagDefs qs ty >>= fun () ->
         annotate_rvalue e >>= fun (e', gty) ->
         if not (GAux.is_scalar gty && AAux.atomic_qualified_unqualified AAux.is_scalar ty) then
           E.constraint_violation (with_cursor_from (locOf e) loc) (CastInvalidType qs ty)
@@ -1650,14 +1651,14 @@ let rec annotate_expression annotate_block sigm gamm ctx
         annotate_rvalue e2               >>= fun (e2', gty2) ->
         match GenTypes.genTypeCategoryOf e1' with
           | GenLValueType qs ty _ ->
-              AAux.lvalue_coercion sigm ty >>= fun ty1 ->
+              AAux.lvalue_coercion tagDefs ty >>= fun ty1 ->
               let res =
                 (AilEcompoundAssign e1' aop e2', GenRValueType (inject_type ty1)) in
-              let is_modifiable = AAux.modifiable sigm qs ty in
+              let is_modifiable = AAux.modifiable tagDefs qs ty in
               if
                 is_modifiable &&
                 (AAux.is_arithmetic ty1 && GAux.is_arithmetic gty2 ||
-                  AAux.is_pointer_to_complete_object sigm ty && GAux.is_integer gty2)
+                  AAux.is_pointer_to_complete_object tagDefs ty && GAux.is_integer gty2)
               then
                 E.return res
               else if
@@ -1680,13 +1681,13 @@ let rec annotate_expression annotate_block sigm gamm ctx
         annotate_rvalue e2               >>= fun (e2', gty2) ->
         match GenTypes.genTypeCategoryOf e1' with
           | GenLValueType qs ty _ ->
-              AAux.lvalue_coercion sigm ty >>= fun ty1 ->
+              AAux.lvalue_coercion tagDefs ty >>= fun ty1 ->
               let res =
                 (AilEcompoundAssign e1' aop e2', GenRValueType (inject_type ty1)) in
-              let is_modifiable = AAux.modifiable sigm qs ty in
+              let is_modifiable = AAux.modifiable tagDefs qs ty in
               if
                 is_modifiable && (AAux.is_arithmetic ty1 && GAux.is_arithmetic gty2 ||
-                    AAux.is_pointer_to_complete_object sigm ty && GAux.is_integer gty2)
+                    AAux.is_pointer_to_complete_object tagDefs ty && GAux.is_integer gty2)
               then
                 E.return res
               else if
@@ -1709,8 +1710,8 @@ let rec annotate_expression annotate_block sigm gamm ctx
         annotate_rvalue e2               >>= fun (e2', gty2) ->
         match GenTypes.genTypeCategoryOf e1' with
           | GenLValueType qs ty _ ->
-              inject_type <$> AAux.lvalue_coercion sigm ty >>= fun gty1 ->
-              if AAux.modifiable sigm qs ty then
+              inject_type <$> AAux.lvalue_coercion tagDefs ty >>= fun gty1 ->
+              if AAux.modifiable tagDefs qs ty then
                 well_typed_binary_arithmetic CompoundAssignmentOthersOperandTypes (locOf e1) loc (locOf e2) gty1 aop gty2 >>= fun () ->
                 E.return (AilEcompoundAssign e1' aop e2', GenRValueType gty1)
               else
@@ -1800,7 +1801,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
     | AilElabel_addressGNU sym ->
         E.return (AilElabel_addressGNU sym, GenRValueType (GenPointer no_qualifiers void))
     | AilEgcc_statement bs ss ->
-      AilTyping.well_formed_bindings loc sigm bs >>= fun () ->
+      AilTyping.well_formed_bindings loc tagDefs bs >>= fun () ->
         if sigma_fresh_bindings bs sigm then
           annotate_block loc sigm gamm bs ss >>= fun ss' ->
           match List.dest_init ss' with
@@ -1896,6 +1897,7 @@ and function_decay sigm a_expr =
 *)
 
 and perform_decays sigm ctx a_expr =
+  let tagDefs = sigm.tag_definitions in
   let is_literal = match a_expr with
     | AnnotatedExpression _ _ _ (AilEarray true _ _) ->
         true
@@ -1916,7 +1918,7 @@ and perform_decays sigm ctx a_expr =
           (* STD §6.3.2.1#2 *)
           (* performing the lvalue conversion *)
           let rvalue_ty = Ctype [] (unatomic_ ty) in
-          if AAux.is_incomplete sigm ty then
+          if AAux.is_incomplete tagDefs ty then
             (* STD §6.3.2.1#2, sentence 3 *)
             E.undef (Loc.locOf ty) Undefined.UB020_nonarray_incomplete_lvalue_conversion
           else
@@ -2006,7 +2008,7 @@ and annotate_rvalue annotate_block sigm gamm expr =
 
 and annotate_assignee annotate_block sigm gamm is_init a_ctxt loc ty1 e2 =
   annotate_rvalue annotate_block sigm gamm e2 >>= fun (e2, gty2) ->
-  well_typed_assignment sigm is_init a_ctxt loc ty1 gty2 e2 >>= fun () ->
+  well_typed_assignment sigm.tag_definitions is_init a_ctxt loc ty1 gty2 e2 >>= fun () ->
   if AilTypesAux.is_atomic ty1 && not (GenTypesAux.is_atomic gty2) then
     E.return (AnnotatedExpression (GenRValueType (GenAtomic gty2)) [] loc (AilEatomic e2))
   else
@@ -2073,9 +2075,10 @@ and annotate_arguments_aux add_casts annotate_block sigm gamm n_args n_params lo
 
 
 and annotate_definition_aux loc annotate_block sigm gamm (ty, e) =
+  let tagDefs = sigm.tag_definitions in
   E.read_implementation >>= fun (_, int_impl) ->
-  if    (AAux.is_array ty --> AAux.has_unknown_size sigm ty)
-     || (AAux.is_complete_object sigm ty --> not (AAux.is_vla ty)) then
+  if    (AAux.is_array ty --> AAux.has_unknown_size tagDefs ty)
+     || (AAux.is_complete_object tagDefs ty --> not (AAux.is_vla ty)) then
     if AAux.atomic_qualified_unqualified AAux.is_scalar ty then
       E.add "§6.7.9#11, sentence 3" >>= fun () ->
       (* NOTE: since we are not passing a `qs' with `ty' to annotate_assignee,
@@ -2210,6 +2213,7 @@ end
 
 val     annotate_statement_: Loc.t -> sigma unit -> gamma -> ctype -> statement_ unit -> E.errorM (statement_ genTypeCategory)
 let rec annotate_statement_ loc sigm gamm ty stmt =
+  let tagDefs = sigm.tag_definitions in
   let annotate_block loc  = annotate_block loc (Just ty) in
   (* the output operands of an asm are not lvalue converted (like the left operand
    * of an assignment) *)
@@ -2225,7 +2229,7 @@ let rec annotate_statement_ loc sigm gamm ty stmt =
         annotate_expression e >>= fun e' ->
         E.return (AilSexpr e')
     | AilSblock bindings ss ->
-        AilTyping.well_formed_bindings loc sigm bindings >>= fun () ->
+        AilTyping.well_formed_bindings loc tagDefs bindings >>= fun () ->
         if sigma_fresh_bindings bindings sigm then
           annotate_block loc sigm gamm bindings ss >>= fun ss' ->
           E.return (AilSblock bindings ss')
@@ -2380,14 +2384,15 @@ let annotate_block sigm gamm ty stmts =
 
 val annotate_sigma: sigma unit -> E.errorM (sigma genTypeCategory)
 let annotate_sigma sigm =
+  let tagDefs = sigm.tag_definitions in
   (* Checking that declarations are well-formed *)
   E.mapM_ (fun (ident, decl) ->
     match decl with
     | (_, _, Decl_object dur_opt _ qs ty) ->
-        AilWf.wf_lvalue sigm qs ty
+        AilWf.wf_lvalue tagDefs qs ty
     | (_, _, Decl_function hasProto ret_ty params isVariadic _(*isInline*) _(*isNoreturn*)) ->
         (* TODO?   ==> AilTyping.well_formed_bindings bs && *)
-        AilWf.wf_type sigm (Ctype [] (Function ret_ty params isVariadic))
+        AilWf.wf_type tagDefs (Ctype [] (Function ret_ty params isVariadic))
     end
   ) sigm.declarations >>= fun () ->
 
@@ -2428,11 +2433,11 @@ let annotate_sigma sigm =
 
   let check_member is_struct (ident, (_, _, qs, ty)) =
     E.add "§6.7.2.1#3" >>= fun () ->
-    if is_struct && AilTypesAux.has_flexible_array_member sigm ty then
+    if is_struct && AilTypesAux.has_flexible_array_member tagDefs ty then
       E.constraint_violation (Loc.locOf ident) StructMemberFlexibleArray
     else if AilTypesAux.is_function ty then
       E.constraint_violation (Loc.locOf ident) (StructMemberFunctionType ident)
-    else if AilTypesAux.is_incomplete sigm ty then
+    else if AilTypesAux.is_incomplete tagDefs ty then
       E.constraint_violation (Loc.locOf ident) (StructMemberIncompleteType qs ty)
     else
       E.return () in
@@ -2441,21 +2446,21 @@ let annotate_sigma sigm =
         E.mapM_ (check_member true) xs >>= fun () ->
         E.mapM_ (fun (_, (_, _, qs, ty)) ->
           (* TODO: check that it is ok to use wf_lvalue (instead of just wf_type) *)
-          AilWf.wf_lvalue sigm qs ty
+          AilWf.wf_lvalue tagDefs qs ty
         ) xs >>= fun () ->
         match flexible_opt with
           | Nothing ->
               E.return ()
           | Just (FlexibleArrayMember _ _ flex_qs flex_elem_ty) ->
-              AilWf.wf_lvalue sigm flex_qs (Ctype [] (Array flex_elem_ty Nothing))
+              AilWf.wf_lvalue tagDefs flex_qs (Ctype [] (Array flex_elem_ty Nothing))
         end
     | (_, (_, _, UnionDef xs)) ->
         E.mapM_ (check_member false) xs >>= fun () ->
         E.mapM_ (fun (_, (_, _, qs, ty)) ->
           (* TODO: check that it is ok to use wf_lvalue (instead of just wf_type) *)
-          AilWf.wf_lvalue sigm qs ty
+          AilWf.wf_lvalue tagDefs qs ty
         ) xs
-  end) sigm.tag_definitions >>= fun () ->
+  end) (Map_extra.toList tagDefs) >>= fun () ->
 
   E.return <|
     declarations= sigm.declarations;

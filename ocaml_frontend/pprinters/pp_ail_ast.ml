@@ -649,7 +649,7 @@ let dtree_of_program pp_annot (_, sigm) =
           ; Dnode (pp_decl_ctor "AilDeclarations"
                   , List.map dtree_of_declaration sigm.declarations)
           ; Dnode (pp_ctor "AilTagDefinitions"
-                  , List.map dtree_of_tag_definition sigm.tag_definitions)
+                  , List.map dtree_of_tag_definition (Pmap.bindings_list sigm.tag_definitions))
           ; Dnode (pp_ctor "AilObjectDefinitions"
                   , List.map (dtree_of_object_definition pp_annot)
                       sigm.object_definitions)

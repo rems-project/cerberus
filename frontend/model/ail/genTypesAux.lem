@@ -140,26 +140,26 @@ let rvalue_coercion gty : genType =
   else
     gty
 
-val is_pointer_to_complete_object: forall 'a. sigma 'a -> genType -> bool
-let is_pointer_to_complete_object sigm = function
+val is_pointer_to_complete_object: Ctype.tag_definitions -> genType -> bool
+let is_pointer_to_complete_object tagDefs = function
   | GenPointer _ ty ->
       if AilTypesAux.is_function ty then
         false
       else
-        AilTypesAux.is_complete sigm ty
+        AilTypesAux.is_complete tagDefs ty
   | _ ->
       false
 end
 
 val are_pointers_to_qualifiedOrUnqualified_compatible_complete_objects:
-  forall 'a. IntegerImpl.implementation -> sigma 'a -> genType -> genType -> bool
-let are_pointers_to_qualifiedOrUnqualified_compatible_complete_objects impl sigm
+  forall 'a. IntegerImpl.implementation -> Ctype.tag_definitions -> genType -> genType -> bool
+let are_pointers_to_qualifiedOrUnqualified_compatible_complete_objects impl tagDefs
   gty1 gty2
 =
   match (gty1, gty2) with
     | (GenPointer _ ref_ty1, GenPointer _ ref_ty2) ->
-           AilTypesAux.is_complete sigm ref_ty1
-        && AilTypesAux.is_complete sigm ref_ty2
+           AilTypesAux.is_complete tagDefs ref_ty1
+        && AilTypesAux.is_complete tagDefs ref_ty2
         && AilTypesAux.are_compatible impl
             (no_qualifiers, ref_ty1) (no_qualifiers, ref_ty2)
     | _ ->
@@ -375,8 +375,8 @@ let min_interpret_optionIntegerSuffix = function
 end
 
 (* STD §6.2.5#1, sentence 4 *)
-val is_complete: forall 'a. sigma 'a -> genType -> bool
-let is_complete sigm gty =
+val is_complete: Ctype.tag_definitions -> genType -> bool
+let is_complete tagDefs gty =
   match unatomic gty with
     | GenVoid ->
         (* STD §6.2.5#19 *)
@@ -403,7 +403,7 @@ let is_complete sigm gty =
         true
       (* STD §6.2.5#22, sentence 3-4 *)
     | GenStruct sym ->
-        match List.lookup sym sigm.tag_definitions with
+        match Map.lookup sym tagDefs with
           | Just (_, _, StructDef _ _) ->
               (* TODO[note]: as far as I can tell, a struct with a flexible array member
                               is still a complete type *)
@@ -415,7 +415,7 @@ let is_complete sigm gty =
         end
       (* STD §6.2.5#22, sentence 3-4 *)
     | GenUnion sym ->
-        match List.lookup sym sigm.tag_definitions with
+        match Map.lookup sym tagDefs with
           | Just (_, _, UnionDef _) ->
               true
           | _ ->
@@ -425,9 +425,9 @@ let is_complete sigm gty =
         true
 end
 
-val is_incomplete: forall 'a. sigma 'a -> genType -> bool
-let is_incomplete sigm gty =
-  not (is_complete sigm gty)
+val is_incomplete: Ctype.tag_definitions -> genType -> bool
+let is_incomplete tagDefs gty =
+  not (is_complete tagDefs gty)
 
 val annotations: forall 'a. expression 'a -> (list Annot.annot * 'a)
 let annotations (AnnotatedExpression gtc annots _ _) = (annots, gtc)

@@ -309,9 +309,6 @@ type sigma_function_definition 'a =
 type sigma_static_assertion 'a =
   expression 'a * stringLiteral
 
-type sigma_tag_definition =
-  Symbol.sym * (Loc.t * Annot.attributes * tag_definition)
-
 type sigma_extern_id = Symbol.sym * id_kind
 
 type sigma_cn_function = Cn.cn_function Symbol.sym Ctype.ctype
@@ -332,7 +329,7 @@ type sigma 'a = <|
   (* the list of identifiers are the parameter names used in the body *)
   function_definitions: list (sigma_function_definition 'a);
   static_assertions: list (sigma_static_assertion 'a);
-  tag_definitions: list sigma_tag_definition;
+  tag_definitions: Ctype.tag_definitions;
   extern_idmap: map Symbol.identifier sigma_extern_id;
   typedef_attributes: map Symbol.sym Annot.attributes;
   loop_attributes: Annot.loop_attributes;
@@ -349,7 +346,7 @@ let empty_sigma : sigma 'a = <|
   object_definitions = [];
   function_definitions = [];
   static_assertions = [];
-  tag_definitions = [];
+  tag_definitions = Map.empty;
   extern_idmap = Map.empty;
   typedef_attributes = Map.empty;
   loop_attributes = Map.empty;

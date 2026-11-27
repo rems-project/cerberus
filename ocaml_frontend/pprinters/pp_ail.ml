@@ -892,7 +892,7 @@ let pp_program_aux pp_annot (startup, sigm) =
   end ^^
   
   (* Tag declarations *)
-  begin match sigm.tag_definitions with
+  begin match Pmap.bindings_list sigm.tag_definitions with
     | [] ->
         P.empty
     | xs ->
