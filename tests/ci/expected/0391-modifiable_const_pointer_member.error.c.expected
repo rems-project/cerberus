@@ -1,0 +1,5 @@
+ci/0391-modifiable_const_pointer_member.error.c:5:3: error: constraint violation: expression is not assignable
+  x = y; // the member p is const-qualified
+  ~ ^
+§6.5.16#2: 
+2   An assignment operator shall have a modifiable lvalue as its left operand.

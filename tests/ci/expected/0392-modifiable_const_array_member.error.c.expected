@@ -1,0 +1,5 @@
+ci/0392-modifiable_const_array_member.error.c:5:3: error: constraint violation: expression is not assignable
+  x = y; // the elements of arr are const-qualified
+  ~ ^
+§6.5.16#2: 
+2   An assignment operator shall have a modifiable lvalue as its left operand.

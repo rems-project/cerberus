@@ -1,0 +1,5 @@
+ci/0389-modifiable_const_member_nested.error.c:6:3: error: constraint violation: expression is not assignable
+  x = y; // const-qualified member of an element of a member
+  ~ ^
+§6.5.16#2: 
+2   An assignment operator shall have a modifiable lvalue as its left operand.

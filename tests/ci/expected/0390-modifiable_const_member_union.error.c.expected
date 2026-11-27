@@ -1,0 +1,5 @@
+ci/0390-modifiable_const_member_union.error.c:7:3: error: constraint violation: expression is not assignable
+  x = y; // not a modifiable lvalue: x has a const-qualified member
+  ~ ^
+§6.5.16#2: 
+2   An assignment operator shall have a modifiable lvalue as its left operand.

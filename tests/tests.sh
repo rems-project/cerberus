@@ -250,6 +250,13 @@ citests=(
   0385-main_qualified_params.c
   0386-main_number_of_params.undef.c
   0387-main_variadic.undef.c
+  0388-modifiable_const_member.error.c
+  0389-modifiable_const_member_nested.error.c
+  0390-modifiable_const_member_union.error.c
+  0391-modifiable_const_pointer_member.error.c
+  0392-modifiable_const_array_member.error.c
+  0393-modifiable_const_flexible_member.error.c
+  0394-modifiable_ok.c
 )
 
 # TESTS THAT ARE KNOW TO FAIL (for example .error test for which we need to improve the message)

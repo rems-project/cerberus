@@ -785,18 +785,52 @@ let corresponding_real_type (Ctype _ ty as cty) =
     Nothing
 
 
-(* assuming [ty] is an lvalue type, [modifiable ty] is true iff
-   [ty] is modifiable lvalue type (see §6.3.2.1#1, sentence 3) *)
+(* This performs the (recursive) checks for aggregate and union types
+ * from §6.3.2.1#1, sentence 3 *)
+(* NOTE: the qualifiers of an array member are those of its elements. *)
+val     has_const_member: Ctype.tag_definitions -> ctype -> bool
+let rec has_const_member tagDefs (Ctype _ ty_) =
+  let is_const_member (_, (_, _, membr_qs, membr_ty)) =
+    membr_qs.const || has_const_member tagDefs membr_ty in
+  match ty_ with
+    | Array elem_ty _ ->
+        has_const_member tagDefs elem_ty
+    | Atomic atom_ty ->
+        has_const_member tagDefs atom_ty
+    | Struct tag_sym ->
+        match Map.lookup tag_sym tagDefs with
+          | Just (_, _, StructDef xs flexible_opt) ->
+              List.any is_const_member xs ||
+              match flexible_opt with
+                | Just (FlexibleArrayMember _ _ flex_qs flex_elem_ty) ->
+                    flex_qs.const || has_const_member tagDefs flex_elem_ty
+                | Nothing ->
+                    false
+              end
+          | _ ->
+              (* incomplete type: no member is known *)
+              false
+        end
+    | Union tag_sym ->
+        match Map.lookup tag_sym tagDefs with
+          | Just (_, _, UnionDef xs) ->
+              List.any is_const_member xs
+          | _ ->
+              (* incomplete type: no member is known *)
+              false
+        end
+    | _ ->
+        false
+  end
 
-(*
-A modifiable lvalue is an lvalue that does not have array type, does not have an incomplete type, does not have a const- qualified type, and if it is a structure or union, does not have any member (including, recursively, any member or element of all contained aggregates or unions) with a const- qualified type.
-*)
+(* STD §6.3.2.1#1, sentence 3 *)
 val modifiable: Ctype.tag_definitions -> qualifiers -> ctype -> bool
 let modifiable tagDefs qs ty =
   not (is_array ty) &&
   not (qs.const) &&
   is_object ty &&
-  not (is_incomplete tagDefs ty)
+  not (is_incomplete tagDefs ty) &&
+  not (has_const_member tagDefs ty)
 
 val is_real: ctype -> bool
 let is_real (Ctype _ ty) =
