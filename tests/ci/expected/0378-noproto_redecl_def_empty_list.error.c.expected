@@ -1,0 +1,6 @@
+ci/0378-noproto_redecl_def_empty_list.error.c:2:5: error: constraint violation: multiple declarations in the same scope with incompatible types
+int f(int x); // the definition has no parameters (§6.7.6.3#15)
+    ^ 
+§6.7#4: 
+4   All declarations in the same scope that refer to the same object or function shall specify
+    compatible types.

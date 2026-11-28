@@ -272,6 +272,31 @@ val translate_function_designator:
   A.expression GenTypes.genTypeCategory ->
   E.elabM (C.expr unit)
 let translate_function_designator translate_expr stdlib (A.AnnotatedExpression _ _ _ expr as a_expr) =
+  match expr with
+    | A.AilEunary A.Indirection e ->
+        E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_pointer) >>= fun fun_wrp ->
+        translate_expr e                                    >>= fun core_e  ->
+        E.return (Caux.mk_sseq_e fun_wrp.E.sym_pat core_e (Caux.mk_pure_e fun_wrp.E.sym_pe))
+    | A.AilEident fid ->
+        let fid_pe = match fid with
+          | Symbol.Symbol _ _ (Symbol.SD_Id str) ->
+              match Map.lookup str stdlib.ailnames with
+                | Just sym ->
+                    Caux.mk_value_pe (Core.Vloaded (C.LVspecified (Core.OVpointer (Mem.fun_ptrval sym))))
+                | Nothing ->
+                    Caux.mk_value_pe (Core.Vloaded (C.LVspecified (Core.OVpointer (Mem.fun_ptrval fid))))
+              end
+          | _ ->
+              Caux.mk_value_pe (Core.Vloaded (C.LVspecified (Core.OVpointer (Mem.fun_ptrval fid))))
+        end in
+        E.return (Caux.mk_pure_e fid_pe)
+    | (*BISECT-IGNORE*) _ ->
+        Utils.error (
+          "[Translation.translate_function_designator] wildcard case ==> " ^
+          Pp.stringFromAil_expression a_expr
+        )
+  end
+(*
   E.read_config >>= fun conf ->
   E.read_implementation >>= fun impls ->
   let ctype_of = ctype_of conf impls in
@@ -300,6 +325,7 @@ let translate_function_designator translate_expr stdlib (A.AnnotatedExpression _
           Pp.stringFromAil_expression a_expr ^ " and type= " ^ Pp.stringFromCtype_human Ctype.no_qualifiers ty
         )
   end
+*)
 
 
 (* STD §6.5.5 Multiplicative operators *)
@@ -933,6 +959,7 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
   (* TODO: is_used_pe is commented out because it requires some changes to CN to support it.
       But as a result currently a non-void function missing a return statement is deemed UB even when
       the value of the function call is NOT used by the caller. (which is explicitly excluded from the UB by the STD) *)
+  (* TODO: when is_used_pe is uncommented, add a counterpart to translate_function_call_no_prototype *)
   (* let is_used_pe = Caux.mk_boolean_pe is_used in *)
   let (expect_ret_ty, expect_params, expect_is_variadic) =
     match ctype_of e with
@@ -950,14 +977,12 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
     end in
   E.read_config >>= fun conf ->
   E.read_implementation >>= fun (impl, int_impl) ->
-  (* TODO: This is ignoring has_proto, §6.5.2.2#6 is not being considered! *)
   (* STD §6.5.2.2 *)
   E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_pointer) >>= fun fun_wrp         ->
   E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_pointer) >>= fun call_wrp        ->
   E.wrapped_fresh_symbol C.BTy_ctype                  >>= fun ret_wrp         ->
   E.wrapped_fresh_symbol (C.BTy_list C.BTy_ctype)     >>= fun params_wrp      ->
   E.wrapped_fresh_symbol C.BTy_boolean                >>= fun is_variadic_wrp ->
-  E.wrapped_fresh_symbol C.BTy_boolean                >>= fun has_proto_wrp   ->
   (* elaborate the expression that denotes the called function *)
   translate_expr e >>= fun core_e ->
   (* symbolic names for the arguments temporary objects *)
@@ -1101,7 +1126,7 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
     (Caux.mk_sseq_e
       (Caux.mk_tuple_pat begin
         (Caux.mk_tuple_pat  [ call_wrp.E.sym_pat
-                            ; Caux.mk_tuple_pat [ret_wrp.E.sym_pat; params_wrp.E.sym_pat; is_variadic_wrp.E.sym_pat; has_proto_wrp.E.sym_pat]])
+                            ; Caux.mk_tuple_pat [ret_wrp.E.sym_pat; params_wrp.E.sym_pat; is_variadic_wrp.E.sym_pat; Caux.mk_empty_pat C.BTy_boolean]])
           :: (List.reverse rev_arg_sym_pats)
       end)
       begin
@@ -1115,12 +1140,12 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
       end
 begin if expect_is_variadic then
       (* check number of parameters *)
-      (Caux.mk_if_e_ []
+      (Caux.mk_if_e
         (Caux.mk_not_pe (Caux.mk_op_pe C.OpLe (stdlib.mkcall_params_length params_wrp.E.sym_pe)
                                               (Caux.mk_integer_pe (integerFromNat n_args))))
         (Caux.mk_pure_e (Caux.mk_std_undef_pe loc "§6.5.2.2#6, sentence 3" Undefined.UB038_number_of_args))
         (* check if function types are compatible *)
-        (Caux.mk_if_e_ []
+        (Caux.mk_if_e
           (Caux.mk_op_pe C.OpOr (Caux.mk_not_pe is_variadic_wrp.E.sym_pe)
                           (Caux.mk_not_pe (Caux.mk_are_compatible (Caux.mk_ail_ctype_pe expect_ret_ty) ret_wrp.E.sym_pe)))
           (Caux.mk_pure_e (Caux.mk_std_undef_pe loc "§6.5.2.2#9" Undefined.UB041_function_not_compatible))
@@ -1192,12 +1217,12 @@ end
       )
 else
       (* check number of parameters *)
-      (Caux.mk_if_e_ []
+      (Caux.mk_if_e
         (Caux.mk_not_pe (Caux.mk_op_pe C.OpEq (stdlib.mkcall_params_length params_wrp.E.sym_pe)
                                               (Caux.mk_integer_pe (integerFromNat n_args))))
         (Caux.mk_pure_e (Caux.mk_std_undef_pe loc "§6.5.2.2#6, sentence 3" Undefined.UB038_number_of_args))
         (* check if function types are compatible *)
-        (Caux.mk_if_e_ []
+        (Caux.mk_if_e
           (Caux.mk_op_pe C.OpOr is_variadic_wrp.E.sym_pe
                           (Caux.mk_not_pe (Caux.mk_are_compatible (Caux.mk_ail_ctype_pe expect_ret_ty) ret_wrp.E.sym_pe)))
           (Caux.mk_pure_e (Caux.mk_std_undef_pe loc "§6.5.2.2#9" Undefined.UB041_function_not_compatible))
@@ -1240,6 +1265,169 @@ end
 end
     )
   end
+
+(* STD §6.5.2.2#6: function call where the expression that denotes the called function has
+ * a type that does not include a prototype (the case with no arguments is directly dealt
+ * with by translate_expression).
+ *
+ * TODO: the check of an argument against a function defined WITHOUT a prototype
+ * (UB040, §6.5.2.2#6, sentence 5) is not the one of the standard: we compare the promoted
+ * type of the argument with the type of the parameter, when it should be with the
+ * PROMOTED type of the parameter, and with the two exceptions of that sentence (signed vs
+ * corresponding unsigned integer type when the value is representable in both; pointers
+ * to qualified or unqualified versions of a character type or void).
+ * This is currently not observable: definitions with a non-empty identifier list are
+ * rejected by the parser, so a function defined without a prototype has no parameters,
+ * and with at least one argument the check on the number of arguments (UB038) fails
+ * first. This needs fixing if K&R-style definitions become supported. *)
+val translate_function_call_no_prototype:
+  Loc.t ->
+  list Annot.annot ->
+  (A.expression GenTypes.genTypeCategory -> E.elabM (C.expr unit)) ->
+  translation_stdlib ->
+  A.expression GenTypes.genTypeCategory ->
+  list (A.expression GenTypes.genTypeCategory) ->
+  E.elabM (C.expr unit)
+let translate_function_call_no_prototype loc annots translate_expr stdlib e es =
+  E.read_config >>= fun conf ->
+  E.read_implementation >>= fun ((_, int_impl) as impls) ->
+  let ctype_of = ctype_of conf impls in
+  let expect_ret_ty =
+    match ctype_of e with
+      | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.FunctionNoParams (_, ret_ty)))) ->
+          ret_ty
+      | (*BISECT-IGNORE*) _ ->
+          illTypedAil loc "AilEcall (no prototype)"
+    end in
+  E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_pointer) >>= fun fun_wrp         ->
+  E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_pointer) >>= fun call_wrp        ->
+  E.wrapped_fresh_symbol C.BTy_ctype                  >>= fun ret_wrp         ->
+  E.wrapped_fresh_symbol (C.BTy_list C.BTy_ctype)     >>= fun params_wrp      ->
+  E.wrapped_fresh_symbol C.BTy_boolean                >>= fun is_variadic_wrp ->
+  E.wrapped_fresh_symbol C.BTy_boolean                >>= fun has_proto_wrp   ->
+  (* elaborate the expression that denotes the called function *)
+  translate_expr e >>= fun core_e ->
+  let n_args = List.length es in
+  (* symbolic names for the arguments temporary objects *)
+  let arg_ptr_syms = mapi (fun i arg_e -> Symbol.fresh_funarg (locOf arg_e) i) es in
+  let arg_ptr_sym_pats =
+    List.map (fun sym -> Caux.mk_sym_pat sym (C.BTy_object C.OTy_pointer)) arg_ptr_syms in
+  let arg_ptr_sym_pes = List.map Caux.mk_sym_pe arg_ptr_syms in
+  (* elaborate each argument *)
+  E.foldlM (fun (n, rev_arg_sym_pats, rev_core_arg_es, rev_args_info) arg_e ->
+    let arg_ty = ctype_of arg_e in
+    E.wrapped_fresh_symbol (C.BTy_loaded (force_core_object_type_of_ctype arg_ty))
+      >>= fun arg_wrp ->
+    E.wrapped_fresh_symbol C.BTy_ctype >>= fun param_ty_wrp ->
+    translate_expr arg_e >>= fun core_arg_e ->
+    (* STD §6.5.2.2#6, sentence 1: default argument promotions *)
+    let prom_ty = AilTypesAux.default_argument_promotion int_impl arg_ty in
+    let prom_ty_pe = Caux.mk_ail_ctype_pe prom_ty in
+    let prom_value =
+      if AilTypesAux.is_integer arg_ty then
+        stdlib.mkcall_conv_loaded_int prom_ty arg_wrp.E.sym_pe
+      else if AilTypesAux.is_floating arg_ty then
+        (* TODO: when floating types are fixed, this case may require a float to double
+         * conversion *)
+        arg_wrp.E.sym_pe
+      else
+        (* default argument promotions only change arithmetic types *)
+        arg_wrp.E.sym_pe in
+    (* the promoted value, if its type is compatible with the type of the parameter *)
+    let checked_value =
+      Caux.mk_let_pe param_ty_wrp.E.sym_pat
+        (stdlib.mkcall_params_nth params_wrp.E.sym_pe (Caux.mk_integer_pe n))
+        (* NOTE: written so that each conditional has the promoted value in one of its
+           branches (the Core typechecker cannot infer the type of a conditional whose
+           two branches are undef()) *)
+        (let is_compatible_pe = Caux.mk_are_compatible prom_ty_pe param_ty_wrp.E.sym_pe in
+        Caux.mk_if_pe
+          (Caux.mk_op_pe C.OpAnd has_proto_wrp.E.sym_pe (Caux.mk_not_pe is_compatible_pe))
+          (Caux.mk_std_undef_pe loc "§6.5.2.2#6, sentence 4"
+            Undefined.UB039_args_incompatible_with_prototype)
+          (Caux.mk_if_pe
+            (Caux.mk_not_pe is_compatible_pe)
+            (Caux.mk_std_undef_pe loc "§6.5.2.2#6, sentence 5"
+              Undefined.UB040_args_incompatible_with_params)
+            prom_value)) in
+    E.return ( n+1
+             , arg_wrp.E.sym_pat :: rev_arg_sym_pats
+             , core_arg_e :: rev_core_arg_es
+             , (prom_ty, prom_ty_pe, checked_value) :: rev_args_info )
+  ) (0, [], [], []) es >>= fun (_, rev_arg_sym_pats, rev_core_arg_es, rev_args_info) ->
+  let args_info = List.reverse rev_args_info in
+  (* function call result *)
+  let call_bTy =
+    maybe C.BTy_unit C.BTy_loaded (Caux.core_object_type_of_ctype expect_ret_ty) in
+  E.wrapped_fresh_symbol call_bTy >>= fun call_ret_wrp ->
+  let killall_pat =
+    if n_args < 2 then
+      Caux.mk_empty_pat C.BTy_unit
+    else
+      Caux.mk_empty_pat (C.BTy_tuple (List.replicate n_args C.BTy_unit)) in
+  let do_call =
+    match conf.Config.calling_convention with
+      | Config.Inner_arg_callconv ->
+          Caux.mk_ccall_e_ annots (Caux.mk_ail_ctype_pe (ctype_of e)) call_wrp.E.sym_pe
+            (List.map (fun (_, _, checked_value) -> checked_value) args_info)
+      | Config.Normal_callconv ->
+          Caux.mk_sseqs
+            (* create the temporary objects *)
+            (List.zip arg_ptr_sym_pats
+              (List.map (fun (_, prom_ty_pe, checked_value) ->
+                Caux.add_std "§6.5.2.2#6, sentence 1" begin
+                  stdlib.mkproc_create_and_store prom_ty_pe checked_value
+                end
+              ) args_info))
+            (Caux.mk_sseq_e call_ret_wrp.E.sym_pat
+              (* do the function call *)
+              (Caux.mk_ccall_e_ annots (Caux.mk_ail_ctype_pe (ctype_of e))
+                call_wrp.E.sym_pe arg_ptr_sym_pes)
+              (Caux.mk_sseq_e killall_pat
+                (* kill temporary objects *)
+                (Caux.mk_unseq (List.map (fun (sym, (prom_ty, _, _)) ->
+                  Caux.pkill loc (C.Kstatic prom_ty) (Caux.mk_sym_pe sym)
+                ) (List.zip arg_ptr_syms args_info)))
+                (* return function call result *)
+                (Caux.mk_pure_e call_ret_wrp.E.sym_pe)))
+    end in
+  E.return begin
+    Caux.add_std "§6.5.2.2#10, sentence 1"
+    (Caux.mk_sseq_e
+      (Caux.mk_tuple_pat begin
+        (Caux.mk_tuple_pat  [ call_wrp.E.sym_pat
+                            ; Caux.mk_tuple_pat [ ret_wrp.E.sym_pat
+                                                ; params_wrp.E.sym_pat
+                                                ; is_variadic_wrp.E.sym_pat
+                                                ; has_proto_wrp.E.sym_pat ] ])
+          :: (List.reverse rev_arg_sym_pats)
+      end)
+      begin
+        Caux.add_std "§6.5.2.2#4, sentence 2" begin
+          Caux.mk_unseq_e begin
+            (Caux.mk_sseq_e fun_wrp.E.sym_pat core_e
+              (Caux.mk_pure_e (Caux.mk_pair_pe fun_wrp.E.sym_pe
+                (Caux.mk_cfunction_pe fun_wrp.E.sym_pe))))
+            :: (List.reverse rev_core_arg_es)
+          end
+        end
+      end
+      (* number of arguments *)
+      (Caux.mk_if_e
+        (Caux.mk_not_pe (Caux.mk_op_pe C.OpEq (stdlib.mkcall_params_length params_wrp.E.sym_pe)
+                                              (Caux.mk_integer_pe (integerFromNat n_args))))
+        (Caux.mk_pure_e (Caux.mk_std_undef_pe loc "§6.5.2.2#6, sentence 3" Undefined.UB038_number_of_args))
+        (* defined with a prototype that ends with an ellipsis *)
+        (Caux.mk_if_e
+          (Caux.mk_op_pe C.OpAnd has_proto_wrp.E.sym_pe is_variadic_wrp.E.sym_pe)
+          (Caux.mk_pure_e (Caux.mk_std_undef_pe loc "§6.5.2.2#6, sentence 4" Undefined.UB039_args_incompatible_with_prototype))
+          (* return types *)
+          (Caux.mk_if_e
+            (Caux.mk_not_pe (Caux.mk_are_compatible (Caux.mk_ail_ctype_pe expect_ret_ty) ret_wrp.E.sym_pe))
+            (Caux.mk_pure_e (Caux.mk_std_undef_pe loc "§6.5.2.2#9" Undefined.UB041_function_not_compatible))
+            do_call))))
+  end
+
 
 type atomic_explicit =
   | AtomicStoreExplicit
@@ -2769,7 +2957,12 @@ end
           end
       
       | A.AilEcall e es ->
-          translate_function_call loc std_annots is_used self stdlib e es
+          match ctype_of e with
+            | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.FunctionNoParams _))) ->
+                translate_function_call_no_prototype loc std_annots self stdlib e es
+            | _ ->
+                translate_function_call loc std_annots is_used self stdlib e es
+          end
       
       | A.AilEassert e ->
           let oTy = force_core_object_type_of_ctype (ctype_of e) in
@@ -4479,7 +4672,15 @@ let translate_program stdlib (startup_sym_opt, sigm) =
                   , facc, finfoacc )
           end
       
-      | A.Decl_function has_proto (_, return_ty) params is_variadic is_inline is_Noreturn ->
+      | A.Decl_function fdecl ->
+          let (_, return_ty) = fdecl.A.fdecl_return in
+          let is_Noreturn = fdecl.A.fdecl_is_Noreturn in
+          let (params, is_variadic, has_proto) =
+            match fdecl.A.fdecl_params with
+              | A.FunParams_prototype params is_variadic -> (params, is_variadic, true)
+              | A.FunParams_no_prototype params -> (params, false, false)
+              | A.FunParams_no_information -> ([], false, false)
+            end in
           let is_using_inner_arg_temps =
             (* NOTE: we exclude main because the driver allocates the objects for argc and argvs *)
             (* with this switch the argument temporary objects are allocated in the function *)

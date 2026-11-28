@@ -637,6 +637,24 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
               let ub = Undefined.UB_CERB003_invalid_function_pointer in
               let case_funptrval = function
                 | Just sym ->
+                    (* NOTE: with several translation units, the function may be defined in
+                       another one. STD §6.5.2.2#6 and #9 are about how the function is
+                       defined, so we want the information of the definition. We only use
+                       it when the current translation unit declares the function without a
+                       prototype (its own entry then says nothing about the parameters).
+                       TODO: when it has a prototype we keep using its own entry, because
+                       the types of the definition cannot be compared with the ones of
+                       another translation unit: AilTypesAux.are_compatible compares the
+                       tags of structure and union types as symbols, which differ between
+                       translation units (STD §6.2.7#1 is not implemented). As a result an
+                       incompatible definition in another translation unit is not detected
+                       (STD §6.2.7#2), and for the case handled here a parameter whose type
+                       involves a tag is (wrongly) found incompatible. *)
+                    let sym =
+                      match (Map.lookup sym file.funinfo, Map.lookup sym core_extern) with
+                        | (Just (_, _, _, _, _, false), Just sym') -> sym'
+                        | _                                        -> sym
+                      end in
                     match Map.lookup sym file.funinfo with
                       | Just (_, _, ret, params, is_variadic, has_proto) ->
                           EU.return (PEval (Vtuple

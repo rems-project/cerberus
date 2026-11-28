@@ -246,10 +246,11 @@ type state = <|
   impl: Implementation.implementation;
   
   (* return type; parameters types; is_variadic; is_inline; is_Noreturn *)
-  (* the first boolean records whether the function has a prototype *)
+  (* the first boolean records whether the function is (so far) defined with an empty
+     identifier list (`T f() { ... }`, following §6.7.6.3#14 and #15) *)
   (* the boolean in the parameters list tells whether there was a register storage-class *)
   function_declarations: map Symbol.sym (
-    (*hasProto*)bool * Loc.t * Annot.attributes *
+    (*is_empty_def*)bool * Loc.t * Annot.attributes *
     ( (Ctype.qualifiers * Ctype.ctype)                     (* qualifier and return type *)
     * maybe (list (Ctype.qualifiers * Ctype.ctype * bool)) (* Nothing if there was no parameter type list,
                                                                 the boolean is the isRegister flag *)
@@ -2087,6 +2088,25 @@ let is_function_designator sym =
     Map.member sym st.function_declarations
   )
 
+(* Returns a FunctionNoParams type if none of the declarations of the function seen so far
+ * has a parameter type list: at this point of the translation unit the type of the
+ * function has no prototype (STD §6.2.7#4: the type of the identifier becomes the
+ * composite type at each later declaration).
+ *
+ * TODO: the declarations of the function are not kept per scope, so a prototype declared
+ * in a block that is no longer in scope is (wrongly) still taken into account. *)
+val function_type_if_without_prototype:
+  Symbol.sym -> desugM (maybe Ctype.ctype)
+let function_type_if_without_prototype sym =
+  read_inner (fun st ->
+    match Map.lookup sym st.function_declarations with
+      | Just (_, _, _, (ret_qs_ty, Nothing, _, _, _)) ->
+          Just (Ctype.Ctype [] (Ctype.FunctionNoParams ret_qs_ty))
+      | _ ->
+          Nothing
+    end
+  )
+
 val function_is_defined: Symbol.sym -> desugM bool
 let function_is_defined sym =
   read_inner (fun st ->
@@ -2095,8 +2115,21 @@ let function_is_defined sym =
 
 
 val register_function_declaration:
-  Loc.t -> Annot.attributes -> Symbol.sym -> bool -> ((Ctype.qualifiers * Ctype.ctype) * maybe (list (Ctype.qualifiers * Ctype.ctype * bool)) * bool * bool * bool) -> desugM unit
-let register_function_declaration loc attrs sym is_proto decl =
+  Loc.t ->
+  Annot.attributes ->
+  Symbol.sym ->
+  bool ->
+  ( (Ctype.qualifiers * Ctype.ctype)
+  * maybe (list (Ctype.qualifiers * Ctype.ctype * bool))
+  * bool
+  * bool
+  * bool ) ->
+  desugM unit
+let register_function_declaration loc attrs sym is_definition decl =
+  let is_empty_def =
+    (* whether the function being defined with an empty identifier list *)
+    let (_, params_opt, _, _, _) = decl in
+    is_definition && Maybe.isNothing params_opt in
   (* DEBUG *)
   let string_of_decl ((ret_qs, ret_ty), params_opt, isVariadic, _, _) =
     let fun_ty = match params_opt with
@@ -2108,60 +2141,41 @@ let register_function_declaration loc attrs sym is_proto decl =
     Pp.stringFromCtype_human Ctype.no_qualifiers fun_ty ^
     (if Maybe.isNothing params_opt && isVariadic then " WARNING: isVariadic when NOPARAMS" else "")
   in
-(*
-    Pp.stringFromCtype_human ret_qs ret_ty ^ "(" ^ stringFromList (
-      fun (qs, ty, isRegister) ->
-        (if isRegister then "register " else "") ^ Pp.stringFromCtype_human qs ty
-    ) params ^ ")" in
-*)
-  
-read_inner (fun st ->
+  read_inner (fun st ->
     Map.lookup sym st.function_declarations
   ) >>= function
-    | Just (prev_has_proto, prev_loc, prev_attrs, prev_decl) ->
+    | Just (prev_is_empty_def, prev_loc, prev_attrs, prev_decl) ->
         get_impl >>= fun impl ->
-        match make_composite_fdecl (Implementation.integerImpl impl) prev_decl decl with
+        match
+          make_composite_fdecl (Implementation.integerImpl impl)
+            (prev_is_empty_def, prev_decl) (is_empty_def, decl)
+        with
           | Nothing ->
-              (* TODO: check that we are indeed only dealing with same scope redefinition here *)
+              (* TODO: check that we are indeed only dealing with same scope
+               * redefinition here *)
               constraint_violation loc Constraint.SameScopeIncompatibleDeclarations
           | Just decl' ->
-              (* NOTE: we concat the attributes from the previous declartion with the new ones *)
-              (* TODO: is it right to only use prev_has_proto? *)
-              let () = Debug.print_debug 2 [] (fun () -> "[register_function_declaration] - had prev, valid composite") in
+              (* NOTE: we concat the attributes from the previous declaration with the
+               * new ones *)
+              let () = Debug.print_debug 2 [] (fun () ->
+                "[register_function_declaration] - had prev, valid composite"
+              ) in
               update_inner (fun st ->
-                <| st with function_declarations= Map.insert sym (prev_has_proto, prev_loc, Annot.combine_attributes prev_attrs attrs, decl') st.function_declarations |>
+                <| st with function_declarations=
+                  Map.insert sym
+                    ( prev_is_empty_def || is_empty_def
+                    , prev_loc
+                    , Annot.combine_attributes prev_attrs attrs
+                    , decl' ) st.function_declarations |>
               )
         end
-(*
-        if decl <> prev_decl then
-          let () = Debug.print_debug 0 [] (fun () ->
-            "decl: " ^ string_of_decl decl ^ "\n" ^
-            "prev_decl: " ^ string_of_decl prev_decl
-          ) in
-          match make_composite_fdecl prev_decl decl with
-            | Nothing ->
-                (* TODO: check that we are indeed only dealing with same scope redefinition here *)
-                constraint_violation loc Constraint.SameScopeIncompatibleDeclarations
-            | Just decl' ->
-                (* NOTE: we concat the attributes from the previous declartion with the new ones *)
-                (* TODO: is it right to only use prev_has_proto? *)
-                update_inner (fun st ->
-                  <| st with function_declarations= Map.insert sym (prev_has_proto, prev_loc, Annot.combine_attributes prev_attrs attrs, decl') st.function_declarations |>
-                )
-          end
-        else
-          let () = Debug.print_debug 2 [] (fun () -> "HELLO: decl == prev_decl") in
-          (* NOTE: we concat the attributes from the previous declartion with the new ones *)
-          update_inner (fun st ->
-            <| st with function_declarations= Map.insert sym (prev_has_proto, prev_loc, Annot.combine_attributes prev_attrs attrs, prev_decl) st.function_declarations |>
-          )
-*)
     | Nothing ->
         update_inner (fun st ->
           let () = Debug.print_debug 2 [Debug.DB_desugaring] (fun () ->
-            "registering function declaration of '" ^ show sym ^ (if is_proto then "' with PROTOTYPE" else "'") ^ " with decl= " ^
+            "registering function declaration of '" ^ show sym ^ "' with decl= " ^
            string_of_decl decl) in
-          <| st with function_declarations= Map.insert sym (is_proto, loc, attrs, decl) st.function_declarations |>
+          <| st with function_declarations=
+              Map.insert sym (is_empty_def, loc, attrs, decl) st.function_declarations |>
         )
   end
 
@@ -2495,6 +2509,42 @@ let inline is_incomplete = cabs_to_ail_effect_is_incomplete
 
 
 
+(* Builds the Ail declaration of a function from what the desugaring has
+   accumulated about it: [params_opt] is the composite of all its declarations
+   (Nothing when none of them has a parameter type list), and [is_defined]
+   says whether the translation unit has a definition for it. *)
+val mk_function_declaration:
+  bool ->
+  ( (Ctype.qualifiers * Ctype.ctype)
+  * maybe (list (Ctype.qualifiers * Ctype.ctype * bool))
+  * bool
+  * bool
+  * bool) ->
+  A.declaration
+let mk_function_declaration is_defined
+  (ret_qs_ty, params_opt, is_variadic, is_inline, is_Noreturn)
+=
+  let params =
+    match params_opt with
+      | Just params ->
+          A.FunParams_prototype params is_variadic
+      | Nothing ->
+          if is_defined then
+            (* NOTE: the definition has `()`: an empty identifier list
+               (§6.7.6.3#14, sentence 2). Non-empty identifier lists are
+               rejected by the parser. *)
+            A.FunParams_no_prototype []
+          else
+            (* (§6.7.6.3#14, sentence 3) *)
+            A.FunParams_no_information
+    end in
+  A.Decl_function <|
+    A.fdecl_return= ret_qs_ty;
+    A.fdecl_params= params;
+    A.fdecl_is_inline= is_inline;
+    A.fdecl_is_Noreturn= is_Noreturn;
+  |>
+
 
 
 (* TODO: ... *)
@@ -2516,15 +2566,10 @@ let extract_program startup_str =
     map_union
       begin map_union
         begin
-          Map.map (fun (hasProto, loc, attrs, (ret_qs_ty, params_opt, isVariadic, isInline, isNoreturn)) ->
-            let () = Debug.print_debug 2 [] (fun () ->
-              "KKK: check + find STD quote"
-            ) in
-            let params = match params_opt with
-              | Nothing -> []
-              | Just z  -> z
-            end in
-            (loc, attrs, A.Decl_function hasProto ret_qs_ty params isVariadic isInline isNoreturn)
+          Map.mapi (fun sym (_ (*is_empty_def*), loc, attrs, fdecl) ->
+            (loc
+            , attrs
+            , mk_function_declaration (Map.member sym st.function_definitions) fdecl )
           ) st.function_declarations
         end
         begin
@@ -2629,8 +2674,11 @@ let extract_program startup_str =
       | Just Linkage_external ->
           if kind = Kind_ordinary OK_function && not (Map.member sym st.function_definitions) then
             match List.lookup sym decls with
-              | Just (loc, _, A.Decl_function _ _ _ _ true(* is_inline *) _) ->
-                  undef loc Undefined.UB070_inline_not_defined
+              | Just (loc, _, A.Decl_function fdecl) ->
+                  if fdecl.A.fdecl_is_inline then
+                    undef loc Undefined.UB070_inline_not_defined
+                  else
+                    return ()
               | _ ->
                   return ()
             end
@@ -2697,16 +2745,10 @@ let get_sigma_sofar =
     let decls = Map_extra.toList (
       map_union
         begin
-          Map.map (fun (hasProto, loc, attrs, (ty, params_opt, isVariadic, isInline, isNoreturn)) ->
-            let () = Debug.print_debug 2 [] (fun () ->
-              "KKK: check + find STD quote"
-            ) in
-            (* TODO: is it correct "complete" the params like that ? *)
-            let params = match params_opt with
-              | Nothing -> []
-              | Just z  -> z
-            end in
-            (loc, attrs, A.Decl_function hasProto ty params isVariadic isInline isNoreturn)
+          Map.mapi (fun sym (_ (* is_empty_def *), loc, attrs, fdecl) ->
+            ( loc
+            , attrs
+            , mk_function_declaration (Map.member sym st.function_definitions) fdecl )
           ) st.function_declarations
         end
         begin

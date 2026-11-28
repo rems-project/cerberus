@@ -232,6 +232,24 @@ citests=(
   0367-memcpy_out_of_bound.undef.c
   0368-memcpy_dead_object.undef.c
   0369-memcpy_ok.c
+  0370-noproto_call_ok.c
+  0371-noproto_call_number_of_args.undef.c
+  0372-noproto_call_variadic.undef.c
+  0373-noproto_call_incompatible_arg.undef.c
+  0374-noproto_call_promoted_arg.undef.c
+  0375-noproto_call_return_type.undef.c
+  0376-noproto_def_empty_list_call.undef.c
+  0377-noproto_redecl_promoted_param.error.c
+  0378-noproto_redecl_def_empty_list.error.c
+  0379-noproto_redecl_variadic.error.c
+  0380-noproto_pointer_incompatible.error.c
+  0381-noproto_composite_prototype.error.c
+  0382-noproto_designator_uses.c
+  0383-noproto_prototype_visible_later.c
+  0384-noproto_recursive_def_empty_list.undef.c
+  0385-main_qualified_params.c
+  0386-main_number_of_params.undef.c
+  0387-main_variadic.undef.c
 )
 
 # TESTS THAT ARE KNOW TO FAIL (for example .error test for which we need to improve the message)

@@ -689,6 +689,11 @@ let rec annotate_expression annotate_block sigm gamm ctx
               let gty' =
                 GenPointer no_qualifiers (Ctype [] (Function ty params isVariadic)) in
               E.return (AilEunary Address a_e, GenRValueType gty')
+          | GenRValueType (GenFunctionNoParams ret_qs_ty) ->
+              (* e is a 'function designator' whose type has no prototype *)
+              let gty' =
+                GenPointer no_qualifiers (Ctype [] (FunctionNoParams ret_qs_ty)) in
+              E.return (AilEunary Address a_e, GenRValueType gty')
           | GenRValueType gty ->
               E.constraint_violation (with_cursor_from (locOf e) loc)
                 (UnaryAddressNotRvalue gty)
@@ -904,12 +909,13 @@ let rec annotate_expression annotate_block sigm gamm ctx
                 "[AilEident (sigma)] " ^ show sym ^ " -- " ^ Pp.stringFromCtype_human qs ty
               ) in
               E.return (AilEident sym, GenLValueType qs ty isRegister)
-          | (Nothing, Just (_, _, Decl_function has_proto (ret_qs, ret_ty) params is_variadic _ (* is_inline *) _ (* is_Noreturn *))) ->
-              (* TODO: is_inline, is_Noreturn *)
+          | (Nothing, Just (_, _, Decl_function fdecl)) ->
               (* NOTE: here sym is a 'function designator', hence it has function type. BUT
                  other part of the typechecker MUST perform the 'function_coercion' as described in
                  (§6.3.2.1#4). *)
-              E.return (AilEident sym, GenRValueType (inject_type (Ctype [Annot.Aloc loc] (Function (ret_qs, ret_ty) params is_variadic))))
+              (* TODO(?): is_inline, is_Noreturn *)
+              let fun_ty = ctype_of_function_declaration [Annot.Aloc loc] fdecl in
+              E.return (AilEident sym, GenRValueType (inject_type fun_ty))
           | _ ->
               E.internal_error loc ("gentpying.annotate_expression: AilEident symbol couldn't be resolved => " ^ show sym)
         end
@@ -1151,13 +1157,19 @@ let rec annotate_expression annotate_block sigm gamm ctx
           | (e', GenPointer qs (Ctype _ (FunctionNoParams (ret_qs, ret_ty)))) ->
               check_return_type ret_ty >>= fun () ->
               if AAux.is_unqualified qs then
-                match es with
-                  | [] ->
-                      E.return (AilEcall e' [], GenRValueType (inject_type ret_ty))
-                  | _ ->
-                      (* TODO: proper error message *)
-                      E.internal_error loc "passing arguments to a function without a prototype is not supported (not supported by ISO starting from C2X"
-                end
+                (* STD §6.5.2.2#6: the type of the called function has no prototype, so
+                   there is no constraint on the number or the types of the arguments
+                   (§6.5.2.2#2 does not apply). The default argument promotions, and the
+                   checks of §6.5.2.2#6 against the definition of the function, are done
+                   by the elaboration
+                   (see Translation.translate_function_call_no_prototype). *)
+                (* TODO: in a C23 config this (or just the when es <> []?) should be a
+                   constraint violation *)
+                E.mapM (fun arg_e ->
+                  annotate_rvalue arg_e >>= fun (arg_e', _) ->
+                  E.return arg_e'
+                ) es >>= fun es' ->
+                E.return (AilEcall e' es', GenRValueType (inject_type ret_ty))
               else
                 E.internal_error loc "annotate_expression(AilEcall): function decay pointer should not be qualified"
           | (e', GenPointer qs (Ctype _ (Function (ret_qs, ret_ty) params is_variadic))) ->
@@ -1736,7 +1748,16 @@ let rec annotate_expression annotate_block sigm gamm ctx
         E.add "§6.5.1#4" >>= fun () ->
         annotate_stringLiteral lit
 
-    (* TODO: maybe look at the type of inside? *)
+    | AilEannot (Ctype _ (FunctionNoParams ret_qs_ty)) (AnnotatedExpression _ _ _ (AilEident sym)) ->
+        (* This case occurs for a function designator produced at a point of a translation
+         * unit where no prototype of the function is visible (see the desugaring of
+         * CabsEident).
+         * NOTE: as for AilEident, the function decay is done by perform_decays (see the
+         * end of the current function) *)
+        E.return ( AilEident sym
+                 , GenRValueType (inject_type (Ctype [Annot.Aloc loc] (FunctionNoParams ret_qs_ty))) )
+
+    (* TODO: maybe look at the type of the expression? *)
     | AilEannot ty e ->
         annotate_expression ctx e >>= function
           | AnnotatedExpression (GenLValueType qs _ isRegister) _ _ e' ->
@@ -1952,9 +1973,13 @@ and perform_decays sigm ctx a_expr =
           (* STD §6.3.2.1#4 *)
           (* performing the function decay *)
           E.return match gty with
-            | GenFunction ty params isVariadic ->
+            | GenFunctionNoParams ret_qs_ty ->
                 AnnotatedExpression
-                  (GenRValueType (GenPointer no_qualifiers (Ctype [] (Function ty params isVariadic))))
+                  (GenRValueType (GenPointer no_qualifiers (Ctype [] (FunctionNoParams ret_qs_ty))))
+                  std_annots (Loc.locOf a_expr) (AilEfunction_decay a_expr)
+            | GenFunction ret_qs_ty params isVariadic ->
+                AnnotatedExpression
+                  (GenRValueType (GenPointer no_qualifiers (Ctype [] (Function ret_qs_ty params isVariadic))))
                   std_annots (Loc.locOf a_expr) (AilEfunction_decay a_expr)
             | GenArray elem_ty sz_opt ->
               match a_expr with
@@ -2390,9 +2415,20 @@ let annotate_sigma sigm =
     match decl with
     | (_, _, Decl_object dur_opt _ qs ty) ->
         AilWf.wf_lvalue tagDefs qs ty
-    | (_, _, Decl_function hasProto ret_ty params isVariadic _(*isInline*) _(*isNoreturn*)) ->
-        (* TODO?   ==> AilTyping.well_formed_bindings bs && *)
-        AilWf.wf_type tagDefs (Ctype [] (Function ret_ty params isVariadic))
+    | (_, _, Decl_function fdecl) ->
+        (* TODO? ==> AilTyping.well_formed_bindings bs && *)
+        match fdecl.fdecl_params with
+          | FunParams_prototype params isVariadic ->
+              AilWf.wf_type tagDefs (Ctype [] (Function fdecl.fdecl_return params isVariadic))
+          | FunParams_no_prototype params ->
+              (* NOTE: the type of the function is a FunctionNoParams, but the
+                 parameters come from a definition and must be well-formed
+                 like those of a prototype (complete types, §6.7.6.3#4), so
+                 we reuse the check on a Function type. *)
+              AilWf.wf_type tagDefs (Ctype [] (Function fdecl.fdecl_return params false))
+          | FunParams_no_information ->
+              AilWf.wf_type tagDefs (Ctype [] (FunctionNoParams fdecl.fdecl_return))
+        end
     end
   ) sigm.declarations >>= fun () ->
 
@@ -2411,11 +2447,25 @@ let annotate_sigma sigm =
   (* Typechecking of functions that have a definition *)
   E.mapM (fun (ident, (loc, marker_id, attr, param_idents, s)) ->
     match List.lookup ident sigm.declarations with
-      | Just (_, _, Decl_function hasProto (ret_qs, ret_ty) params _ (* isVariadic *) _ (* isInline *) _ (* isNoreturn *)) ->
+      | Just (_, _, Decl_function fdecl) ->
           (* TODO: qualifiers *)
           let () = Debug.warn [] (fun () ->
             "(unsure) annotate_sigma doesn't look at [ret_qs]"
            ) in
+          let (_, ret_ty) = fdecl.fdecl_return in
+          (* the parameters of a function that has a definition are always
+             known: from its prototype, or from its identifier list *)
+          match fdecl.fdecl_params with
+            | FunParams_prototype params _ (* isVariadic *) ->
+                E.return params
+            | FunParams_no_prototype params ->
+                E.return params
+            | FunParams_no_information ->
+                (* NOTE: the desugaring should not produce this variant for function with
+                   a definition *)
+                E.internal_error loc
+                  "annotate_sigma: function definition without parameter information"
+          end >>= fun params ->
           let bindings = List.map (fun (ident, (qs, ty, isRegister)) ->
             (* STD §6.9.1#9, first sentence *)
             (ident, ((loc, Automatic, isRegister), Nothing, qs, ty))
@@ -2489,37 +2539,69 @@ let annotate_program (startup_opt, sigm) =
         annotate_sigma sigm >>= fun sigm' ->
         E.return (startup_opt, sigm')
     | Just startup ->
+        E.read_implementation >>= fun (_, int_impl) ->
         match List.lookup startup sigm.declarations with
-          | Just (loc, _, Decl_function hasProto (ret_qs, ret_ty) params (* bs *) _ (* isVariadic *) _ (* isInline *) _ (* isNoreturn *)) ->
-              (* STD §5.1.2.2.1 *)
-              (* TODO: "... or equivalent;10) or in some other implementation-defined manner." *)
-              match params with
-                | [] ->
-                    (* TODO: not sure if really allowed by the std, clearly used a lot *)
+          | Just (loc, _, Decl_function fdecl) ->
+              (* NOTE: here we model Hosted environments startup requirements *)
+              let (ret_qs, ret_ty) = fdecl.fdecl_return in
+              let argv_ty =
+                mk_ctype_pointer no_qualifiers
+                  (mk_ctype_pointer no_qualifiers Cty.char) in
+              (* STD §5.1.2.2.1#1 *)
+              (* The startup function returns int and can either have no parameters, or
+                 parameters equivalent to (which by §6.7.6.3#15 means compatible with
+                 unqualified versions of): int and char*[] (after parameter adjustments,
+                 here we use char** ) *)
+              let check_params = function
+                | [] -> E.return ()
+                | [(_, ty1, _); (_, ty2, _)] ->
+                    if
+                      not (AilTypesAux.are_compatible int_impl (no_qualifiers, ty1)
+                        (no_qualifiers, Cty.signed_int))
+                    then
+                      E.undef (Loc.with_cursor_from (Loc.locOf ty1) loc)
+                        Undefined.UB004b_incorrect_main_parameter1
+                    else if
+                      not (AilTypesAux.are_compatible int_impl (no_qualifiers, ty2)
+                        (no_qualifiers, argv_ty))
+                    then
+                      E.undef (Loc.with_cursor_from (Loc.locOf ty2) loc)
+                        Undefined.UB004c_incorrect_main_parameter2
+                    else
+                      E.return ()
+                | _ ->
+                    E.undef loc Undefined.UB004d_main_incorrect_number_of_parameters
+              end in
+              match fdecl.fdecl_params with
+                | FunParams_prototype params is_variadic ->
+                    if is_variadic then
+                      E.undef loc Undefined.UB004f_main_variadic
+                    else
+                      (* NOTE: here, the empty list corresponds to `int startup(void)`,
+                         the first form of §5.1.2.2.1#1 *)
+                      check_params params
+                | FunParams_no_prototype params ->
+                    (* NOTE: here, the empty list corresponds to `int startup() { ... }`.
+                       It is "defined with [...] no parameters" (§5.1.2.2.1#1), since an
+                       empty list in a definition specifies that the function has no
+                       parameters (§6.7.6.3#14). *)
+                    check_params params
+                | FunParams_no_information ->
+                    (* NOTE: the startup function is declared with `()` and not
+                       defined in this translation unit, so there are no
+                       parameters to check here. *)
                     E.return ()
-                | [(<| const= false; restrict= false; volatile= false(*; atomic= false*) |>, Ctype _ Void, _)] ->
-                    E.return ()
-                | [(<| const= false; restrict= false; volatile= false(*; atomic= false*) |>, Ctype _ (Basic (Integer (Signed Int_))), _);
-                   (<| const= false; restrict= false; volatile= false(*; atomic= false*) |>,
-                    Ctype _ (Pointer <| const= false; restrict= false; volatile= false(*; atomic= false*) |>
-                      (Ctype _ (Pointer <| const= false; restrict= false; volatile= false(*; atomic= false*) |> (Ctype _ (Basic (Integer Char)))))), _)] ->
-                    E.return ()
-                    (* TODO: can the parameters be qualified with const or volatile? *)
-                | ((<| const= false; restrict= false; volatile= false(*; atomic= false*) |>, Ctype _ (Basic (Integer (Signed Int_))), _)::
-                  (_, aty2, _)::_) ->
-                    E.undef (Loc.with_cursor_from (Loc.locOf aty2) loc) Undefined.UB004c_incorrect_main_argument2
-                | ((_, aty1, _)::_) ->
-                    E.undef (Loc.with_cursor_from (Loc.locOf aty1) loc) Undefined.UB004b_incorrect_main_argument1
               end >>= fun () ->
-              (* TODO: check arguments *)
-              if ret_qs = no_qualifiers && proj_ctype_ ret_ty = Basic (Integer (Signed Int_)) then
+              if ret_qs = no_qualifiers && ret_ty = Cty.signed_int then
                 annotate_sigma sigm >>= fun sigm' ->
                 E.return (startup_opt, sigm')
               else
-                E.undef (Loc.with_cursor_from (Loc.locOf ret_ty) loc) Undefined.UB004a_incorrect_main_return_type
+                E.undef (Loc.with_cursor_from (Loc.locOf ret_ty) loc)
+                  Undefined.UB004a_incorrect_main_return_type
           | Just (loc, _, _) ->
-              E.undef loc Undefined.UB004d_main_not_function
+              E.undef loc Undefined.UB004e_main_not_function
           | Nothing ->
-              E.internal_error Loc.unknown ("Startup function " ^ show startup ^ " not found in AIL declarations.")
+              E.internal_error Loc.unknown
+                ("Startup function " ^ show startup ^ " not found in AIL declarations.")
         end
   end

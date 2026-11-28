@@ -125,8 +125,8 @@ let array_coercion = function
 let function_coercion = function
   | GenFunction ty params isVariadic ->
       GenPointer no_qualifiers (Ctype [] (Function ty params isVariadic))
-  | GenFunctionNoParams _ ->
-      Utils.error "GenTypesAux.function_coercion ==> GenFunctionNoParams"  
+  | GenFunctionNoParams ret_qs_ty ->
+      GenPointer no_qualifiers (Ctype [] (FunctionNoParams ret_qs_ty))
   | gty ->
       gty
   end

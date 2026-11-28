@@ -1,0 +1,6 @@
+ci/0377-noproto_redecl_promoted_param.error.c:2:5: error: constraint violation: multiple declarations in the same scope with incompatible types
+int f(char c); // char is not compatible with its promoted type (§6.7.6.3#15)
+    ^ 
+§6.7#4: 
+4   All declarations in the same scope that refer to the same object or function shall specify
+    compatible types.

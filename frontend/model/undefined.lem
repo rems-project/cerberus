@@ -43,9 +43,11 @@ type undefined_behaviour =
   (* A program in a hosted environment does not define a function named main using one of the
      specified forms (5.1.2.2.1). *)
   | UB004a_incorrect_main_return_type
-  | UB004b_incorrect_main_argument1
-  | UB004c_incorrect_main_argument2
-  | UB004d_main_not_function
+  | UB004b_incorrect_main_parameter1
+  | UB004c_incorrect_main_parameter2
+  | UB004d_main_incorrect_number_of_parameters
+  | UB004e_main_not_function
+  | UB004f_main_variadic
   (* The execution of a program contains a data race (5.1.2.4). *)
   | UB005_data_race
   (* A character not in the basic source character set is encountered in a source file, except in an
@@ -150,12 +152,12 @@ type undefined_behaviour =
   (* For call to a function without a function prototype in scope where the function is defined with
      a function prototype, either the prototype ends with an ellipsis or the types of the arguments
      after promotion are not compatible with the types of the parameters (6.5.2.2). *)
-  | UB039
+  | UB039_args_incompatible_with_prototype
   (* For a call to a function without a function prototype in scope where the function is not
      defined with a function prototype, the types of the arguments after promotion are not
      compatible with those of the parameters after promotion (with certain exceptions)
      (6.5.2.2). *)
-  | UB040
+  | UB040_args_incompatible_with_params
   (* A function is defined with a type that is not compatible with the type (of the expression)
      pointed to by the expression that denotes the called function (6.5.2.2). *)
   | UB041_function_not_compatible
@@ -741,11 +743,15 @@ val std_of_undefined_behaviour: undefined_behaviour -> maybe string
 let std_of_undefined_behaviour = function
   | UB004a_incorrect_main_return_type ->
       Just "§5.1.2.2.1#1"
-  | UB004b_incorrect_main_argument1 ->
+  | UB004b_incorrect_main_parameter1 ->
       Just "§5.1.2.2.1#1"
-  | UB004c_incorrect_main_argument2 ->
+  | UB004c_incorrect_main_parameter2 ->
       Just "§5.1.2.2.1#1"
-  | UB004d_main_not_function ->
+  | UB004d_main_incorrect_number_of_parameters ->
+      Just "§5.1.2.2.1#1"
+  | UB004e_main_not_function ->
+      Just "§5.1.2.2.1#1"
+  | UB004f_main_variadic ->
       Just "§5.1.2.2.1#1"
   | UB005_data_race ->
       Just "§5.1.2.4#25, sentence 2"
@@ -783,6 +789,10 @@ let std_of_undefined_behaviour = function
       Just "§6.5#5"
   | UB038_number_of_args ->
       Just "§6.5.2.2#6, sentence 3"
+  | UB039_args_incompatible_with_prototype ->
+      Just "§6.5.2.2#6, sentence 4"
+  | UB040_args_incompatible_with_params ->
+      Just "§6.5.2.2#6, sentence 5"
   | UB041_function_not_compatible ->
       Just "§6.5.2.2#9"
   | UB042_access_atomic_structUnion_member ->
@@ -857,9 +867,11 @@ let ub_str_bimap =
     ; (UB002, "UB002")
     ; (UB003, "UB003")
     ; (UB004a_incorrect_main_return_type, "UB004a_incorrect_main_return_type")
-    ; (UB004b_incorrect_main_argument1, "UB004b_incorrect_main_argument1")
-    ; (UB004c_incorrect_main_argument2, "UB004c_incorrect_main_argument2")
-    ; (UB004d_main_not_function, "UB004d_main_not_function")
+    ; (UB004b_incorrect_main_parameter1, "UB004b_incorrect_main_parameter1")
+    ; (UB004c_incorrect_main_parameter2, "UB004c_incorrect_main_parameter2")
+    ; (UB004d_main_incorrect_number_of_parameters, "UB004d_main_incorrect_number_of_parameters")
+    ; (UB004e_main_not_function, "UB004e_main_not_function")
+    ; (UB004f_main_variadic, "UB004f_main_variadic")
     ; (UB005_data_race, "UB005_data_race")
     ; (UB006, "UB006")
     ; (UB007, "UB007")
@@ -895,8 +907,8 @@ let ub_str_bimap =
     ; (UB036_exceptional_condition, "UB036_exceptional_condition")
     ; (UB037_illtyped_load, "UB037_illtyped_load")
     ; (UB038_number_of_args, "UB038_number_of_args")
-    ; (UB039, "UB039")
-    ; (UB040, "UB040")
+    ; (UB039_args_incompatible_with_prototype, "UB039_args_incompatible_with_prototype")
+    ; (UB040_args_incompatible_with_params, "UB040_args_incompatible_with_params")
     ; (UB041_function_not_compatible, "UB041_function_not_compatible")
     ; (UB042_access_atomic_structUnion_member, "UB042_access_atomic_structUnion_member")
     ; (UB043_indirection_invalid_value, "UB043_indirection_invalid_value")
@@ -1139,15 +1151,19 @@ let ub_short_string = function
   | DUMMY str ->
       "DUMMY undefined behaviour (" ^ str ^ ")"
   | UB_unspecified_lvalue ->
-      "(defacto) unspecified lvalue"  
+      "(defacto) unspecified lvalue"
   | UB004a_incorrect_main_return_type ->
-      "the return type of 'main' is not compatible with 'int'"
-  | UB004b_incorrect_main_argument1 ->
-      "invalid parameter type for 'main': first parameter must be of type 'int'"
-  | UB004c_incorrect_main_argument2 ->
-      "invalid parameter type for 'main': second parameter must be of type 'char **'"
-  | UB004d_main_not_function ->
+      "the return type of 'main' should be compatible with 'int'"
+  | UB004b_incorrect_main_parameter1 ->
+      "the first parameter of 'main' should be compatible with 'int'"
+  | UB004c_incorrect_main_parameter2 ->
+      "the second parameter of 'main' should be compatible with 'char**'"
+  | UB004d_main_incorrect_number_of_parameters ->
+      "'main' should have zero or two parameters"
+  | UB004e_main_not_function ->
       "a variable named 'main' is declared with external linkage"
+  | UB004f_main_variadic ->
+      "'main' should not be a variadic function"
   | UB005_data_race ->
       "the execution of the program contains a data race"
   | UB008_multiple_linkage ->
@@ -1186,10 +1202,14 @@ let ub_short_string = function
       "an object has its stored value accessed other than by an lvalue of an allowable type"
   | UB038_number_of_args ->
       "the number of arguments of a function call does not equal the number of parameters"
-  (* | UB039 ->
-      "For call to a function without a function prototype in scope where the function is defined with \
-        a function prototype, either the prototype ends with an ellipsis or the types of the arguments \
-        after promotion are not compatible with the types of the parameters"   *)
+  | UB039_args_incompatible_with_prototype ->
+      "function call without a function prototype in scope to a function defined with a \
+       prototype that ends with an ellipsis, or whose parameter types are not compatible \
+       with the promoted arguments"
+  | UB040_args_incompatible_with_params ->
+      "function call without a function prototype in scope to a function defined without \
+       a prototype, whose promoted parameter types are not compatible with the promoted \
+       arguments"
   | UB041_function_not_compatible ->
       "incompatible function type"
   | UB042_access_atomic_structUnion_member ->
@@ -1326,7 +1346,7 @@ let pretty_string_of_undefined_behaviour = function
       "(§6.5#2) an exceptional condition occurred during the evaluation of an expression."
   | UB037_illtyped_load ->
       "[Illtyped_load]TODO: where is the actual std text? (suppose to be in 6.5)"
-  | UB039 ->
+  | UB039_args_incompatible_with_prototype ->
       "For call to a function without a function prototype in scope where the function is defined with \
        a function prototype, either the prototype ends with an ellipsis or the types of the arguments \
        after promotion are not compatible with the types of the parameters (6.5.2.2)."

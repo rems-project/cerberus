@@ -1557,6 +1557,32 @@ and typecheck_expr callconv tagDefs (env: typing_env) expected_bTy (Expr annot e
               let ret_oTy_opt = Core_aux.core_object_type_of_ctype ty in
               guard_match loc "ccall" expected_bTy (maybe BTy_unit BTy_loaded ret_oTy_opt) >>
               E.return (Eccall annot ty_pe' pe' pes')
+          | ( Pexpr _ _ (PEval (Vctype (Cty.Ctype _ (Cty.Pointer _ (Cty.Ctype _ (Cty.FunctionNoParams (qs, ty)))))))
+            , BTy_loaded OTy_pointer ) ->
+              (* TODO: need to do something better for the inner arg calling convention *)
+              (* the type of the called expression has no prototype: for the inner arg
+               * calling convention, there are no parameter types to check the arguments
+               * against (STD §6.5.2.2#8) *)
+              E.mapM (fun pe ->
+                match callconv with
+                  | Config.Normal_callconv ->
+                      (* the arguments are pointers to the temporary objects *)
+                      typecheck_export_pexpr tagDefs env (BTy_object OTy_pointer) pe
+                  | Config.Inner_arg_callconv ->
+                      (* the arguments are loaded values, whose types are only known
+                         from the arguments themselves *)
+                      infer_pexpr tagDefs env pe >>= export_pexpr >>= fun (Pexpr _ bTy _ as pe') ->
+                      match bTy with
+                        | BTy_loaded _ ->
+                            E.return pe'
+                        | _ ->
+                            E.fail loc (CoreTyping_TODO "ccall() through a C function type without prototype: the arguments should be loaded values")
+                      end
+                end
+              ) pes >>= fun pes' ->
+              let ret_oTy_opt = Core_aux.core_object_type_of_ctype ty in
+              guard_match loc "ccall" expected_bTy (maybe BTy_unit BTy_loaded ret_oTy_opt) >>
+              E.return (Eccall annot ty_pe' pe' pes')
           | (_, _) ->
               E.fail loc (CoreTyping_TODO "the first operand of ccall() should have a C function type")
         end

@@ -381,9 +381,11 @@ module CHERIMorello : Memory = struct
     | UB002                                                -> UB002
     | UB003                                                -> UB003
     | UB004a_incorrect_main_return_type                    -> UB004a_incorrect_main_return_type
-    | UB004b_incorrect_main_argument1                      -> UB004b_incorrect_main_argument1
-    | UB004c_incorrect_main_argument2                      -> UB004c_incorrect_main_argument2
-    | UB004d_main_not_function                             -> UB004d_main_not_function
+    | UB004b_incorrect_main_parameter1                     -> UB004b_incorrect_main_parameter1
+    | UB004c_incorrect_main_parameter2                     -> UB004c_incorrect_main_parameter2
+    | UB004d_main_incorrect_number_of_parameters           -> UB004d_main_incorrect_number_of_parameters
+    | UB004e_main_not_function                             -> UB004e_main_not_function
+    | UB004f_main_variadic                                 -> UB004f_main_variadic
     | UB005_data_race                                      -> UB005_data_race
     | UB006                                                -> UB006
     | UB007                                                -> UB007
@@ -419,8 +421,8 @@ module CHERIMorello : Memory = struct
     | UB036_exceptional_condition                          -> UB036_exceptional_condition
     | UB037_illtyped_load                                  -> UB037_illtyped_load
     | UB038_number_of_args                                 -> UB038_number_of_args
-    | UB039                                                -> UB039
-    | UB040                                                -> UB040
+    | UB039_args_incompatible_with_prototype               -> UB039_args_incompatible_with_prototype
+    | UB040_args_incompatible_with_params                  -> UB040_args_incompatible_with_params
     | UB041_function_not_compatible                        -> UB041_function_not_compatible
     | UB042_access_atomic_structUnion_member               -> UB042_access_atomic_structUnion_member
     | UB043_indirection_invalid_value                      -> UB043_indirection_invalid_value

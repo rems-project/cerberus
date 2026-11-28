@@ -1,0 +1,8 @@
+ci/0381-noproto_composite_prototype.error.c:5:10: error: constraint violation: too many arguments to function call, expected 0, have 1
+  return f(1);
+         ^ 
+§6.5.2.2#2, sentence 1: 
+2   If the expression that denotes the called function has a type that includes a prototype, the
+    number of arguments shall agree with the number of parameters. Each argument shall
+    have a type such that its value may be assigned to an object with the unqualified version
+    of the type of its corresponding parameter.

@@ -1,0 +1,6 @@
+ci/0379-noproto_redecl_variadic.error.c:2:5: error: constraint violation: multiple declarations in the same scope with incompatible types
+int f(int x, ...);
+    ^ 
+§6.7#4: 
+4   All declarations in the same scope that refer to the same object or function shall specify
+    compatible types.

@@ -596,15 +596,15 @@ let dtree_of_declaration (i, (_, decl_attrs, decl)) =
                Pp_ail.pp_id_obj i  ^^^
                P.squotes (pp_storage msd ^^^ pp_ctype qs cty) ^^
                P.optional (fun z -> P.space ^^ P.brackets (pp_alignment z)) align_opt)
-    | Decl_function (_, (qs, cty), params, is_var, is_inline, is_noreturn) ->
+    | Decl_function fdecl ->
         Dleaf (pp_decl_ctor "Decl_function" ^^^
                Pp_ail.pp_id_func i ^^^
                Cerb_colour.pp_ansi_format [Green] begin fun () -> 
                  P.squotes (
-                   (pp_cond is_inline !^"inline"
-                   (pp_cond is_noreturn !^"_Noreturn"
+                   (pp_cond fdecl.fdecl_is_inline !^"inline"
+                   (pp_cond fdecl.fdecl_is_Noreturn !^"_Noreturn"
                    (pp_ctype_human empty_qs
-                      (Ctype ([], Function ((qs, cty), params, is_var))))))
+                      (AilSyntax.ctype_of_function_declaration [] fdecl))))
                  )
                end)
   end

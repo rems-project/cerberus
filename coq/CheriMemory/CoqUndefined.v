@@ -25,9 +25,11 @@ Variant undefined_behaviour : Type :=
   (* A program in a hosted environment does not define a function named main using one of the
      specified forms (5.1.2.2.1). *)
   | UB004a_incorrect_main_return_type: undefined_behaviour 
-  | UB004b_incorrect_main_argument1: undefined_behaviour 
-  | UB004c_incorrect_main_argument2: undefined_behaviour 
-  | UB004d_main_not_function: undefined_behaviour 
+  | UB004b_incorrect_main_parameter1: undefined_behaviour 
+  | UB004c_incorrect_main_parameter2: undefined_behaviour 
+  | UB004d_main_incorrect_number_of_parameters: undefined_behaviour 
+  | UB004e_main_not_function: undefined_behaviour 
+  | UB004f_main_variadic: undefined_behaviour 
   (* The execution of a program contains a data race (5.1.2.4). *)
   | UB005_data_race: undefined_behaviour 
   (* A character not in the basic source character set is encountered in a source file, except in an
@@ -132,12 +134,12 @@ Variant undefined_behaviour : Type :=
   (* For call to a function without a function prototype in scope where the function is defined with
      a function prototype, either the prototype ends with an ellipsis or the types of the arguments
      after promotion are not compatible with the types of the parameters (6.5.2.2). *)
-  | UB039: undefined_behaviour 
+  | UB039_args_incompatible_with_prototype: undefined_behaviour 
   (* For a call to a function without a function prototype in scope where the function is not
      defined with a function prototype, the types of the arguments after promotion are not
      compatible with those of the parameters after promotion (with certain exceptions)
      (6.5.2.2). *)
-  | UB040: undefined_behaviour 
+  | UB040_args_incompatible_with_params: undefined_behaviour 
   (* A function is defined with a type that is not compatible with the type (of the expression)
      pointed to by the expression that denotes the called function (6.5.2.2). *)
   | UB041_function_not_compatible: undefined_behaviour 

@@ -828,9 +828,15 @@ let pp_tag_definition (tag, (_, Annot.Attrs attrs, def)) =
 (* Extracted into separate function for use in executable spec printing*)
 let pp_function_prototype sym decl = match decl with
 | Decl_object _ -> assert false
-| Decl_function (has_proto, (ret_qs, ret_ty), params, is_variadic, is_inline, is_Noreturn) -> 
-  (fun k -> if is_inline then !^ "inline" ^^^ k else k) (
-      (fun k -> if is_Noreturn then !^ "_Noreturn" ^^^ k else k) (
+| Decl_function fdecl ->
+  let (ret_qs, ret_ty) = fdecl.fdecl_return in
+  let (params, is_variadic, has_proto) =
+  match fdecl.fdecl_params with
+    | FunParams_prototype (params, is_variadic) -> (params, is_variadic, true)
+    | FunParams_no_prototype params -> (params, false, false)
+    | FunParams_no_information -> ([], false, false) in
+  (fun k -> if fdecl.fdecl_is_inline then !^ "inline" ^^^ k else k) (
+      (fun k -> if fdecl.fdecl_is_Noreturn then !^ "_Noreturn" ^^^ k else k) (
         let args = P.parens
           (comma_list
              (fun (qs, ty, isRegister) ->
@@ -928,7 +934,13 @@ let pp_program_aux pp_annot (startup, sigm) =
             P.space ^^ P.equals ^^^ pp_expression_aux  pp_annot e
           ) (List.assoc_opt sym sigm.object_definitions) ^^ P.semi
       
-      | Decl_function (has_proto, (ret_qs, ret_ty), params, is_variadic, is_inline, is_Noreturn) ->
+      | Decl_function fdecl ->
+        let (ret_qs, ret_ty) = fdecl.fdecl_return in
+        let (params, is_variadic, has_proto) =
+        match fdecl.fdecl_params with
+          | FunParams_prototype (params, is_variadic) -> (params, is_variadic, true)
+          | FunParams_no_prototype params -> (params, false, false)
+          | FunParams_no_information -> ([], false, false) in
           (* first pprinting in comments, some human-readably declarations *)
           (* TODO: colour hack *)
           let pre = if !executable_spec then
@@ -937,14 +949,14 @@ let pp_program_aux pp_annot (startup, sigm) =
             pp_ansi_format [Red] (fun () ->
               !^ "// declare" ^^^ pp_id sym ^^^
               (if has_proto then !^ "WITH PROTO " else P.empty) ^^
-              !^ "as" ^^^ pp_ctype_human no_qualifiers (Ctype ([], Function ((ret_qs, ret_ty), params, is_variadic)))
+              !^ "as" ^^^ pp_ctype_human no_qualifiers (ctype_of_function_declaration [] fdecl)
             ) ^^ P.hardline
           in
           pre ^^
             (match List.assoc_opt sym sigm.function_definitions with
               | Some (_, _, _, param_syms, stmt) ->
-                ((fun k -> if is_inline   then !^ "inline"    ^^^ k else k) (
-                  (fun k -> if is_Noreturn then !^ "_Noreturn" ^^^ k else k) (
+                ((fun k -> if fdecl.fdecl_is_inline then !^ "inline"    ^^^ k else k) (
+                  (fun k -> if fdecl.fdecl_is_Noreturn then !^ "_Noreturn" ^^^ k else k) (
                     let args =
                       P.parens
                         (comma_list

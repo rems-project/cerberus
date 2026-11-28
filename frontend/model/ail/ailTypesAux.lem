@@ -641,6 +641,18 @@ let promotion impl = function
 end
 
 
+(* STD §6.5.2.2#6, sentence 1 *)
+val default_argument_promotion: IntegerImpl.implementation -> ctype -> ctype
+let default_argument_promotion impl (Ctype annots ty_ as ty) =
+  match ty_ with
+    | Basic (Integer ity) ->
+        Ctype annots (Basic (Integer (integer_promotion impl ity)))
+    | Basic (Floating (RealFloating Float)) ->
+        Ctype annots (Basic (Floating (RealFloating Double)))
+    | _ ->
+        ty
+  end
+
 val usual_arithmetic_integer: IntegerImpl.implementation -> integerType -> integerType -> integerType
 let usual_arithmetic_integer_CHERI impl ity1 ity2 =
   match (ity1, ity2) with
@@ -834,16 +846,22 @@ let rec ~{coq} are_compatible impl (qs1, Ctype _ ty1) (qs2, Ctype _ ty2) =
              | (Nothing, Nothing) -> true
            end
     | (Function (ret_qs1, ret_ty1) params1 isVariadic1, Function (ret_qs2, ret_ty2) params2 isVariadic2) ->
-        (* STD §6.7.6.3#15 *)
+        (* STD §6.7.6.3#15, sentence 2 *)
            are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)
         && are_compatible_params impl params1 params2
         && isVariadic1 = isVariadic2
     | (FunctionNoParams (ret_qs1, ret_ty1), FunctionNoParams (ret_qs2, ret_ty2)) ->
         are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)
-    | (Function (ret_qs1, ret_ty1) _ isVariadic1, FunctionNoParams (ret_qs2, ret_ty2)) ->
-        are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2) && not isVariadic1
-    | (FunctionNoParams (ret_qs1, ret_ty1), Function (ret_qs2, ret_ty2) _ isVariadic2) ->
-        are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2) && not isVariadic2
+    | (Function (ret_qs1, ret_ty1) params1 isVariadic1, FunctionNoParams (ret_qs2, ret_ty2)) ->
+        (* STD §6.7.6.3#15, sentence 3 *)
+           are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)
+        && not isVariadic1
+        && are_compatible_with_promoted_params impl params1
+    | (FunctionNoParams (ret_qs1, ret_ty1), Function (ret_qs2, ret_ty2) params2 isVariadic2) ->
+        (* STD §6.7.6.3#15, sentence 3 *)
+           are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)
+        && not isVariadic2
+        && are_compatible_with_promoted_params impl params2
     | (Pointer ref_qs1 ref_ty1, Pointer ref_qs2 ref_ty2) ->
         (* STD §6.7.6.1#2 *)
         are_compatible impl (ref_qs1, ref_ty1) (ref_qs2, ref_ty2)
@@ -880,6 +898,16 @@ end
 
 and are_compatible_params impl params1 params2 =
   are_compatible_params_aux impl true (params1, params2)
+
+(* Checks that parameters have a type that is compatible with "the type that results from
+ * the application of the default argument promotions" (§6.7.6.3#15, sentence 3). This is
+ * used when checking the compatibility between a pair of Function and
+* FunctionNoParams types *)
+and are_compatible_with_promoted_params impl params =
+  List.all (fun (_, ty, _) ->
+    are_compatible impl (no_qualifiers, ty)
+      (no_qualifiers, default_argument_promotion impl ty)
+  ) params
 
 
 val make_composite_params_aux:
@@ -977,7 +1005,8 @@ let rec ~{coq} make_composite impl (Ctype a1 ty1 as cty1) (Ctype a2 ty2 as cty2)
               Nothing
         end
     | (_, FunctionNoParams _) ->
-          Utils.error "AilTypesAux.make_composite ==> FunctionNoParams (right)"
+        (* NOTE: not reachable for compatible types *)
+        Nothing
     | (Pointer ref_qs1 ref_ty1, Pointer ref_qs2 ref_ty2) ->
         (* thanks to the compatibility test we know ref_qs1 = ref_qs2  *)
         Maybe.map (fun ref_ty -> Ctype (a1++a2) (Pointer ref_qs1 ref_ty)) (make_composite impl ref_ty1 ref_ty2)
@@ -1022,8 +1051,8 @@ let function_coercion (Ctype loc ty) =
 Ctype loc $ match ty with
   | Function ret_qs_ty params isVariadic ->
       Pointer no_qualifiers (Ctype [] (Function ret_qs_ty params isVariadic))
-  | FunctionNoParams _ ->
-      Utils.error "AilTypesAux.function_coercion ==> FunctionNoParams"
+  | FunctionNoParams ret_qs_ty ->
+      Pointer no_qualifiers (Ctype [] (FunctionNoParams ret_qs_ty))
   | ty ->
       ty
 end
@@ -1240,8 +1269,9 @@ match ty with
        "(unsure) AilTypesAux.Function, qualifiers"
      ) in
      (no_qualifiers, Ctype a (Pointer qs (Ctype [] (Function ret_qs_ty params isVariadic))))
- | FunctionNoParams _ ->
-     Utils.error "AilTypesAux.adjust ==> FunctionNoParams"
+ | FunctionNoParams ret_qs_ty ->
+      (* STD §6.7.6.3#8 *)
+     (no_qualifiers, Ctype a (Pointer qs (Ctype [] (FunctionNoParams ret_qs_ty))))
  | ty ->
      (qs, Ctype a ty)
 end

@@ -282,14 +282,59 @@ instance forall 'a. (Located (statement 'a))
     stmt.loc
 end
 
+
+(* This type describes what is known by the end of a translation unit about the
+   parameters of a function: it reflects the composite type of all the declarations of
+   the function (§6.2.7#3, §6.2.7#4). *)
+type function_parameters =
+  | FunParams_no_information
+      (* in the translation unit, every declaration of the function has `()`, and
+         none of them is a definition. MEANING: nothing is known about the number or
+         the types of the parameters (§6.7.6.3#14, sentence 3). *)
+  | FunParams_no_prototype of list (qualifiers * ctype * (* isRegister *) bool)
+      (* in the translation unit, the function is defined with an identifier list
+         (old K&R style) and it has no declaration with a parameter type list.
+         MEANING: the parameters are known but the function has no prototype (§6.9.1#7).
+         NOTE: the parser currently rejects identifier-list definitions, so the
+         only value produced is [FunParams_no_prototype []], for `T f() { ... }`
+         (empty identifier list: the function has no parameters, §6.7.6.3#14,
+         sentence 2). *)
+  | FunParams_prototype of list (qualifiers * ctype * (* isRegister *) bool)
+                         * bool (* is_variadic *)
+      (* in the translation unit, the function has a prototype (a declaration, possibly
+         its definition, that declares the types of its parameters, §6.2.1#2).
+         MEANING: the number and the types of the parameters are known, and calls are
+         checked and their arguments converted against them (§6.5.2.2#2, §6.5.2.2#7).
+         NOTE: the empty list corresponds to `(void)` (§6.7.6.3#10). *)
+
+type function_declaration = <|
+  fdecl_return: qualifiers * ctype;
+  fdecl_params: function_parameters;
+  fdecl_is_inline: bool;
+  fdecl_is_Noreturn: bool;
+|>
+
+(* TODO: move this to AilSyntaxAux ? *)
+val has_prototype: function_declaration -> bool
+let has_prototype fdecl =
+  match fdecl.fdecl_params with
+  | FunParams_prototype _ _ -> true
+  | _                       -> false
+  end
+
+val ctype_of_function_declaration: list Annot.annot -> function_declaration -> ctype
+let ctype_of_function_declaration annots fdecl =
+  match fdecl.fdecl_params with
+  | FunParams_prototype params is_variadic ->
+      Ctype annots (Function fdecl.fdecl_return params is_variadic)
+  | _ ->
+      Ctype annots (FunctionNoParams fdecl.fdecl_return)
+  end
+
+
 type declaration =
   | Decl_object   of (storageDuration * bool) * maybe alignment * qualifiers * ctype
-  | Decl_function of bool (* has_prototype *)
-                   * (qualifiers * ctype) (* return qualifiers *)
-                   * (list (qualifiers * ctype * (* isRegister *)bool))
-                   * bool (* is_variadic *)
-                   * bool (* is_inline *)
-                   * bool (* is_Noreturn *)
+  | Decl_function of function_declaration
 
 (* external identifier kind *)
 type id_kind =

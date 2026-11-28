@@ -189,11 +189,26 @@ let rec wrap_atomic (Ctype.Ctype annots ty_ as ty) =
 type fun_declaration =
   ((Ctype.qualifiers * Ctype.ctype) * maybe (list (Ctype.qualifiers * Ctype.ctype * bool)) * bool * bool * bool)
 
-val make_composite_fdecl: IntegerImpl.implementation -> fun_declaration -> fun_declaration -> maybe fun_declaration
-let make_composite_fdecl impl fdecl1 fdecl2 =
+(* [make_composite_fdecl impl (is_empty_def1, fdecl1) (is_empty_def2, fdecl2)] is the
+ * composite of two declarations of a function if they are compatible (§6.7.6.3#15,
+ * §6.2.7#3). [is_empty_defN] indicates whether the function is known (from the
+ * declarations summarised by [fdeclN]) to be defined with an empty identifier list, in
+ * which case it has no parameters (§6.7.6.3#14, sentence 2). *)
+val make_composite_fdecl:
+  IntegerImpl.implementation -> (bool * fun_declaration) -> (bool * fun_declaration) ->
+  maybe fun_declaration
+let make_composite_fdecl impl (is_empty_def1, fdecl1) (is_empty_def2, fdecl2) =
   let ((ret_qs1, ret_ty1), params_opt1, is_variadic1, is_inline1, is_Noreturn1) = fdecl1 in
   let ((ret_qs2, ret_ty2), params_opt2, is_variadic2, is_inline2, is_Noreturn2) = fdecl2 in
-  if not (AilTypesAux.are_compatible impl (ret_qs1, ret_ty1) (ret_qs1, ret_ty2)) then
+  (* compatibility of a parameter type list with a declaration without one
+     (§6.7.6.3#15, sentences 3 and 4) *)
+  let compatible_with_no_params is_empty_def params =
+    if is_empty_def then
+      (* "both shall agree in the number of parameters" *)
+      List.null params
+    else
+      AilTypesAux.are_compatible_with_promoted_params impl params in
+  if not (AilTypesAux.are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)) then
     Nothing
   else if is_variadic1 <> is_variadic2 then
     Nothing
@@ -213,9 +228,15 @@ let make_composite_fdecl impl fdecl1 fdecl2 =
                     Nothing
               end
           | (Nothing, Just params) ->
-              mk_composite (Just params)
+              if compatible_with_no_params is_empty_def1 params then
+                mk_composite (Just params)
+              else
+                Nothing
           | (Just params, Nothing) ->
-              mk_composite (Just params)
+              if compatible_with_no_params is_empty_def2 params then
+                mk_composite (Just params)
+              else
+                Nothing
           | (Nothing, Nothing) ->
               mk_composite Nothing
         end
