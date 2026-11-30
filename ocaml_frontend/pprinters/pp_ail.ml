@@ -275,24 +275,24 @@ let pp_ctype_aux ~is_human pp_ident_opt qs (Ctype (_, ty) as cty) =
           | Array (elem_ty, n_opt) ->
               fun k -> aux p' qs elem_ty (k ^^ (P.brackets (P.optional pp_integer n_opt)))
           | Function ((ret_qs, ret_ty), params, isVariadic) ->
-              fun k -> aux p' ret_qs ret_ty P.empty ^^^
+              fun k -> aux p' ret_qs ret_ty (P.space ^^
                       P.parens k ^^
                       P.parens (
                         (if List.length params = 0 then !^"void" else comma_list (fun (qs, ty, _) -> aux p' qs ty P.empty) params) ^^
                         (if isVariadic then P.comma ^^^ P.dot ^^ P.dot ^^ P.dot else P.empty)
-                      )
+                      ))
           | FunctionNoParams ((ret_qs, ret_ty)) ->
-              fun k -> aux p' ret_qs ret_ty P.empty ^^^
-              P.parens k ^^ P.parens (P.empty)
+              fun k -> aux p' ret_qs ret_ty (P.space ^^
+              P.parens k ^^ P.parens (P.empty))
           | Pointer (ref_qs, ref_ty) ->
               fun k ->
                 begin match ref_ty with
                   | Ctype (_, Function ((ret_qs, ret_ty), params, isVariadic)) ->
-                    aux p' ret_qs ret_ty P.empty ^^^ P.parens (P.star ^^ k) ^^^
+                    aux p' ret_qs ret_ty (P.space ^^ P.parens (P.star ^^ k) ^^^
                       P.parens (
                         (if List.length params = 0 then !^ "void" else comma_list (fun (qs, ty, _) -> aux p' qs ty P.empty) params) ^^
                         (if isVariadic then P.comma ^^^ P.dot ^^ P.dot ^^ P.dot else P.empty)
-                      )
+                      ))
                   | _ ->
                       aux p' ref_qs ref_ty (wrap (P.star ^^ pp_qualifiers qs ^^ k))
                 end
