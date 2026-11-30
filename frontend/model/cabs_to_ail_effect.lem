@@ -188,14 +188,14 @@ end
 type function_declaration =
   | FDeclPrototype of
         Loc.t
-      * (Ctype.qualifiers * Ctype.ctype)
+      * Ctype.ctype
       * list (Ctype.qualifiers * Ctype.ctype * bool)
       * bool (* isVariadic *)
       * bool (* isInline *)
       * bool (* isNoReturn *)
   | FDeclEmptyParentheses of
         Loc.t
-      * (Ctype.qualifiers * Ctype.ctype)
+      * Ctype.ctype
       * bool (* isVariadic *)
       * bool (* isInline *)
       * bool (* isNoReturn *)
@@ -251,7 +251,7 @@ type state = <|
   (* the boolean in the parameters list tells whether there was a register storage-class *)
   function_declarations: map Symbol.sym (
     (*is_empty_def*)bool * Loc.t * Annot.attributes *
-    ( (Ctype.qualifiers * Ctype.ctype)                     (* qualifier and return type *)
+    ( Ctype.ctype                                          (* return type (unqualified) *)
     * maybe (list (Ctype.qualifiers * Ctype.ctype * bool)) (* Nothing if there was no parameter type list,
                                                                 the boolean is the isRegister flag *)
     * bool * bool * bool )                                   (* isVariadic, isInline, isNoReturn flags *)
@@ -2100,8 +2100,8 @@ val function_type_if_without_prototype:
 let function_type_if_without_prototype sym =
   read_inner (fun st ->
     match Map.lookup sym st.function_declarations with
-      | Just (_, _, _, (ret_qs_ty, Nothing, _, _, _)) ->
-          Just (Ctype.Ctype [] (Ctype.FunctionNoParams ret_qs_ty))
+      | Just (_, _, _, (ret_ty, Nothing, _, _, _)) ->
+          Just (Ctype.Ctype [] (Ctype.FunctionNoParams ret_ty))
       | _ ->
           Nothing
     end
@@ -2119,7 +2119,7 @@ val register_function_declaration:
   Annot.attributes ->
   Symbol.sym ->
   bool ->
-  ( (Ctype.qualifiers * Ctype.ctype)
+  ( Ctype.ctype
   * maybe (list (Ctype.qualifiers * Ctype.ctype * bool))
   * bool
   * bool
@@ -2131,12 +2131,12 @@ let register_function_declaration loc attrs sym is_definition decl =
     let (_, params_opt, _, _, _) = decl in
     is_definition && Maybe.isNothing params_opt in
   (* DEBUG *)
-  let string_of_decl ((ret_qs, ret_ty), params_opt, isVariadic, _, _) =
+  let string_of_decl (ret_ty, params_opt, isVariadic, _, _) =
     let fun_ty = match params_opt with
       | Nothing ->
-        Ctype.Ctype [Annot.Aloc loc] (Ctype.FunctionNoParams (ret_qs, ret_ty))
+        Ctype.Ctype [Annot.Aloc loc] (Ctype.FunctionNoParams ret_ty)
       | Just params ->
-          Ctype.Ctype [Annot.Aloc loc] (Ctype.Function (ret_qs, ret_ty) params isVariadic)
+          Ctype.Ctype [Annot.Aloc loc] (Ctype.Function ret_ty params isVariadic)
     end in
     Pp.stringFromCtype_human Ctype.no_qualifiers fun_ty ^
     (if Maybe.isNothing params_opt && isVariadic then " WARNING: isVariadic when NOPARAMS" else "")
@@ -2515,14 +2515,14 @@ let inline is_incomplete = cabs_to_ail_effect_is_incomplete
    says whether the translation unit has a definition for it. *)
 val mk_function_declaration:
   bool ->
-  ( (Ctype.qualifiers * Ctype.ctype)
+  ( Ctype.ctype
   * maybe (list (Ctype.qualifiers * Ctype.ctype * bool))
   * bool
   * bool
   * bool) ->
   A.declaration
 let mk_function_declaration is_defined
-  (ret_qs_ty, params_opt, is_variadic, is_inline, is_Noreturn)
+  (ret_ty, params_opt, is_variadic, is_inline, is_Noreturn)
 =
   let params =
     match params_opt with
@@ -2539,7 +2539,7 @@ let mk_function_declaration is_defined
             A.FunParams_no_information
     end in
   A.Decl_function <|
-    A.fdecl_return= ret_qs_ty;
+    A.fdecl_return= ret_ty;
     A.fdecl_params= params;
     A.fdecl_is_inline= is_inline;
     A.fdecl_is_Noreturn= is_Noreturn;

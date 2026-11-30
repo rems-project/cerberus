@@ -963,7 +963,7 @@ let translate_function_call loc annots is_used translate_expr stdlib e es =
   (* let is_used_pe = Caux.mk_boolean_pe is_used in *)
   let (expect_ret_ty, expect_params, expect_is_variadic) =
     match ctype_of e with
-      | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.Function (_, ret_ty) qs_tys is_variadic))) ->
+      | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.Function ret_ty qs_tys is_variadic))) ->
           (ret_ty, qs_tys, is_variadic)
       | (*BISECT-IGNORE*) _ ->
           illTypedAil loc "AilEcall"
@@ -1294,7 +1294,7 @@ let translate_function_call_no_prototype loc annots translate_expr stdlib e es =
   let ctype_of = ctype_of conf impls in
   let expect_ret_ty =
     match ctype_of e with
-      | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.FunctionNoParams (_, ret_ty)))) ->
+      | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.FunctionNoParams ret_ty))) ->
           ret_ty
       | (*BISECT-IGNORE*) _ ->
           illTypedAil loc "AilEcall (no prototype)"
@@ -2922,9 +2922,9 @@ end
           (* NOTE: when there are no arguments, we don't need all the temporary object creation stuff *)
           (* STD §6.5.2.2 *)
           let ret_ty = match ctype_of e with
-            | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.FunctionNoParams (_, ret_ty)))) ->
+            | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.FunctionNoParams ret_ty))) ->
                 ret_ty
-            | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.Function (_, ret_ty) params isVariadic))) ->
+            | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.Function ret_ty params isVariadic))) ->
                 if List.length params = 0 && (not isVariadic) then
                   ret_ty
                 else
@@ -4661,7 +4661,7 @@ let translate_program stdlib (startup_sym_opt, sigm) =
           end
       
       | A.Decl_function fdecl ->
-          let (_, return_ty) = fdecl.A.fdecl_return in
+          let return_ty = fdecl.A.fdecl_return in
           let is_Noreturn = fdecl.A.fdecl_is_Noreturn in
           let (params, is_variadic, has_proto) =
             match fdecl.A.fdecl_params with

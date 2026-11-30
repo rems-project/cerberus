@@ -267,13 +267,13 @@ let rec symbolify_ctype (Ctype (annots, ty)) =
   | Atomic ty ->
       symbolify_ctype ty >>= fun ty' ->
       Eff.return (Atomic ty')
-  | Function ((ret_qs, ret_ty), params, isVariadic) ->
+  | Function (ret_ty, params, isVariadic) ->
       symbolify_ctype ret_ty >>= fun ret_ty' ->
       Eff.mapM (fun (qs, ty, _) -> symbolify_ctype ty >>= fun ty' -> Eff.return (qs, ty', false)) params >>= fun params' ->
-      Eff.return (Function ((ret_qs, ret_ty'), params', isVariadic))
-  | FunctionNoParams (ret_qs, ret_ty) ->
+      Eff.return (Function (ret_ty', params', isVariadic))
+  | FunctionNoParams ret_ty ->
       symbolify_ctype ret_ty >>= fun ret_ty' ->
-      Eff.return (FunctionNoParams (ret_qs, ret_ty'))
+      Eff.return (FunctionNoParams ret_ty')
   | Pointer (qs, ty) ->
       symbolify_ctype ty >>= fun ty' ->
       Eff.return (Pointer (qs, ty'))
@@ -1316,8 +1316,7 @@ ctype:
     { Ctype ([], Array (ty, n_opt)) }
 | ty= ctype params= delimited(LPAREN, params, RPAREN)
     { let (tys, is_variadic) = params in
-      Ctype ([], Function ( (Ctype.no_qualifiers, ty)
-                          , List.map (fun ty -> (Ctype.no_qualifiers, ty, false)) tys, false)) }
+      Ctype ([], Function (ty, List.map (fun ty -> (Ctype.no_qualifiers, ty, false)) tys, false)) }
 | CONST ty= ctype STAR
     { Ctype ([], Pointer ({ no_qualifiers with const= true }, ty)) }
 | ty= ctype STAR

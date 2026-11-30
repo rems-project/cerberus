@@ -1521,7 +1521,7 @@ and typecheck_expr callconv tagDefs (env: typing_env) expected_bTy (Expr annot e
         infer_pexpr tagDefs env ty_pe >>= export_pexpr >>= fun ty_pe' ->
         infer_pexpr tagDefs env pe    >>= export_pexpr >>= fun (Pexpr _ bTy _ as pe') ->
         match (ty_pe, bTy) with
-          | ( Pexpr _ _ (PEval (Vctype (Cty.Ctype _ (Cty.Pointer _ (Cty.Ctype _ (Cty.Function (qs, ty) params isVariadic))))))
+          | ( Pexpr _ _ (PEval (Vctype (Cty.Ctype _ (Cty.Pointer _ (Cty.Ctype _ (Cty.Function ty params isVariadic))))))
             , BTy_loaded OTy_pointer ) ->
               begin
                 if isVariadic then
@@ -1557,7 +1557,7 @@ and typecheck_expr callconv tagDefs (env: typing_env) expected_bTy (Expr annot e
               let ret_oTy_opt = Core_aux.core_object_type_of_ctype ty in
               guard_match loc "ccall" expected_bTy (maybe BTy_unit BTy_loaded ret_oTy_opt) >>
               E.return (Eccall annot ty_pe' pe' pes')
-          | ( Pexpr _ _ (PEval (Vctype (Cty.Ctype _ (Cty.Pointer _ (Cty.Ctype _ (Cty.FunctionNoParams (qs, ty)))))))
+          | ( Pexpr _ _ (PEval (Vctype (Cty.Ctype _ (Cty.Pointer _ (Cty.Ctype _ (Cty.FunctionNoParams ty))))))
             , BTy_loaded OTy_pointer ) ->
               (* TODO: need to do something better for the inner arg calling convention *)
               (* the type of the called expression has no prototype: for the inner arg

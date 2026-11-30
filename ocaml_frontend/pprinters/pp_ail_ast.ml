@@ -38,7 +38,7 @@ let rec pp_ctype_human_aux qs (Ctype (_, ty)) =
         prefix_pp_qs ^^ Pp_ail.pp_basicType bty
     | Array (elem_ty, n_opt) ->
         !^ "array" ^^^ P.optional Pp_ail.pp_integer n_opt ^^^ !^ "of" ^^^ pp_ctype_human qs elem_ty
-    | Function ((ret_qs, ret_ty), params, is_variadic) ->
+    | Function (ret_ty, params, is_variadic) ->
         (* TODO: warn if [qs] is not empty, this is an invariant violation *)
         if not (AilTypesAux.is_unqualified qs) then
           print_endline "TODO: warning, found qualifiers in a function type (this is an UB)"; (* TODO: is it really UB? *)
@@ -50,14 +50,14 @@ let rec pp_ctype_human_aux qs (Ctype (_, ty)) =
               (pp_ctype_human param_qs param_ty)
           ) params
         ) ^^^
-        !^ "returning" ^^^ pp_ctype_human ret_qs ret_ty
-    | FunctionNoParams ((ret_qs, ret_ty)) ->
+        !^ "returning" ^^^ pp_ctype_human no_qualifiers ret_ty
+    | FunctionNoParams ret_ty ->
         (* TODO: warn if [qs] is not empty, this is an invariant violation *)
         if not (AilTypesAux.is_unqualified qs) then
           print_endline "TODO: warning, found qualifiers in a function type (this is an UB)"; (* TODO: is it really UB? *)
         
         !^ "function (NO PARAMS)" ^^^
-        !^ "returning" ^^^ pp_ctype_human ret_qs ret_ty
+        !^ "returning" ^^^ pp_ctype_human no_qualifiers ret_ty
     | Pointer (ref_qs, ref_ty) ->
         prefix_pp_qs ^^ !^ "pointer to" ^^^ pp_ctype_human ref_qs ref_ty
     | Atomic atom_ty ->
@@ -118,17 +118,17 @@ let rec pp_genType = function
       !^ "GenArray" ^^ P.brackets (pp_ctype_human no_qualifiers ty ^^ P.comma ^^^ !^ "None")
   | GenArray (ty, Some n) ->
       !^ "GenArray" ^^ P.brackets (pp_ctype_human no_qualifiers ty ^^ P.comma ^^^ !^ "Some" ^^ P.brackets (Pp_ail.pp_integer n))
- | GenFunction ((ret_qs, ret_ty), params, is_variadic) ->
+ | GenFunction (ret_ty, params, is_variadic) ->
       !^ "GenFunction" ^^ P.brackets (
         comma_list (fun (qs, ty, isRegister) ->
           P.parens (pp_ctype_human qs ty ^^
                     P.comma ^^^ !^ (if isRegister then "true" else "false"))
         ) params ^^ P.comma ^^ !^ (if is_variadic then "true" else "false")
        ) ^^^
-       !^ "returning" ^^^ pp_ctype_human ret_qs ret_ty
- | GenFunctionNoParams (ret_qs, ret_ty) ->
+       !^ "returning" ^^^ pp_ctype_human no_qualifiers ret_ty
+ | GenFunctionNoParams ret_ty ->
       !^ "GenFunctionNoParams" ^^ P.brackets (P.empty) ^^^
-       !^ "returning" ^^^ pp_ctype_human ret_qs ret_ty
+       !^ "returning" ^^^ pp_ctype_human no_qualifiers ret_ty
  | GenPointer (ref_qs, ref_ty) ->
      !^ "GenPointer" ^^ P.brackets (pp_ctype_human ref_qs ref_ty)
   | GenStruct sym ->

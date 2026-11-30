@@ -677,12 +677,12 @@ let rec normalise_ctype impl (Ctype annots ty_) =
     | Array elem_ty n_opt ->
         Array (normalise_ctype impl elem_ty) n_opt
 
-    | Function (qs, ret_ty) params is_variadic ->
-        Function (qs, normalise_ctype impl ret_ty)
+    | Function ret_ty params is_variadic ->
+        Function (normalise_ctype impl ret_ty)
           (List.map (fun (qs, ty, b) -> (qs, normalise_ctype impl ty, b)) params)
           is_variadic
-    | FunctionNoParams (qs, ret_ty) ->
-        FunctionNoParams (qs, normalise_ctype impl ret_ty)
+    | FunctionNoParams ret_ty ->
+        FunctionNoParams (normalise_ctype impl ret_ty)
     | Pointer qs ref_ty ->
         Pointer qs (normalise_ctype impl ref_ty)
     | Atomic atom_ty ->

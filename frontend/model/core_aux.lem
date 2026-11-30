@@ -35,7 +35,7 @@ let rec core_object_type_of_ctype (Ctype _ ty) =
           | Nothing ->
               Nothing
         end
-    | Function (_, ret_ty) xs isVariadic ->
+    | Function ret_ty xs isVariadic ->
         Nothing
     | FunctionNoParams _ ->
         Nothing

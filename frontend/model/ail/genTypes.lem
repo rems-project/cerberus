@@ -18,10 +18,10 @@ type genType =
  | GenVoid
  | GenBasic of genBasicType
  | GenArray of ctype * (maybe integer)
- | GenFunction of (qualifiers * ctype)
+ | GenFunction of ctype
               * list (qualifiers * ctype * (* is_register *)bool)
               * (* is_variadic *)bool
- | GenFunctionNoParams of (qualifiers * ctype) (* function type with no `prototype' *)
+ | GenFunctionNoParams of ctype (* function type with no `prototype' *)
  | GenPointer of qualifiers * ctype
  | GenStruct of Symbol.sym
  | GenUnion of Symbol.sym
@@ -144,11 +144,11 @@ let rec eq_genType gty1 gty2 =
         gbty1 = gbty2
     | (GenArray ty1 n1_opt, GenArray ty2 n2_opt) ->
         ty1 = ty2 && n1_opt = n2_opt
-    | (GenFunction (qs1, ty1) params1 b1,
-       GenFunction (qs2, ty2) params2 b2 ) ->
-        qs1 = qs2 && ty1 = ty2 && params1 = params2 && b1 = b2
-    |  (GenFunctionNoParams (qs1, ty1), GenFunctionNoParams (qs2, ty2)) ->
-        qs1 = qs2 && ty1 = ty2
+    | (GenFunction ty1 params1 b1,
+       GenFunction ty2 params2 b2 ) ->
+        ty1 = ty2 && params1 = params2 && b1 = b2
+    |  (GenFunctionNoParams ty1, GenFunctionNoParams ty2) ->
+        ty1 = ty2
     | (GenPointer qs1 ty1, GenPointer qs2 ty2) ->
         qs1 = qs2 && ty1 = ty2
     | (GenStruct tag1, GenStruct tag2) ->
@@ -211,10 +211,10 @@ match ty with
       GenPointer qs ty
   | Array ty n_opt ->
       GenArray ty n_opt
-  | Function qs_ty params b ->
-      GenFunction qs_ty params b
-  | FunctionNoParams qs_ty ->
-      GenFunctionNoParams qs_ty
+  | Function ret_ty params b ->
+      GenFunction ret_ty params b
+  | FunctionNoParams ret_ty ->
+      GenFunctionNoParams ret_ty
   | Atomic ty ->
       GenAtomic (inject_type ty)
   | Struct tag ->

@@ -879,21 +879,21 @@ let rec ~{coq} are_compatible impl (qs1, Ctype _ ty1) (qs2, Ctype _ ty2) =
              | (Nothing, Just _ ) -> true
              | (Nothing, Nothing) -> true
            end
-    | (Function (ret_qs1, ret_ty1) params1 isVariadic1, Function (ret_qs2, ret_ty2) params2 isVariadic2) ->
+    | (Function ret_ty1 params1 isVariadic1, Function ret_ty2 params2 isVariadic2) ->
         (* STD §6.7.6.3#15, sentence 2 *)
-           are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)
+           are_compatible impl (no_qualifiers, ret_ty1) (no_qualifiers, ret_ty2)
         && are_compatible_params impl params1 params2
         && isVariadic1 = isVariadic2
-    | (FunctionNoParams (ret_qs1, ret_ty1), FunctionNoParams (ret_qs2, ret_ty2)) ->
-        are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)
-    | (Function (ret_qs1, ret_ty1) params1 isVariadic1, FunctionNoParams (ret_qs2, ret_ty2)) ->
+    | (FunctionNoParams ret_ty1, FunctionNoParams ret_ty2) ->
+        are_compatible impl (no_qualifiers, ret_ty1) (no_qualifiers, ret_ty2)
+    | (Function ret_ty1 params1 isVariadic1, FunctionNoParams ret_ty2) ->
         (* STD §6.7.6.3#15, sentence 3 *)
-           are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)
+           are_compatible impl (no_qualifiers, ret_ty1) (no_qualifiers, ret_ty2)
         && not isVariadic1
         && are_compatible_with_promoted_params impl params1
-    | (FunctionNoParams (ret_qs1, ret_ty1), Function (ret_qs2, ret_ty2) params2 isVariadic2) ->
+    | (FunctionNoParams ret_ty1, Function ret_ty2 params2 isVariadic2) ->
         (* STD §6.7.6.3#15, sentence 3 *)
-           are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)
+           are_compatible impl (no_qualifiers, ret_ty1) (no_qualifiers, ret_ty2)
         && not isVariadic2
         && are_compatible_with_promoted_params impl params2
     | (Pointer ref_qs1 ref_ty1, Pointer ref_qs2 ref_ty2) ->
@@ -994,8 +994,7 @@ let rec ~{coq} make_composite impl (Ctype a1 ty1 as cty1) (Ctype a2 ty2 as cty2)
               Nothing
         end in
           Maybe.map (fun ty -> Ctype (a1++a2) (Array ty n_opt)) (make_composite impl elem_ty1 elem_ty2)
-    | (Function (ret_qs1, ret_ty1) params1 isVariadic1, Function (ret_qs2, ret_ty2) params2 isVariadic2) ->
-        (* TODO: return qualifiers? *)
+    | (Function ret_ty1 params1 isVariadic1, Function ret_ty2 params2 isVariadic2) ->
         (* TODO: like the preceding comment said, there is quite a bit of
            simplication here *)
         if isVariadic1 <> isVariadic2 then
@@ -1003,37 +1002,37 @@ let rec ~{coq} make_composite impl (Ctype a1 ty1 as cty1) (Ctype a2 ty2 as cty2)
           Nothing
         else match (make_composite impl ret_ty1 ret_ty2, make_composite_params params1 params2) with
           | (Just ret_ty, Just params) ->
-              Just (Ctype (a1++a2) (Function (ret_qs1, ret_ty) params isVariadic1))
+              Just (Ctype (a1++a2) (Function ret_ty params isVariadic1))
           | _ ->
               (* TODO: this is redundant given the compatibility check *)
               Nothing
         end
-    | (FunctionNoParams (ret_qs1, ret_ty1), FunctionNoParams (ret_qs2, ret_ty2)) ->
+    | (FunctionNoParams ret_ty1, FunctionNoParams ret_ty2) ->
         match make_composite impl ret_ty1 ret_ty2 with
           | Just ret_ty ->
-              Just (Ctype (a1++a2) (FunctionNoParams (ret_qs1, ret_ty)))
+              Just (Ctype (a1++a2) (FunctionNoParams ret_ty))
           | Nothing ->
               Nothing
         end
-    | (Function (ret_qs1, ret_ty1) params1 isVariadic1, FunctionNoParams (ret_qs2, ret_ty2)) ->
+    | (Function ret_ty1 params1 isVariadic1, FunctionNoParams ret_ty2) ->
         if isVariadic1 then
           (* TODO: this is redundant given the compatibility check *)
           Nothing
         else match make_composite impl ret_ty1 ret_ty2 with
           | Just ret_ty ->
-              Just (Ctype (a1++a2) (Function (ret_qs1, ret_ty) params1 isVariadic1))
+              Just (Ctype (a1++a2) (Function ret_ty params1 isVariadic1))
           | Nothing ->
               (* TODO: this is redundant given the compatibility check *)
               Nothing
         end
-    | (FunctionNoParams (ret_qs1, ret_ty1), Function (ret_qs2, ret_ty2) params2 isVariadic2) ->
+    | (FunctionNoParams ret_ty1, Function ret_ty2 params2 isVariadic2) ->
         if isVariadic2 then
           (* TODO: this is redundant given the compatibility check *)
           Nothing
         else match make_composite impl ret_ty1 ret_ty2 with
           | Just ret_ty ->
               (* TODO: check the prototype thing *)
-              Just (Ctype (a1++a2) (Function (ret_qs1, ret_ty) params2 isVariadic2))
+              Just (Ctype (a1++a2) (Function ret_ty params2 isVariadic2))
           | Nothing ->
               (* TODO: this is redundant given the compatibility check *)
               Nothing
@@ -1083,10 +1082,10 @@ end
 val function_coercion: ctype -> ctype
 let function_coercion (Ctype loc ty) =
 Ctype loc $ match ty with
-  | Function ret_qs_ty params isVariadic ->
-      Pointer no_qualifiers (Ctype [] (Function ret_qs_ty params isVariadic))
-  | FunctionNoParams ret_qs_ty ->
-      Pointer no_qualifiers (Ctype [] (FunctionNoParams ret_qs_ty))
+  | Function ret_ty params isVariadic ->
+      Pointer no_qualifiers (Ctype [] (Function ret_ty params isVariadic))
+  | FunctionNoParams ret_ty ->
+      Pointer no_qualifiers (Ctype [] (FunctionNoParams ret_ty))
   | ty ->
       ty
 end
@@ -1297,15 +1296,15 @@ match ty with
          doesn't do the right thing. Cabs_to_ail should not use it anymore
          (at least not for Array) *)
       (no_qualifiers, Ctype a (Pointer qs elem_ty))
- | Function ret_qs_ty params isVariadic ->
+ | Function ret_ty params isVariadic ->
       (* STD §6.7.6.3#8 *)
      let () = Debug.warn [] (fun () ->
        "(unsure) AilTypesAux.Function, qualifiers"
      ) in
-     (no_qualifiers, Ctype a (Pointer qs (Ctype [] (Function ret_qs_ty params isVariadic))))
- | FunctionNoParams ret_qs_ty ->
+     (no_qualifiers, Ctype a (Pointer qs (Ctype [] (Function ret_ty params isVariadic))))
+ | FunctionNoParams ret_ty ->
       (* STD §6.7.6.3#8 *)
-     (no_qualifiers, Ctype a (Pointer qs (Ctype [] (FunctionNoParams ret_qs_ty))))
+     (no_qualifiers, Ctype a (Pointer qs (Ctype [] (FunctionNoParams ret_ty))))
  | ty ->
      (qs, Ctype a ty)
 end

@@ -92,10 +92,10 @@ let rec are_compatible_aux impl ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1)
              | (Nothing, Just _ ) -> true
              | (Nothing, Nothing) -> true
            end
-    | (Function (ret_qs1, ret_ty1) params1 isVariadic1, Function (ret_qs2, ret_ty2) params2 isVariadic2) ->
+    | (Function ret_ty1 params1 isVariadic1, Function ret_ty2 params2 isVariadic2) ->
         (* STD §6.7.6.3#15 *)
         (* TODO: when the two types do not both have a param list *)
-           are_compatible_aux (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)
+           are_compatible_aux (no_qualifiers, ret_ty1) (no_qualifiers, ret_ty2)
         && are_compatible_params impl env params1 params2
         && isVariadic1 = isVariadic2
     | (Pointer ref_qs1 ref_ty1, Pointer ref_qs2 ref_ty2) ->

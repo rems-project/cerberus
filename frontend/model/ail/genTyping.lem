@@ -629,15 +629,15 @@ let rec annotate_expression annotate_block sigm gamm ctx
         E.add "§6.5.3.2#1" >>= fun () ->
         annotate_expression CTXaddr e >>= fun a_e ->
         match GenTypes.genTypeCategoryOf a_e with
-          | GenRValueType (GenFunction ty params isVariadic) ->
+          | GenRValueType (GenFunction ret_ty params isVariadic) ->
               (* e is a 'function designator' *)
               let gty' =
-                GenPointer no_qualifiers (Ctype [] (Function ty params isVariadic)) in
+                GenPointer no_qualifiers (Ctype [] (Function ret_ty params isVariadic)) in
               E.return (AilEunary Address a_e, GenRValueType gty')
-          | GenRValueType (GenFunctionNoParams ret_qs_ty) ->
+          | GenRValueType (GenFunctionNoParams ret_ty) ->
               (* e is a 'function designator' whose type has no prototype *)
               let gty' =
-                GenPointer no_qualifiers (Ctype [] (FunctionNoParams ret_qs_ty)) in
+                GenPointer no_qualifiers (Ctype [] (FunctionNoParams ret_ty)) in
               E.return (AilEunary Address a_e, GenRValueType gty')
           | GenRValueType gty ->
               E.constraint_violation (with_cursor_from (locOf e) loc)
@@ -880,7 +880,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
             match object_gty with
               | GenPointer qs object_ty ->
                   let params_wo_ptr = [(qs, Ctype [] (unatomic_ object_ty), false); (no_qualifiers, memorder_ty, false)] in
-                  let gen_fun_ty = GenRValueType (GenFunction (qs, Cty.void) ((qs, Ctype [] (Pointer qs object_ty), false) :: params_wo_ptr) false) in
+                  let gen_fun_ty = GenRValueType (GenFunction Cty.void ((qs, Ctype [] (Pointer qs object_ty), false) :: params_wo_ptr) false) in
                   guard_violation loc_cursor (AtomicAddressArgumentMustBeAtomic AtomicStore object_ty) (AAux.is_atomic object_ty) >>= fun () ->
                   annotate_arguments loc_cursor false (desired_e :: order_e :: args) (Just params_wo_ptr) >>= fun es' ->
                   match memory_order_of_expr order_e with
@@ -904,7 +904,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
               | GenPointer qs object_ty ->
                   let ret_ty = Ctype [] (unatomic_ object_ty) in
                   let params_wo_ptr = [(no_qualifiers, memorder_ty, false)] in
-                  let gen_fun_ty = GenRValueType (GenFunction (qs, ret_ty) ((qs, Ctype [] (Pointer qs object_ty), false) :: params_wo_ptr) false) in
+                  let gen_fun_ty = GenRValueType (GenFunction ret_ty ((qs, Ctype [] (Pointer qs object_ty), false) :: params_wo_ptr) false) in
                   guard_violation loc_cursor (AtomicAddressArgumentMustBeAtomic AtomicLoad object_ty) (AAux.is_atomic object_ty) >>= fun () ->
                   annotate_arguments loc_cursor false (order_e :: args) (Just params_wo_ptr) >>= fun es' ->
                   match memory_order_of_expr order_e with
@@ -926,7 +926,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
               | GenPointer qs object_ty ->
                   let ret_ty = Ctype [] (unatomic_ object_ty) in
                   let params_wo_ptr = [(qs, ret_ty, false); (no_qualifiers, memorder_ty, false)] in
-                  let gen_fun_ty = GenRValueType (GenFunction (qs, ret_ty) ((qs, Ctype [] (Pointer qs object_ty), false) :: params_wo_ptr) false) in
+                  let gen_fun_ty = GenRValueType (GenFunction ret_ty ((qs, Ctype [] (Pointer qs object_ty), false) :: params_wo_ptr) false) in
                   guard_violation loc_cursor (AtomicAddressArgumentMustBeAtomic AtomicExchange object_ty) (AAux.is_atomic object_ty) >>= fun () ->
                   annotate_arguments loc_cursor false args (Just params_wo_ptr) >>= fun es' ->
                   E.return (AilEcall (AnnotatedExpression gen_fun_ty annots' loc' (AilEbuiltin b)) (object_e' :: es')
@@ -942,7 +942,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                   let ty = Ctype [] (unatomic_ object_ty) in
                   let params_wo_ptr = [(qs, Ctype [] (Pointer qs ty), false); (qs, ty, false);
                                        (no_qualifiers, memorder_ty, false); (no_qualifiers, memorder_ty, false)] in
-                  let gen_fun_ty = GenRValueType $GenFunction (no_qualifiers, Ctype [] (Basic (Integer Bool)))
+                  let gen_fun_ty = GenRValueType $GenFunction (Ctype [] (Basic (Integer Bool)))
                                        ((qs, Ctype [] (Pointer qs object_ty), false) :: params_wo_ptr) false in
                   guard_violation loc_cursor (AtomicAddressArgumentMustBeAtomic AtomicCompareExchange object_ty) (AAux.is_atomic object_ty) >>= fun () ->
                   let (params1, params2) = List.splitAt 2 params_wo_ptr in
@@ -970,7 +970,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                   let params_wo_ptr = [(qs, Ctype [] (Pointer qs ty), false); (qs, ty, false);
                                        (no_qualifiers, memorder_ty, false); (no_qualifiers, memorder_ty, false)] in
                   let gen_fun_ty = GenRValueType
-                    (GenFunction (no_qualifiers, Ctype [] (Basic (Integer Bool)))
+                    (GenFunction (Ctype [] (Basic (Integer Bool)))
                       ((qs, Ctype [] (Pointer qs object_ty), false) :: params_wo_ptr) false) in
                   guard_violation loc_cursor (AtomicAddressArgumentMustBeAtomic AtomicCompareExchange object_ty) (AAux.is_atomic object_ty) >>= fun () ->
                   let (params1, params2) = List.splitAt 2 params_wo_ptr in
@@ -1029,7 +1029,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
             let params = [(no_qualifiers, uintptr_t, false); (no_qualifiers, mk_ctype_pointer no_qualifiers void, false)] in
             annotate_arguments loc_cursor false [from_e; to_e] (Just params) >>= fun es' ->
             E.return (AilEcall begin
-              AnnotatedExpression (GenRValueType (GenFunction (no_qualifiers, ret_ty) params false)) annots' loc' (AilEbuiltin b)
+              AnnotatedExpression (GenRValueType (GenFunction ret_ty params false)) annots' loc' (AilEbuiltin b)
             end es', GenRValueType (inject_type ret_ty))
        |  (AilBCHERI str, _) ->
             match Mem.get_intrinsic_type_spec str with
@@ -1072,7 +1072,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                                 AnnotatedExpression (GenRValueType (inject_type ty)) [] (Loc.locOf e) (AilEcast no_qualifiers ty e)
                               ) (List.zip args_tys args') in
                             E.return (AilEcall begin
-                              AnnotatedExpression (GenRValueType (GenFunction (no_qualifiers, ret_ty) params false)) annots' loc' (AilEbuiltin b)
+                              AnnotatedExpression (GenRValueType (GenFunction ret_ty params false)) annots' loc' (AilEbuiltin b)
                             end cast_args, GenRValueType (inject_type ret_ty))
                       | Left msg ->
                           E.internal_error loc ("TODO(msg) CHERI intrinsics failed to derive signature ==> " ^ msg)
@@ -1099,7 +1099,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
             else
               E.return () in
         annotate_rvalue e >>= function
-          | (e', GenPointer qs (Ctype _ (FunctionNoParams (ret_qs, ret_ty)))) ->
+          | (e', GenPointer qs (Ctype _ (FunctionNoParams ret_ty))) ->
               check_return_type ret_ty >>= fun () ->
               if AAux.is_unqualified qs then
                 (* STD §6.5.2.2#6: the type of the called function has no prototype, so
@@ -1117,7 +1117,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                 E.return (AilEcall e' es', GenRValueType (inject_type ret_ty))
               else
                 E.internal_error loc "annotate_expression(AilEcall): function decay pointer should not be qualified"
-          | (e', GenPointer qs (Ctype _ (Function (ret_qs, ret_ty) params is_variadic))) ->
+          | (e', GenPointer qs (Ctype _ (Function ret_ty params is_variadic))) ->
               check_return_type ret_ty >>= fun () ->
               (* TODO: do we need to check if qs is unqualified? *)
               if AAux.is_unqualified qs then
@@ -1678,14 +1678,14 @@ let rec annotate_expression annotate_block sigm gamm ctx
         E.add "§6.5.1#4" >>= fun () ->
         annotate_stringLiteral lit
 
-    | AilEannot (Ctype _ (FunctionNoParams ret_qs_ty)) (AnnotatedExpression _ _ _ (AilEident sym)) ->
+    | AilEannot (Ctype _ (FunctionNoParams ret_ty)) (AnnotatedExpression _ _ _ (AilEident sym)) ->
         (* This case occurs for a function designator produced at a point of a translation
          * unit where no prototype of the function is visible (see the desugaring of
          * CabsEident).
          * NOTE: as for AilEident, the function decay is done by perform_decays (see the
          * end of the current function) *)
         E.return ( AilEident sym
-                 , GenRValueType (inject_type (Ctype [Annot.Aloc loc] (FunctionNoParams ret_qs_ty))) )
+                 , GenRValueType (inject_type (Ctype [Annot.Aloc loc] (FunctionNoParams ret_ty))) )
 
     (* TODO: maybe look at the type of the expression? *)
     | AilEannot ty e ->
@@ -1903,13 +1903,13 @@ and perform_decays sigm ctx a_expr =
           (* STD §6.3.2.1#4 *)
           (* performing the function decay *)
           E.return match gty with
-            | GenFunctionNoParams ret_qs_ty ->
+            | GenFunctionNoParams ret_ty ->
                 AnnotatedExpression
-                  (GenRValueType (GenPointer no_qualifiers (Ctype [] (FunctionNoParams ret_qs_ty))))
+                  (GenRValueType (GenPointer no_qualifiers (Ctype [] (FunctionNoParams ret_ty))))
                   std_annots (Loc.locOf a_expr) (AilEfunction_decay a_expr)
-            | GenFunction ret_qs_ty params isVariadic ->
+            | GenFunction ret_ty params isVariadic ->
                 AnnotatedExpression
-                  (GenRValueType (GenPointer no_qualifiers (Ctype [] (Function ret_qs_ty params isVariadic))))
+                  (GenRValueType (GenPointer no_qualifiers (Ctype [] (Function ret_ty params isVariadic))))
                   std_annots (Loc.locOf a_expr) (AilEfunction_decay a_expr)
             | GenArray elem_ty sz_opt ->
               match a_expr with
@@ -2378,11 +2378,7 @@ let annotate_sigma sigm =
   E.mapM (fun (ident, (loc, marker_id, attr, param_idents, s)) ->
     match List.lookup ident sigm.declarations with
       | Just (_, _, Decl_function fdecl) ->
-          (* TODO: qualifiers *)
-          let () = Debug.warn [] (fun () ->
-            "(unsure) annotate_sigma doesn't look at [ret_qs]"
-           ) in
-          let (_, ret_ty) = fdecl.fdecl_return in
+          let ret_ty = fdecl.fdecl_return in
           (* the parameters of a function that has a definition are always
              known: from its prototype, or from its identifier list *)
           match fdecl.fdecl_params with
@@ -2473,7 +2469,7 @@ let annotate_program (startup_opt, sigm) =
         match List.lookup startup sigm.declarations with
           | Just (loc, _, Decl_function fdecl) ->
               (* NOTE: here we model Hosted environments startup requirements *)
-              let (ret_qs, ret_ty) = fdecl.fdecl_return in
+              let ret_ty = fdecl.fdecl_return in
               let argv_ty =
                 mk_ctype_pointer no_qualifiers
                   (mk_ctype_pointer no_qualifiers Cty.char) in
@@ -2522,7 +2518,7 @@ let annotate_program (startup_opt, sigm) =
                        parameters to check here. *)
                     E.return ()
               end >>= fun () ->
-              if ret_qs = no_qualifiers && ret_ty = Cty.signed_int then
+              if ret_ty = Cty.signed_int then
                 annotate_sigma sigm >>= fun sigm' ->
                 E.return (startup_opt, sigm')
               else

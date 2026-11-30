@@ -123,10 +123,10 @@ let array_coercion = function
 
 (* following (§6.3.2.1)#4 *)
 let function_coercion = function
-  | GenFunction ty params isVariadic ->
-      GenPointer no_qualifiers (Ctype [] (Function ty params isVariadic))
-  | GenFunctionNoParams ret_qs_ty ->
-      GenPointer no_qualifiers (Ctype [] (FunctionNoParams ret_qs_ty))
+  | GenFunction ret_ty params isVariadic ->
+      GenPointer no_qualifiers (Ctype [] (Function ret_ty params isVariadic))
+  | GenFunctionNoParams ret_ty ->
+      GenPointer no_qualifiers (Ctype [] (FunctionNoParams ret_ty))
   | gty ->
       gty
   end
@@ -323,10 +323,10 @@ let rec interpret_genType loc impl gty =
         ret (Basic bty)
     | GenArray ty n ->
         ret (Array ty n)
-    | GenFunction qs_ty params is_variadic ->
-        ret (Function qs_ty params is_variadic)
-    | GenFunctionNoParams qs_ty ->
-        ret (FunctionNoParams qs_ty)
+    | GenFunction ret_ty params is_variadic ->
+        ret (Function ret_ty params is_variadic)
+    | GenFunctionNoParams ret_ty ->
+        ret (FunctionNoParams ret_ty)
     | GenPointer qs ty ->
         ret (Pointer qs ty)
     | GenStruct tag ->

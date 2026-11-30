@@ -199,11 +199,11 @@ module CerbTagDefs = struct
     | Void -> Void
     | Basic bty -> Basic (toCoq_basicType bty)
     | Array (cty, zo) -> CoqCtype.Array (toCoq_ctype cty, zo)
-    | Function ((q, cty),l,b) ->
-       Function ((toCoq_qualifiers q, toCoq_ctype cty),
+    | Function (cty,l,b) ->
+       Function (toCoq_ctype cty,
                  List.map (fun (q,cty,b) -> ((toCoq_qualifiers q,toCoq_ctype cty), b)) l,
                  b)
-    | FunctionNoParams (q, cty) ->  FunctionNoParams (toCoq_qualifiers q, toCoq_ctype cty)
+    | FunctionNoParams cty ->  FunctionNoParams (toCoq_ctype cty)
     | Pointer (q, cty) -> Pointer (toCoq_qualifiers q, toCoq_ctype cty)
     | Atomic cty ->  Atomic (toCoq_ctype cty)
     | Struct s -> Struct (toCoq_Symbol_sym s)
@@ -741,11 +741,11 @@ module CHERIMorello : Memory = struct
     | Void -> Void
     | Basic bty -> Basic (fromCoq_basicType bty)
     | Array (cty, zo) -> Ctype.Array (fromCoq_ctype cty, zo)
-    | Function ((q, cty),l,b) ->
-       Function ((fromCoq_qualifiers q, fromCoq_ctype cty),
+    | Function (cty,l,b) ->
+       Function (fromCoq_ctype cty,
                  List.map (fun ((q,cty),b) -> (fromCoq_qualifiers q,fromCoq_ctype cty, b)) l,
                  b)
-    | FunctionNoParams (q, cty) ->  FunctionNoParams (fromCoq_qualifiers q, fromCoq_ctype cty)
+    | FunctionNoParams cty -> FunctionNoParams (fromCoq_ctype cty)
     | Pointer (q, cty) -> Pointer (fromCoq_qualifiers q, fromCoq_ctype cty)
     | Atomic cty ->  Atomic (fromCoq_ctype cty)
     | Struct s -> Struct (fromCoq_Symbol_sym s)

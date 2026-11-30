@@ -31,14 +31,14 @@ let ctype_mem_compatible ty1 ty2 =
       | Byte ->
           (* treat bytes as unsigned chars for typing *)
           Basic (Integer (Unsigned Ichar))
-      | Function ((_, ret_ty), xs, b) ->
+      | Function (ret_ty, xs, b) ->
           Function (
-            (no_qualifiers, Ctype ([], unqualify_and_unatomic ret_ty)),
+            Ctype ([], unqualify_and_unatomic ret_ty),
             List.map (fun (_, ty, _) -> (no_qualifiers, Ctype ([], unqualify_and_unatomic ty), false)) xs,
             b
           )
-      | FunctionNoParams (_, ret_ty) ->
-          FunctionNoParams (no_qualifiers, Ctype ([], unqualify_and_unatomic ret_ty))
+      | FunctionNoParams ret_ty ->
+          FunctionNoParams (Ctype ([], unqualify_and_unatomic ret_ty))
       | Array (elem_ty, n_opt) ->
           Array (Ctype ([], unqualify_and_unatomic elem_ty), n_opt)
       | Pointer (_, ref_ty) ->

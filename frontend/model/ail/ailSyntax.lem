@@ -301,7 +301,7 @@ type function_parameters =
          NOTE: the empty list corresponds to `(void)` (§6.7.6.3#10). *)
 
 type function_declaration = <|
-  fdecl_return: qualifiers * ctype;
+  fdecl_return: ctype;
   fdecl_params: function_parameters;
   fdecl_is_inline: bool;
   fdecl_is_Noreturn: bool;

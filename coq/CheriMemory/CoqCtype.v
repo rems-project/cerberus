@@ -82,12 +82,10 @@ Inductive ctype' : Type := (*[name = "^\\([a-z A-Z]*_\\)?ty[0-9]*'?$"]*)
               the qualifiers in the tuple will be:
                 {no_qualifiers with restrict=true} *)
     (* STD Â§6.2.5#20, bullet 4 *)
-  | Function:  ((qualifiers  * ctype ) % type)
+  | Function:  (ctype % type)
               ->  list  ((qualifiers  * ctype  * (* is_register *)bool ) % type)
               ->  (* is_variadic *)bool  -> ctype'
-    (* this version only exists during desugaring (for function declarations) *)
-    (* TODO: the previous comment is wrong *)
-  | FunctionNoParams:  ((qualifiers  * ctype ) % type) -> ctype'  (* function type with no `prototype' *)
+  | FunctionNoParams:  (ctype % type) -> ctype'  (* function type with no `prototype' *)
 
     (* STD Â§6.2.5#20, bullet 5 *)
     (* NOTE: the qualifiers are that of the referenced type *)
@@ -250,17 +248,16 @@ Fixpoint ctypeEqual (fuel:nat) (cty0 cty1: ctype) : serr bool
           | Array ty1 n1_opt,  Array ty2 n2_opt =>
               e <- ctypeEqual fuel ty1 ty2 ;;
               ret (e && (maybeEqualBy Nat.eqb n1_opt n2_opt))
-          | Function (qs1,  ty1) params1 b1, Function (qs2,  ty2) params2 b2 =>
+          | Function ty1 params1 b1, Function ty2 params2 b2 =>
               e0 <- ctypeEqual fuel ty1 ty2 ;;
               e1 <- monadic_fold_left2
                      (fun acc b c => r <- paramsEqual fuel b c ;; ret (r && acc))
                      true
                      params1 params2
               ;;
-              ret (qualifiersEqual qs1 qs2 && e0 && e1 && Bool.eqb b1 b2)
-          | FunctionNoParams (qs1,  ty1), FunctionNoParams (qs2,  ty2) =>
-              e <- ctypeEqual fuel ty1 ty2 ;;
-              ret (qualifiersEqual qs1 qs2 && e)
+              ret (e0 && e1 && Bool.eqb b1 b2)
+          | FunctionNoParams ty1, FunctionNoParams ty2 =>
+              ctypeEqual fuel ty1 ty2
           | Atomic ty1, Atomic ty2 => ctypeEqual fuel ty1 ty2
           | Struct id1, Struct id2 =>
               match id1, id2 with

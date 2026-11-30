@@ -45,12 +45,12 @@ type ctype_ (*[name = "^\\([a-z A-Z]*_\\)?ty[0-9]*'?$"]*) =
               the qualifiers in the tuple will be:
                 {no_qualifiers with restrict=true} *)
     (* STD §6.2.5#20, bullet 4 *)
-  | Function of (qualifiers * ctype)
+    (* NOTE: the return type of a function type is unqualified (C17 §6.7.6.3#5,
+       DR 423; see Cabs_to_ail.unqualified_return_type) *)
+  | Function of ctype
               * list (qualifiers * ctype * (* is_register *)bool)
               * (* is_variadic *)bool
-    (* this version only exists during desugaring (for function declarations) *)
-    (* TODO: the previous comment is wrong *)
-  | FunctionNoParams of (qualifiers * ctype) (* function type with no `prototype' *)
+  | FunctionNoParams of ctype (* function type with no `prototype' *)
 
     (* STD §6.2.5#20, bullet 5 *)
     (* NOTE: the qualifiers are that of the referenced type *)
@@ -166,13 +166,13 @@ let rec ctypeEqual (Ctype _ ty1) (Ctype _ ty2) =
         bty1 = bty2
     | (Array ty1 n1_opt, Array ty2 n2_opt) ->
         ctypeEqual ty1 ty2 && n1_opt = n2_opt
-    | (Function (qs1, ty1) params1 b1,
-       Function (qs2, ty2) params2 b2) ->
-        qualifiersEqual qs1 qs2 && ctypeEqual ty1 ty2 &&
+    | (Function ty1 params1 b1,
+       Function ty2 params2 b2) ->
+        ctypeEqual ty1 ty2 &&
         List.all (uncurry paramsEqual) (List.zip params1 params2) && b1 = b2
-    | (FunctionNoParams (qs1, ty1),
-       FunctionNoParams (qs2, ty2)) ->
-        qualifiersEqual qs1 qs2 && ctypeEqual ty1 ty2
+    | (FunctionNoParams ty1,
+       FunctionNoParams ty2) ->
+        ctypeEqual ty1 ty2
     | (Atomic ty1, Atomic ty2) ->
         ctypeEqual ty1 ty2
     | (Struct id1, Struct id2) ->

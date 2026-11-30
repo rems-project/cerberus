@@ -1089,16 +1089,16 @@ type qs_ctype_builder =
 val unqualified_return_type:
   Ctype.qualifiers ->
   Ctype.ctype ->
-  Exception.exceptM (Ctype.qualifiers * Ctype.ctype) Errors.error
+  Exception.exceptM Ctype.ctype Errors.error
 let unqualified_return_type ret_qs ret_ty =
   let violation c =
     Exception.fail (Loc.locOf ret_ty, Errors.DESUGAR (Errors.Desugar_ConstraintViolation c)) in
   if not ret_qs.Ctype.restrict then
-    Exception.return (Ctype.no_qualifiers, ret_ty)
+    Exception.return ret_ty
   else match ret_ty with
     | Ctype.Ctype _ (Ctype.Pointer _ ref_ty) ->
         if AilTypesAux.is_object ref_ty then
-          Exception.return (Ctype.no_qualifiers, ret_ty)
+          Exception.return ret_ty
         else
           (* STD §6.7.3#2 *)
           violation (RestrictQualifiedPointedTypeConstraint ref_ty)
@@ -2285,12 +2285,12 @@ and desugar_direct_abstract_declarator under_array = function
         | Nothing ->
             E.return Nothing
       end >>= fun params_opt ->
-      let mk_fun_ctype ret_qs_ty =
+      let mk_fun_ctype ret_ty =
         match params_opt with
           | Nothing ->
-              Ctype.FunctionNoParams ret_qs_ty
+              Ctype.FunctionNoParams ret_ty
           | Just params ->
-              Ctype.Function ret_qs_ty params isVariadic
+              Ctype.Function ret_ty params isVariadic
         end in
       (* TODO: this is morally wrong: it should check that we are not building
         a function type returning a function or an array. Technically, the
@@ -2298,9 +2298,9 @@ and desugar_direct_abstract_declarator under_array = function
       E.return (
       fun base_qs base_ty ->
         (* C17 §6.7.6.3#5 (DR 423): see unqualified_return_type *)
-        Exception.bind (unqualified_return_type base_qs base_ty) (fun ret_qs_ty ->
+        Exception.bind (unqualified_return_type base_qs base_ty) (fun ret_ty ->
           mk_qs_ctype Ctype.no_qualifiers
-            (Ctype.Ctype [] (mk_fun_ctype ret_qs_ty))
+            (Ctype.Ctype [] (mk_fun_ctype ret_ty))
         )
       )
 end
@@ -2358,19 +2358,19 @@ and desugar_direct_declarator fundef under_array = function
       (* TODO: this is morally wrong: it should check that we are not building
          a function type returning a function or an array. Technically, the
          Ail typing does catch that error afterwards, but it's still tasteless *)
-      let mk_fun_ctype ret_qs_ty =
+      let mk_fun_ctype ret_ty =
         match params_opt with
           | Nothing ->
-              Ctype.FunctionNoParams ret_qs_ty
+              Ctype.FunctionNoParams ret_ty
           | Just params ->
-              Ctype.Function ret_qs_ty params isVariadic
+              Ctype.Function ret_ty params isVariadic
         end in
       E.return ( attrs_ident
                , fun base_qs base_ty ->
                    (* C17 §6.7.6.3#5 (DR 423): see unqualified_return_type *)
-                   Exception.bind (unqualified_return_type base_qs base_ty) (fun ret_qs_ty ->
+                   Exception.bind (unqualified_return_type base_qs base_ty) (fun ret_ty ->
                      mk_qs_ctype Ctype.no_qualifiers
-                       (Ctype.Ctype [Annot.Aloc (Loc.locOf ddecltor)] (mk_fun_ctype ret_qs_ty))
+                       (Ctype.Ctype [Annot.Aloc (Loc.locOf ddecltor)] (mk_fun_ctype ret_ty))
                    ) )
 end
 
@@ -3901,7 +3901,7 @@ and desugar_declaration_base attrs specifs idecltors =
               E.return acc
               
             else
-              let do_function return_qs_ty params_opt is_variadic =
+              let do_function return_ty params_opt is_variadic =
                 check_storage_class_specifiers loc Function_decl_context specifs.storage_classes >>= fun () ->
                 if specifs.alignment_specifiers <> [] then
                   E.constraint_violation ident_loc (IllegalAlignas IllegalAlignas_function)
@@ -3909,7 +3909,7 @@ and desugar_declaration_base attrs specifs idecltors =
                   E.register_ordinary_identifier ident
                     E.OK_function specifs.storage_classes >>= fun (_, sym) ->
                   E.register_function_declaration ident_loc attrs sym false(*is_definition*) (
-                    return_qs_ty,
+                    return_ty,
                     params_opt,
                     is_variadic,
                     List.elem FS_inline   specifs.function_specifiers,
@@ -3917,10 +3917,10 @@ and desugar_declaration_base attrs specifs idecltors =
                   ) >>
                   E.return acc in
               match ty with
-                | Ctype.Function return_qs_ty params is_variadic ->
-                    do_function return_qs_ty (Just params) is_variadic
-                | Ctype.FunctionNoParams return_qs_ty ->
-                    do_function return_qs_ty Nothing false
+                | Ctype.Function return_ty params is_variadic ->
+                    do_function return_ty (Just params) is_variadic
+                | Ctype.FunctionNoParams return_ty ->
+                    do_function return_ty Nothing false
                 | _ ->
                     if List.elem SC_register specifs.storage_classes && specifs.alignment_specifiers <> [] then
                       E.constraint_violation ident_loc (IllegalAlignas IllegalAlignas_register)
@@ -5113,7 +5113,7 @@ let desugar_and_register_function_definition (FunDef fundef_loc fundef_attrs spe
         let base_qs = Ctype.combine_qualifiers specs_qs tquals_qs in
         
         E.liftException (mk_qs_ctype base_qs base_ty) >>= fun (qs, ty) ->
-        let process (return_qs, return_ty) params_opt isVariadic =
+        let process return_ty params_opt isVariadic =
           (* NOTE: the constraint in §6.9.1#3 is enforced later in the Ail
             typechecker *)
           let () = Debug.print_debug 4 [] (fun () ->
@@ -5124,7 +5124,7 @@ let desugar_and_register_function_definition (FunDef fundef_loc fundef_attrs spe
             | false -> E.return ()
           end >>
           E.register_function_declaration (Loc.locOf fun_ident) fundef_attrs fun_sym true(*is_definition*) (
-            (return_qs, return_ty),
+            return_ty,
             params_opt,
             isVariadic,
             List.elem FS_inline   specifs.function_specifiers,
@@ -5136,10 +5136,10 @@ let desugar_and_register_function_definition (FunDef fundef_loc fundef_attrs spe
             E.return (Loc.locOf fun_ident, marker_id, fun_sym, d_stmt)
           end in
         match ty with
-          | Ctype.Ctype _ (Ctype.Function return_qs_ty params isVariadic) ->
-              process return_qs_ty (Just params) isVariadic
-          | Ctype.Ctype _ (Ctype.FunctionNoParams return_qs_ty) ->
-              process return_qs_ty Nothing false
+          | Ctype.Ctype _ (Ctype.Function return_ty params isVariadic) ->
+              process return_ty (Just params) isVariadic
+          | Ctype.Ctype _ (Ctype.FunctionNoParams return_ty) ->
+              process return_ty Nothing false
           | _ ->
               (* This should not be possible due to the earlier check *)
               Utils.error "Cabs_to_ail.desugar_and_register_function_definition"

@@ -174,10 +174,10 @@ let oneAil loc =
 val     wrap_atomic: Ctype.ctype -> Ctype.ctype
 let rec wrap_atomic (Ctype.Ctype annots ty_ as ty) =
   match ty_ with
-    | Ctype.Function (ret_qs, ret_ty) params is_variadic ->
-        Ctype.Ctype annots (Ctype.Function (ret_qs, Ctype.Ctype [] (Ctype.Atomic ret_ty)) params is_variadic)
-    | Ctype.FunctionNoParams (ret_qs, ret_ty) ->
-        Ctype.Ctype annots (Ctype.FunctionNoParams (ret_qs, Ctype.Ctype [] (Ctype.Atomic ret_ty)))
+    | Ctype.Function ret_ty params is_variadic ->
+        Ctype.Ctype annots (Ctype.Function (Ctype.Ctype [] (Ctype.Atomic ret_ty)) params is_variadic)
+    | Ctype.FunctionNoParams ret_ty ->
+        Ctype.Ctype annots (Ctype.FunctionNoParams (Ctype.Ctype [] (Ctype.Atomic ret_ty)))
     | Ctype.Pointer ref_qs ref_ty ->
         Ctype.Ctype annots (Ctype.Pointer ref_qs (wrap_atomic ref_ty))
     | Ctype.Atomic _ ->
@@ -187,7 +187,7 @@ let rec wrap_atomic (Ctype.Ctype annots ty_ as ty) =
   end
 
 type fun_declaration =
-  ((Ctype.qualifiers * Ctype.ctype) * maybe (list (Ctype.qualifiers * Ctype.ctype * bool)) * bool * bool * bool)
+  (Ctype.ctype * maybe (list (Ctype.qualifiers * Ctype.ctype * bool)) * bool * bool * bool)
 
 (* [make_composite_fdecl impl (is_empty_def1, fdecl1) (is_empty_def2, fdecl2)] is the
  * composite of two declarations of a function if they are compatible (§6.7.6.3#15,
@@ -198,8 +198,8 @@ val make_composite_fdecl:
   IntegerImpl.implementation -> (bool * fun_declaration) -> (bool * fun_declaration) ->
   maybe fun_declaration
 let make_composite_fdecl impl (is_empty_def1, fdecl1) (is_empty_def2, fdecl2) =
-  let ((ret_qs1, ret_ty1), params_opt1, is_variadic1, is_inline1, is_Noreturn1) = fdecl1 in
-  let ((ret_qs2, ret_ty2), params_opt2, is_variadic2, is_inline2, is_Noreturn2) = fdecl2 in
+  let (ret_ty1, params_opt1, is_variadic1, is_inline1, is_Noreturn1) = fdecl1 in
+  let (ret_ty2, params_opt2, is_variadic2, is_inline2, is_Noreturn2) = fdecl2 in
   (* compatibility of a parameter type list with a declaration without one
      (§6.7.6.3#15, sentences 3 and 4) *)
   let compatible_with_no_params is_empty_def params =
@@ -208,10 +208,7 @@ let make_composite_fdecl impl (is_empty_def1, fdecl1) (is_empty_def2, fdecl2) =
       List.null params
     else
       AilTypesAux.are_compatible_with_promoted_params impl params in
-  (* NOTE: ret_qs1 and ret_qs2 are always empty: the return type of a function
-     type is unqualified (C17 §6.7.6.3#5, DR 423; see
-     Cabs_to_ail.unqualified_return_type) *)
-  if not (AilTypesAux.are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)) then
+  if not (AilTypesAux.are_compatible impl (Ctype.no_qualifiers, ret_ty1) (Ctype.no_qualifiers, ret_ty2)) then
     Nothing
   else if is_variadic1 <> is_variadic2 then
     Nothing
@@ -220,8 +217,7 @@ let make_composite_fdecl impl (is_empty_def1, fdecl1) (is_empty_def2, fdecl2) =
         Nothing
     | Just ret_ty' ->
         let mk_composite z =
-          (* NOTE: from the compatility check we know that ret_qs1 = ret_qs2 *)
-          Just ((ret_qs1, ret_ty'), z, is_variadic1, is_inline1 || is_inline2, is_Noreturn1 || is_Noreturn2) in
+          Just (ret_ty', z, is_variadic1, is_inline1 || is_inline2, is_Noreturn1 || is_Noreturn2) in
         match (params_opt1, params_opt2) with
           | (Just params1, Just params2) ->
               match (AilTypesAux.make_composite_params impl params1 params2) with
@@ -254,9 +250,9 @@ let rec export_ctype (Ctype.Ctype annot ty_ as ty) =
         ty
     | Ctype.Array elem_ty n_opt ->
         Ctype.Ctype annot (Ctype.Array (export_ctype elem_ty) n_opt)
-    | Ctype.Function (ret_qs, ret_ty) params is_variadic ->
+    | Ctype.Function ret_ty params is_variadic ->
       Ctype.Ctype annot begin
-          Ctype.Function (ret_qs, export_ctype ret_ty)
+          Ctype.Function (export_ctype ret_ty)
             (List.map (fun (qs, ty, is_register) -> (qs, export_ctype ty, is_register)) params)
             is_variadic
         end

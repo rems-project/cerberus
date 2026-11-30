@@ -99,18 +99,16 @@ let rec pp_ctype_raw (Ctype (_,cty)) =
         pp_ctor "Array" ^^ P.brackets (pp_ctype_raw ty ^^ P.comma ^^^ pp_ctor "None")
     | Array (ty, Some n) ->
         pp_ctor "Array" ^^ P.brackets (pp_ctype_raw ty ^^ P.comma ^^^ pp_ctor "Some" ^^ P.brackets (pp_integer n))
-    | Function ((ret_qs, ret_ty), params, is_variadic) ->
+    | Function (ret_ty, params, is_variadic) ->
         pp_ctor "Function" ^^ P.brackets (
-          P.parens (pp_qualifiers_raw ret_qs ^^ P.comma ^^^ pp_ctype_raw ret_ty) ^^ P.comma ^^^
+          pp_ctype_raw ret_ty ^^ P.comma ^^^
           comma_list (fun (qs, ty, isRegister) -> 
             P.parens (pp_qualifiers_raw qs ^^ P.comma ^^^ pp_ctype_raw ty ^^
                       P.comma ^^^ !^ (if isRegister then "true" else "false"))
           ) params ^^ P.comma ^^
                                      !^ (if is_variadic then "true" else "false"))
-    | FunctionNoParams (ret_qs, ret_ty) ->
-        pp_ctor "FunctionNoParams" ^^ P.brackets (
-          P.parens (pp_qualifiers_raw ret_qs ^^ P.comma ^^^ pp_ctype_raw ret_ty)
-        )
+    | FunctionNoParams ret_ty ->
+        pp_ctor "FunctionNoParams" ^^ P.brackets ( pp_ctype_raw ret_ty)
     | Pointer (ref_qs, ref_ty) ->
         pp_ctor "Pointer" ^^ P.brackets (pp_qualifiers_raw ref_qs ^^ P.comma ^^^ pp_ctype_raw ref_ty)
     | Atomic ty ->

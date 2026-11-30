@@ -274,21 +274,21 @@ let pp_ctype_aux ~is_human pp_ident_opt qs (Ctype (_, ty) as cty) =
               fun k -> pp_qualifiers qs ^^ pp_basicType bty ^^ k
           | Array (elem_ty, n_opt) ->
               fun k -> aux p' qs elem_ty (k ^^ (P.brackets (P.optional pp_integer n_opt)))
-          | Function ((ret_qs, ret_ty), params, isVariadic) ->
-              fun k -> aux p' ret_qs ret_ty P.empty ^^^
+          | Function (ret_ty, params, isVariadic) ->
+              fun k -> aux p' no_qualifiers ret_ty P.empty ^^^
                       P.parens k ^^
                       P.parens (
                         (if List.length params = 0 then !^"void" else comma_list (fun (qs, ty, _) -> aux p' qs ty P.empty) params) ^^
                         (if isVariadic then P.comma ^^^ P.dot ^^ P.dot ^^ P.dot else P.empty)
                       )
-          | FunctionNoParams ((ret_qs, ret_ty)) ->
-              fun k -> aux p' ret_qs ret_ty P.empty ^^^
+          | FunctionNoParams ret_ty ->
+              fun k -> aux p' no_qualifiers ret_ty P.empty ^^^
               P.parens k ^^ P.parens (P.empty)
           | Pointer (ref_qs, ref_ty) ->
               fun k ->
                 begin match ref_ty with
-                  | Ctype (_, Function ((ret_qs, ret_ty), params, isVariadic)) ->
-                    aux p' ret_qs ret_ty P.empty ^^^ P.parens (P.star ^^ k) ^^^
+                  | Ctype (_, Function (ret_ty, params, isVariadic)) ->
+                    aux p' no_qualifiers ret_ty P.empty ^^^ P.parens (P.star ^^ k) ^^^
                       P.parens (
                         (if List.length params = 0 then !^ "void" else comma_list (fun (qs, ty, _) -> aux p' qs ty P.empty) params) ^^
                         (if isVariadic then P.comma ^^^ P.dot ^^ P.dot ^^ P.dot else P.empty)
@@ -337,7 +337,7 @@ let rec pp_ctype_human qs (Ctype (_, ty)) =
     | Array (elem_ty, n_opt) ->
         (* NOTE: here [qs] is that of the element type *)
         !^ "array" ^^^ P.optional pp_integer n_opt ^^^ !^ "of" ^^^ pp_ctype_human qs elem_ty
-    | Function ((ret_qs, ret_ty), params, is_variadic) ->
+    | Function (ret_ty, params, is_variadic) ->
         (* TODO: warn if [qs] is not empty, this is an invariant violation *)
         if not (AilTypesAux.is_unqualified qs) then
           print_endline "TODO: warning, found qualifiers in a function type (this is an UB)"; (* TODO: is it really UB? *)
@@ -349,13 +349,13 @@ let rec pp_ctype_human qs (Ctype (_, ty)) =
               (pp_ctype_human param_qs param_ty)
           ) params
         ) ^^^
-        !^ "returning" ^^^ pp_ctype_human ret_qs ret_ty
-    | FunctionNoParams ((ret_qs, ret_ty)) ->
+        !^ "returning" ^^^ pp_ctype_human no_qualifiers ret_ty
+    | FunctionNoParams ret_ty ->
         (* TODO: warn if [qs] is not empty, this is an invariant violation *)
         if not (AilTypesAux.is_unqualified qs) then
           print_endline "TODO: warning, found qualifiers in a function type (this is an UB)"; (* TODO: is it really UB? *)
         !^ "function (NOPARAMS)" ^^^
-        !^ "returning" ^^^ pp_ctype_human ret_qs ret_ty
+        !^ "returning" ^^^ pp_ctype_human no_qualifiers ret_ty
     | Pointer (ref_qs, ref_ty) ->
         prefix_pp_qs ^^ !^ "pointer to" ^^^ pp_ctype_human ref_qs ref_ty
     | Atomic ty ->
@@ -821,7 +821,7 @@ let pp_tag_definition (tag, (_, Annot.Attrs attrs, def)) =
 let pp_function_prototype sym decl = match decl with
 | Decl_object _ -> assert false
 | Decl_function fdecl ->
-  let (ret_qs, ret_ty) = fdecl.fdecl_return in
+  let ret_ty = fdecl.fdecl_return in
   let (params, is_variadic, has_proto) =
   match fdecl.fdecl_params with
     | FunParams_prototype (params, is_variadic) -> (params, is_variadic, true)
@@ -848,7 +848,7 @@ let pp_function_prototype sym decl = match decl with
       in
       if !Cerb_debug.debug_level > 5 then
         (* printing the types in a human readable format *)
-        pp_ctype_human ret_qs ret_ty ^^^ pp_id_func sym
+        pp_ctype_human no_qualifiers ret_ty ^^^ pp_id_func sym
       else (
         let is_func_ptr =
           let rec aux ct =
@@ -867,11 +867,11 @@ let pp_function_prototype sym decl = match decl with
                (Symbol.fresh_pretty
                   (Pp_symbol.to_string_pretty ~is_human:false sym
                    ^ Pp_utils.to_plain_pretty_string args)))
-            ret_qs
+            no_qualifiers
             ret_ty
           ^^ P.semi
         else
-          pp_ctype_declaration (pp_id_func sym) ret_qs ret_ty ^^ args ^^ P.semi
+          pp_ctype_declaration (pp_id_func sym) no_qualifiers ret_ty ^^ args ^^ P.semi
         )
       )
     )
@@ -927,7 +927,7 @@ let pp_program_aux pp_annot (startup, sigm) =
           ) (List.assoc_opt sym sigm.object_definitions) ^^ P.semi
       
       | Decl_function fdecl ->
-        let (ret_qs, ret_ty) = fdecl.fdecl_return in
+        let ret_ty = fdecl.fdecl_return in
         let (params, is_variadic, has_proto) =
         match fdecl.fdecl_params with
           | FunParams_prototype (params, is_variadic) -> (params, is_variadic, true)
@@ -972,7 +972,7 @@ let pp_program_aux pp_annot (startup, sigm) =
                     in
                     (if !Cerb_debug.debug_level > 5 then
                       (* printing the types in a human readable format *)
-                      pp_ctype_human ret_qs ret_ty ^^^ pp_id_func sym
+                      pp_ctype_human no_qualifiers ret_ty ^^^ pp_id_func sym
                     else (
                       let is_func_ptr =
                         let rec aux ct =
@@ -991,10 +991,10 @@ let pp_program_aux pp_annot (startup, sigm) =
                               (Symbol.fresh_pretty
                                 (Pp_symbol.to_string_pretty ~is_human:false sym
                                   ^ Pp_utils.to_plain_pretty_string args)))
-                          ret_qs
+                          no_qualifiers
                           ret_ty
                       else
-                        pp_ctype_declaration (pp_id_func sym) ret_qs ret_ty ^^ args))
+                        pp_ctype_declaration (pp_id_func sym) no_qualifiers ret_ty ^^ args))
                     ^^^ P.break 1
                     ^^ pp_statement_aux ~bs:[] pp_annot stmt
                   )
@@ -1037,11 +1037,11 @@ let rec pp_genType = function
       pp_genBasicType gbty
   | GenArray (ty, n_opt) ->
       !^ "array" ^^^ P.optional pp_integer n_opt ^^^ !^ "of" ^^^ pp_ctype ~is_human:true no_qualifiers ty
-  | GenFunction ((qs, ty), params, is_variadic) ->
+  | GenFunction (ty, params, is_variadic) ->
       (* TODO: maybe add parameters *)
-      !^ "function returning" ^^^ pp_ctype ~is_human:true qs ty
-  | GenFunctionNoParams (qs, ty) ->
-      !^ "function (NO PARAMS) returning" ^^^ pp_ctype ~is_human:true qs ty
+      !^ "function returning" ^^^ pp_ctype ~is_human:true no_qualifiers ty
+  | GenFunctionNoParams ty ->
+      !^ "function (NO PARAMS) returning" ^^^ pp_ctype ~is_human:true no_qualifiers ty
   | GenPointer (ref_qs, ref_ty) ->
       pp_ctype ~is_human:true no_qualifiers (Ctype ([], Pointer (ref_qs, ref_ty)))
   | GenStruct tag_sym ->
