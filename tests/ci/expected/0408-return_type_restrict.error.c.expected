@@ -1,0 +1,6 @@
+ci/0408-return_type_restrict.error.c:2:1: error: constraint violation: restrict requires a pointer
+int restrict f(void);
+^~~ 
+§6.7.3#2: 
+2   Types other than pointer types whose referenced type is an object type shall not be
+    restrict-qualified.

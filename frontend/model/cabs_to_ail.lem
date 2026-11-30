@@ -1073,6 +1073,40 @@ type fundef =
 type qs_ctype_builder =
   Ctype.qualifiers -> Ctype.ctype -> Exception.exceptM (Ctype.qualifiers * Ctype.ctype) Errors.error
 
+(* The return type of a function type is the UNQUALIFIED version of the type
+ * given by the declaration specifiers (and the inner declarators):
+ * C17 §6.7.6.3#5. This is the resolution of DR423.
+ *
+ * The qualifiers are dropped here, when the function type is built, so that
+ * redeclarations (§6.7#4), pointers to functions and type names all see the
+ * same type.
+ *
+ * The constraint on restrict (§6.7.3#2) is about the type as written, so it
+ * is checked before the qualifiers are dropped (after that, the check on
+ * function types in AilWf.wf_type cannot see them).
+ *
+ * NOTE: an atomic return type is left as it is. *)
+val unqualified_return_type:
+  Ctype.qualifiers ->
+  Ctype.ctype ->
+  Exception.exceptM (Ctype.qualifiers * Ctype.ctype) Errors.error
+let unqualified_return_type ret_qs ret_ty =
+  let violation c =
+    Exception.fail (Loc.locOf ret_ty, Errors.DESUGAR (Errors.Desugar_ConstraintViolation c)) in
+  if not ret_qs.Ctype.restrict then
+    Exception.return (Ctype.no_qualifiers, ret_ty)
+  else match ret_ty with
+    | Ctype.Ctype _ (Ctype.Pointer _ ref_ty) ->
+        if AilTypesAux.is_object ref_ty then
+          Exception.return (Ctype.no_qualifiers, ret_ty)
+        else
+          (* STD §6.7.3#2 *)
+          violation (RestrictQualifiedPointedTypeConstraint ref_ty)
+    | _ ->
+        (* STD §6.7.3#2 *)
+        violation RestrictQualifiedTypeConstraint
+  end
+
 
 val desugar_struct_declaration:
   struct_declaration -> E.desugM (list (Symbol.identifier * (Annot.attributes * maybe Ctype.alignment * Ctype.qualifiers * Ctype.ctype)))
@@ -2263,8 +2297,11 @@ and desugar_direct_abstract_declarator under_array = function
         Ail typing does catch that error afterwards, but it's still tasteless *)
       E.return (
       fun base_qs base_ty ->
-        mk_qs_ctype Ctype.no_qualifiers
-          (Ctype.Ctype [] (mk_fun_ctype (base_qs, base_ty)))
+        (* C17 §6.7.6.3#5 (DR 423): see unqualified_return_type *)
+        Exception.bind (unqualified_return_type base_qs base_ty) (fun ret_qs_ty ->
+          mk_qs_ctype Ctype.no_qualifiers
+            (Ctype.Ctype [] (mk_fun_ctype ret_qs_ty))
+        )
       )
 end
 
@@ -2330,8 +2367,11 @@ and desugar_direct_declarator fundef under_array = function
         end in
       E.return ( attrs_ident
                , fun base_qs base_ty ->
-                   mk_qs_ctype Ctype.no_qualifiers
-                     (Ctype.Ctype [Annot.Aloc (Loc.locOf ddecltor)] (mk_fun_ctype (base_qs, base_ty))) )
+                   (* C17 §6.7.6.3#5 (DR 423): see unqualified_return_type *)
+                   Exception.bind (unqualified_return_type base_qs base_ty) (fun ret_qs_ty ->
+                     mk_qs_ctype Ctype.no_qualifiers
+                       (Ctype.Ctype [Annot.Aloc (Loc.locOf ddecltor)] (mk_fun_ctype ret_qs_ty))
+                   ) )
 end
 
 

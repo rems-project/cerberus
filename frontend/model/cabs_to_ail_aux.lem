@@ -208,6 +208,9 @@ let make_composite_fdecl impl (is_empty_def1, fdecl1) (is_empty_def2, fdecl2) =
       List.null params
     else
       AilTypesAux.are_compatible_with_promoted_params impl params in
+  (* NOTE: ret_qs1 and ret_qs2 are always empty: the return type of a function
+     type is unqualified (C17 §6.7.6.3#5, DR 423; see
+     Cabs_to_ail.unqualified_return_type) *)
   if not (AilTypesAux.are_compatible impl (ret_qs1, ret_ty1) (ret_qs2, ret_ty2)) then
     Nothing
   else if is_variadic1 <> is_variadic2 then

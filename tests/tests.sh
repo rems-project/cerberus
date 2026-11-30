@@ -268,6 +268,9 @@ citests=(
   0403-generic_multiple_match.error.c
   0404-generic_unselected_violation.error.c
   0405-generic_non_constant_result.error.c
+  0406-return_type_qualifiers.c
+  0407-return_type_qualifiers_generic.error.c
+  0408-return_type_restrict.error.c
 )
 
 # TESTS THAT ARE KNOW TO FAIL (for example .error test for which we need to improve the message)
