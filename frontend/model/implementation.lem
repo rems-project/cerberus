@@ -35,6 +35,11 @@ declare ocaml target_rep function integer_type_for_enum = `Ocaml_implementation.
 declare ocaml target_rep function with_enum_types = `Ocaml_implementation.with_enum_types`
 declare ocaml target_rep function normalise_integerType = `Ocaml_implementation.normalise_integerType`
 
+val min_of_ity: implementation -> Ctype.integerType -> integer
+val max_of_ity: implementation -> Ctype.integerType -> integer
+declare ocaml target_rep function min_of_ity = `Ocaml_implementation.min_of_ity`
+declare ocaml target_rep function max_of_ity = `Ocaml_implementation.max_of_ity`
+
 val sizeof_ty: implementation -> Ctype.tag_definitions -> Ctype.ctype -> integer
 val alignof_ty: implementation -> Ctype.tag_definitions -> Ctype.ctype -> integer
 declare ocaml target_rep function sizeof_ty = `Ocaml_implementation.sizeof`

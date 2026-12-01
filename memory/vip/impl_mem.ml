@@ -762,7 +762,10 @@ let validForDeref_ptrval ref_ty ptrval =
         return false
   
 let in_range n ity =
-  Z.(leq (Common.ity_min ity) n && leq n (Common.ity_max ity))
+  (* TODO(state-removal) *)
+  let impl = Ocaml_implementation.get () in
+  Z.(leq (Ocaml_implementation.min_of_ity impl ity) n &&
+    leq n (Ocaml_implementation.max_of_ity impl ity))
 
 (* Casting operations *)
 (* 'cast_ival_to_ptrval()' in the paper *)
@@ -1024,10 +1027,6 @@ let intfrombyte ival : integer_value =
 (* Integer value constructors *)
 let integer_ival n =
   IVint n
-let max_ival ity =
-  IVint (Common.ity_max ity)
-let min_ival ity =
-  IVint (Common.ity_min ity)
 
 (* 'arith_bin_op()' in the paper *)
 let op_ival op ival1 ival2 : integer_value =

@@ -167,18 +167,19 @@ let mk_cheri_derive_and_assign_cap is_signed cap_op (obj1_sym_pe, obj2_sym_pe) c
     Caux.mk_memop_pe (Mem_common.DeriveCap cap_op is_signed) [obj1_sym_pe; obj2_sym_pe] in
   Caux.mk_memop_pe Mem_common.CapAssignValue [cap_pe; core_pe]
 
-val translate_integerConstant: A.integerConstant -> C.pexpr
-let translate_integerConstant iCst =
+val translate_integerConstant:
+  Implementation.implementation -> A.integerConstant -> C.pexpr
+let translate_integerConstant impl iCst =
   Caux.mk_value_pe begin
     C.Vobject begin
       C.OVinteger begin
-        match iCst with
+        Mem.integer_ival match iCst with
           | A.IConstant n _ _ ->
-              Mem.integer_ival n
+              n
           | A.IConstantMax ity ->
-              Mem.max_ival ity
+              Implementation.max_of_ity impl ity
           | A.IConstantMin ity ->
-              Mem.min_ival ity
+              Implementation.min_of_ity impl ity
         end
       end
     end
@@ -234,9 +235,11 @@ let rec translate_constant impl cst =
     | A.ConstantInteger (A.IConstant n _ _) ->
         Caux.mk_value_pe (C.Vloaded (C.LVspecified (C.OVinteger (Mem.integer_ival n))))
     | A.ConstantInteger (A.IConstantMax ity) ->
-        Caux.mk_value_pe (C.Vloaded (C.LVspecified (C.OVinteger (Mem.max_ival ity))))
+        let ival = Mem.integer_ival (Implementation.max_of_ity impl ity) in
+        Caux.mk_value_pe (C.Vloaded (C.LVspecified (C.OVinteger ival)))
     | A.ConstantInteger (A.IConstantMin ity) ->
-        Caux.mk_value_pe (C.Vloaded (C.LVspecified (C.OVinteger (Mem.min_ival ity))))
+        let ival = Mem.integer_ival (Implementation.min_of_ity impl ity) in
+        Caux.mk_value_pe (C.Vloaded (C.LVspecified (C.OVinteger ival)))
     | A.ConstantFloating (str, _) ->
         (* TODO: when we support float vs double, we'll need to inspect the suffix *)
         Caux.mk_value_pe (C.Vloaded (C.LVspecified (C.OVfloating (Mem.str_fval str))))

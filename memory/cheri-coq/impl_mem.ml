@@ -1242,8 +1242,6 @@ module CHERIMorello : Memory = struct
 
   (* Integer value constructors *)
   let integer_ival = MM.integer_ival
-  let max_ival ity = lift_coq_serr @@ MM.max_ival (toCoq_integerType ity)
-  let min_ival ity = lift_coq_serr @@ MM.min_ival (toCoq_integerType ity)
 
   let op_ival iop v1 v2 =
     MM.op_ival (toCoq_integer_operator iop) v1 v2

@@ -238,8 +238,8 @@ let evalIntegerConstantExpression conf impl core_env sigm mode d_expr =
 
 
 
-val in_range_of_signed_int: integer -> bool
-let in_range_of_signed_int n =
-  let min = Mem.integer_of_integer_value (Mem.min_ival (Ctype.Signed Ctype.Int_)) in
-  let max = Mem.integer_of_integer_value (Mem.max_ival (Ctype.Signed Ctype.Int_)) in
+val in_range_of_signed_int: Implementation.implementation -> integer -> bool
+let in_range_of_signed_int impl n =
+  let min = Implementation.min_of_ity impl (Ctype.Signed Ctype.Int_) in
+  let max = Implementation.max_of_ity impl (Ctype.Signed Ctype.Int_) in
   min <= n && n <= max

@@ -634,3 +634,71 @@ and alignof impl tagDefs (Ctype (_, ty)) : Z.t =
       end
   | Byte ->
       Z.one
+
+
+let min_of_ity impl ity =
+  let open Z in
+  (* aliased types (size_t, wchar_t, ...) and enumerated types have the range of the
+    * standard integer type the implementation chooses for them *)
+  let ity = normalise_integerType impl ity in
+  match ity with
+  | Char ->
+      if is_signed_ity impl Char then
+        neg (pow (of_int 2) Stdlib.(8-1))
+      else
+        zero
+  | Bool
+  | Size_t
+  | Wchar_t (* TODO: it is implementation defined if unsigned *)
+  | Unsigned _ ->
+      (* all of these are unsigned *)
+      zero
+  | Ptrdiff_t
+  | Wint_t
+  | Signed _ ->
+      (* and all of these are signed *)
+      begin match sizeof_ity impl ity with
+      | Some n ->
+          neg (pow (of_int 2) Stdlib.(8*n-1))
+      | None ->
+          raise @@ Missing_implementation_detail "sizeof an ITY"
+      end
+  | Ptraddr_t -> zero
+  | Enum _ ->
+      assert false (* handled above *)
+
+let max_of_ity impl ity =
+  let open Z in
+  (* aliased types (size_t, wchar_t, ...) and enumerated types have the range of the
+    * standard integer type the implementation chooses for them *)
+  let ity = normalise_integerType impl ity in
+  match sizeof_ity impl ity with
+  | Some n ->
+      let signed_max =
+        sub (pow (of_int 2) Stdlib.(8*n-1)) (of_int 1) in
+      let unsigned_max =
+        sub (pow (of_int 2) Stdlib.(8*n)) (of_int 1) in
+      begin match ity with
+      | Char ->
+          if is_signed_ity impl Char then
+            signed_max
+          else
+            unsigned_max
+      | Bool ->
+          (* TODO: not sure about this (maybe it should be 1 and not 255? *)
+          unsigned_max
+      | Size_t
+      | Wchar_t (* TODO: it is implementation defined if unsigned *)
+      | Unsigned _ ->
+          unsigned_max
+      | Ptrdiff_t
+      | Wint_t (* TODO *)
+      | Signed _ ->
+          signed_max
+      | Ptraddr_t ->
+          unsigned_max
+      | Enum _ ->
+          assert false (* handled above *)
+      end
+  | None ->
+      raise @@ Missing_implementation_detail "sizeof an ITY"

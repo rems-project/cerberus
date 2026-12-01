@@ -43,6 +43,9 @@ val sizeof_fty: t -> Ctype.floatingType -> int option
 val alignof_ity: t -> Ctype.integerType -> int option
 val alignof_fty: t -> Ctype.floatingType -> int option
 
+val min_of_ity: t -> Ctype.integerType -> Z.t
+val max_of_ity: t -> Ctype.integerType -> Z.t
+
 
 val offsetsof :
   ?ignore_flexible:bool ->
