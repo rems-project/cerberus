@@ -40,6 +40,9 @@ type config = <|
 
   (* Desugaring *)
   ignore_bitfields: bool;
+  non_atomic_function_return_types: bool; (* The return type of a function type is
+                                           * the non-atomic version of the declared type
+                                           * (C23 §6.7.7.4#4) *)
 
   (* Ail typing *)
   allow_distinct_ptr_types_comparison: bool; (* GNU extension: == or != between pointers to

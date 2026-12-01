@@ -671,6 +671,7 @@ let mk_config
   ~cerb_keywords
   ~cerb_builtins
   ~ignore_bitfields
+  ~non_atomic_function_return_types
   ~allow_distinct_ptr_types_comparison
   ~allow_void_ptr_arithmetic
   ~allow_void_return
@@ -694,6 +695,7 @@ let mk_config
       then '$'
       else '@';
     ignore_bitfields;
+    non_atomic_function_return_types;
     allow_distinct_ptr_types_comparison;
     allow_void_ptr_arithmetic;
     allow_void_return;

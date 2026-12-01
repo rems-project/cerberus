@@ -171,15 +171,26 @@ let oneAil loc =
     (AilEconst (ConstantInteger (IConstant 1 Decimal Nothing)))
 
 
-val     wrap_atomic: Ctype.ctype -> Ctype.ctype
-let rec wrap_atomic (Ctype.Ctype annots ty_ as ty) =
+(* [wrap_atomic conf ty] applies an _Atomic qualifier of the declaration specifiers
+ * to the type built by a declarator.
+ * When it reaches the return type of a function type and
+ * conf.Config.non_atomic_function_return_types is set, the qualifier is dropped
+ * (C23 §6.7.7.4#4: "function returning the unqualified, non-atomic version of T") *)
+val     wrap_atomic: Config.config -> Ctype.ctype -> Ctype.ctype
+let rec wrap_atomic conf (Ctype.Ctype annots ty_ as ty) =
   match ty_ with
     | Ctype.Function ret_ty params is_variadic ->
-        Ctype.Ctype annots (Ctype.Function (Ctype.Ctype [] (Ctype.Atomic ret_ty)) params is_variadic)
+        if conf.Config.non_atomic_function_return_types then
+          ty
+        else
+          Ctype.Ctype annots (Ctype.Function (Ctype.Ctype [] (Ctype.Atomic ret_ty)) params is_variadic)
     | Ctype.FunctionNoParams ret_ty ->
-        Ctype.Ctype annots (Ctype.FunctionNoParams (Ctype.Ctype [] (Ctype.Atomic ret_ty)))
+        if conf.Config.non_atomic_function_return_types then
+          ty
+        else
+          Ctype.Ctype annots (Ctype.FunctionNoParams (Ctype.Ctype [] (Ctype.Atomic ret_ty)))
     | Ctype.Pointer ref_qs ref_ty ->
-        Ctype.Ctype annots (Ctype.Pointer ref_qs (wrap_atomic ref_ty))
+        Ctype.Ctype annots (Ctype.Pointer ref_qs (wrap_atomic conf ref_ty))
     | Ctype.Atomic _ ->
         ty
     | _ ->

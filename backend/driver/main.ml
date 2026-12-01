@@ -147,6 +147,8 @@ let cerberus debug_level progress core_obj
     let allow_distinct_ptr_types_comparison = defacto in
     let allow_void_ptr_arithmetic = permissive in
     let allow_void_return = permissive in
+    (* TODO: to be selected by the (future) c23 mode of the C dialect option *)
+    let non_atomic_function_return_types = false in
     (* Stepping is only enabled for Web instance because it impacts execution time *)
     let do_stepping = false in
     let conf =
@@ -159,6 +161,7 @@ let cerberus debug_level progress core_obj
         ~cerb_keywords
         ~cerb_builtins
         ~ignore_bitfields
+        ~non_atomic_function_return_types
         ~allow_distinct_ptr_types_comparison
         ~allow_void_ptr_arithmetic
         ~allow_void_return

@@ -1085,20 +1085,30 @@ type qs_ctype_builder =
  * is checked before the qualifiers are dropped (after that, the check on
  * function types in AilWf.wf_type cannot see them).
  *
- * NOTE: an atomic return type is left as it is. *)
+ * An atomic return type is left as it is, unless
+ * conf.Config.non_atomic_function_return_types is set: C23 says "function
+ * returning the unqualified, non-atomic version of T" (C23 §6.7.7.4#4).
+ * NOTE: when _Atomic is a qualifier of the declaration specifiers, it is
+ * applied after the declarators (see Cabs_to_ail_aux.wrap_atomic) *)
 val unqualified_return_type:
+  Config.config ->
   Ctype.qualifiers ->
   Ctype.ctype ->
   Exception.exceptM Ctype.ctype Errors.error
-let unqualified_return_type ret_qs ret_ty =
+let unqualified_return_type conf ret_qs ret_ty =
+  let new_ret_ty =
+    if conf.Config.non_atomic_function_return_types then
+      Ctype.unatomic ret_ty
+    else
+      ret_ty in
   let violation c =
     Exception.fail (Loc.locOf ret_ty, Errors.DESUGAR (Errors.Desugar_ConstraintViolation c)) in
   if not ret_qs.Ctype.restrict then
-    Exception.return ret_ty
+    Exception.return new_ret_ty
   else match ret_ty with
     | Ctype.Ctype _ (Ctype.Pointer _ ref_ty) ->
         if AilTypesAux.is_object ref_ty then
-          Exception.return ret_ty
+          Exception.return new_ret_ty
         else
           (* STD §6.7.3#2 *)
           violation (RestrictQualifiedPointedTypeConstraint ref_ty)
@@ -2295,10 +2305,11 @@ and desugar_direct_abstract_declarator under_array = function
       (* TODO: this is morally wrong: it should check that we are not building
         a function type returning a function or an array. Technically, the
         Ail typing does catch that error afterwards, but it's still tasteless *)
+      E.read_config >>= fun conf ->
       E.return (
       fun base_qs base_ty ->
         (* C17 §6.7.6.3#5 (DR 423): see unqualified_return_type *)
-        Exception.bind (unqualified_return_type base_qs base_ty) (fun ret_ty ->
+        Exception.bind (unqualified_return_type conf base_qs base_ty) (fun ret_ty ->
           mk_qs_ctype Ctype.no_qualifiers
             (Ctype.Ctype [] (mk_fun_ctype ret_ty))
         )
@@ -2365,10 +2376,11 @@ and desugar_direct_declarator fundef under_array = function
           | Just params ->
               Ctype.Function ret_ty params isVariadic
         end in
+      E.read_config >>= fun conf ->
       E.return ( attrs_ident
                , fun base_qs base_ty ->
                    (* C17 §6.7.6.3#5 (DR 423): see unqualified_return_type *)
-                   Exception.bind (unqualified_return_type base_qs base_ty) (fun ret_ty ->
+                   Exception.bind (unqualified_return_type conf base_qs base_ty) (fun ret_ty ->
                      mk_qs_ctype Ctype.no_qualifiers
                        (Ctype.Ctype [Annot.Aloc (Loc.locOf ddecltor)] (mk_fun_ctype ret_ty))
                    ) )
@@ -2994,7 +3006,8 @@ and desugar_init_declarator attrs isAtomic has_alignment base_qs base_ty (scs: l
     | InitDecl loc decltor Nothing ->
         desugar_declarator NotFunDef decltor >>= fun ((ident_attrs, ident), mk_qs_ctype) ->
         E.liftException (mk_qs_ctype base_qs base_ty) >>= fun (qs, _ty) ->
-        let ty = if isAtomic then wrap_atomic _ty else _ty in
+        E.read_config >>= fun conf ->
+        let ty = if isAtomic then wrap_atomic conf _ty else _ty in
         let mk_desug_init =
           fun () -> E.return Nothing in
         (* STD §6.9.2#2, sentence 1 *)
@@ -3026,7 +3039,8 @@ and desugar_init_declarator attrs isAtomic has_alignment base_qs base_ty (scs: l
         else
           desugar_declarator NotFunDef decltor >>= fun ((ident_attrs, ident), mk_qs_ctype) ->
           E.liftException (mk_qs_ctype base_qs base_ty) >>= fun (qs, _ty) ->
-          let ty = if isAtomic then wrap_atomic _ty else _ty in
+          E.read_config >>= fun conf ->
+          let ty = if isAtomic then wrap_atomic conf _ty else _ty in
           (* TODO: check that we really never have parameter objects here *)
           let kind = if AilTypesAux.is_function ty then E.OK_function else E.OK_object false in
           (* TODO: I don't like the fact that we are using this function directly here *)
@@ -3078,7 +3092,8 @@ and desugar_struct_declaration struct_decl =
             E.liftException (mk_qs_ctype (Ctype.combine_qualifiers tquals_qs specs_qs) base_ty)
               >>= fun (qs, ty) ->
             desugar_alignment_specifiers (Loc.locOf ident) ty align_specs >>= fun align_opt ->
-            E.return (ident, (Annot.combine_attributes outer_attrs attrs, align_opt, qs, if isAtomic then wrap_atomic ty else ty))
+            E.read_config >>= fun conf ->
+            E.return (ident, (Annot.combine_attributes outer_attrs attrs, align_opt, qs, if isAtomic then wrap_atomic conf ty else ty))
           ) sdecltors
     
     | Struct_assert sa_decl ->
@@ -3266,7 +3281,9 @@ and desugar_type_name (Type_name specs tquals align_specs abs_decltor_opt) =
   let (isAtomic, tquals_qs) = translate_type_qualifiers tquals in
   
   E.liftException (mk_qs_ctype (Ctype.combine_qualifiers specs_qs tquals_qs) base_ty)
-    >>= fun (qs, ty) -> E.return (qs, (if isAtomic then wrap_atomic ty else ty))
+    >>= fun (qs, ty) ->
+  E.read_config >>= fun conf ->
+  E.return (qs, (if isAtomic then wrap_atomic conf ty else ty))
 
 
 

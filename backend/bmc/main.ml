@@ -124,6 +124,7 @@ let cerberus debug_level progress core_obj
         ~cerb_keywords:true
         ~cerb_builtins:true
         ~ignore_bitfields:false
+        ~non_atomic_function_return_types:false
         ~allow_distinct_ptr_types_comparison
         ~allow_void_ptr_arithmetic
         ~allow_void_return

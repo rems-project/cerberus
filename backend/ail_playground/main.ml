@@ -32,6 +32,7 @@ let frontend cpp_str filename =
       ~cerb_keywords:true
       ~cerb_builtins:true
       ~ignore_bitfields:false
+      ~non_atomic_function_return_types:false
       ~allow_distinct_ptr_types_comparison:false
       ~allow_void_ptr_arithmetic:false
       ~allow_void_return:false

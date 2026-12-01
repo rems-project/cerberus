@@ -116,6 +116,7 @@ val mk_config:
   cerb_keywords:bool ->
   cerb_builtins:bool ->
   ignore_bitfields:bool ->
+  non_atomic_function_return_types:bool ->
   allow_distinct_ptr_types_comparison:bool ->
   allow_void_ptr_arithmetic:bool ->
   allow_void_return:bool ->
