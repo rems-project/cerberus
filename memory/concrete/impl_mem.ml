@@ -2167,9 +2167,6 @@ let eff_member_shift_ptrval _ tag_sym membr_ident ptrval =
   get_tagDefs >>= fun tagDefs ->
   return (member_shift_ptrval tagDefs tag_sym membr_ident ptrval)
 
-  let concurRead_ival ity sym =
-    failwith "TODO: concurRead_ival"
-  
   let integer_ival n =
     IV (Prov_none, n)
   

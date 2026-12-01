@@ -2878,9 +2878,6 @@ Module Type CheriMemoryImpl
     intfromptr Loc_unknown CoqCtype.void (CoqIntegerType.Unsigned CoqIntegerType.Intptr_t) ptrval ;;
     ptrfromint Loc_unknown (CoqIntegerType.Unsigned CoqIntegerType.Intptr_t) CoqCtype.void ival.
 
-  Definition concurRead_ival: CoqIntegerType.integerType -> CoqSymbol.sym -> serr (integer_value)
-    := fun _ _ => raise "TODO: concurRead_ival".
-
   Definition integer_ival (z:Z): integer_value := IV z.
 
   Definition int_bin

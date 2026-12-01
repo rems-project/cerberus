@@ -1022,9 +1022,6 @@ let intfrombyte ival : integer_value =
 
 
 (* Integer value constructors *)
-let concurRead_ival: Ctype.integerType -> Symbol.sym -> integer_value =
-  fun _ _ -> assert false (* TODO *)
-
 let integer_ival n =
   IVint n
 let max_ival ity =

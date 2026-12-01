@@ -1241,9 +1241,6 @@ module CHERIMorello : Memory = struct
     lift_coq_memM "copy_alloc_id" (MM.copy_alloc_id ival ptrval)
 
   (* Integer value constructors *)
-  let concurRead_ival ity sym =
-    lift_coq_serr (MM.concurRead_ival (toCoq_integerType ity) (toCoq_Symbol_sym sym))
-
   let integer_ival = MM.integer_ival
   let max_ival ity = lift_coq_serr @@ MM.max_ival (toCoq_integerType ity)
   let min_ival ity = lift_coq_serr @@ MM.min_ival (toCoq_integerType ity)

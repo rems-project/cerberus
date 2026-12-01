@@ -135,7 +135,6 @@ module type Memory = sig
 
   
   (* Integer value constructors *)
-  val concurRead_ival: Ctype.integerType -> Symbol.sym -> integer_value
   val integer_ival: Z.t -> integer_value
   val max_ival: Ctype.integerType -> integer_value
   val min_ival: Ctype.integerType -> integer_value
