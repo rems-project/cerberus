@@ -1,8 +1,6 @@
 open import Pervasives AilSyntax Core
 import Loc TypingError Undefined Constraint Symbol
-
-type extension_cause =
-  | EXT_GNUlabelAsValue
+import Config
 
 type gnu_asm_cause =
   | GNUAsmDuplicateQualifier of string
@@ -125,7 +123,7 @@ type cause =
   | CPP of string (* NOTE: this is an empty string when piping to stderr *)
   | C_PARSING of cparsing_cause
   | CN_PARSING of cnparsing_cause
-  | EXTENSION of extension_cause
+  | EXTENSION of Config.extension
   | DESUGAR of desugar_cause
   | AIL_TYPING of TypingError.typing_error
   | CORE_PARSER of core_parser_cause

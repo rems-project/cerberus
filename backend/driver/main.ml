@@ -97,8 +97,8 @@ let cerberus debug_level progress core_obj
              impl_name
              exec exec_mode iso_switches switches batch concurrency
              astprints pprints ppflags pp_ail_out pp_core_out
-             sequentialise_core rewrite_core typecheck_core defacto permissive
-             lexicon asm_keyword ignore_bitfields
+             sequentialise_core rewrite_core typecheck_core defacto
+             std asm_keyword ignore_bitfields
              fs_dump fs trace
              output_name
              files args_opt =
@@ -145,26 +145,21 @@ let cerberus debug_level progress core_obj
     let cerb_keywords = true in
     let cerb_builtins = true in
     let allow_distinct_ptr_types_comparison = defacto in
-    let allow_void_ptr_arithmetic = permissive in
-    let allow_void_return = permissive in
-    (* TODO: to be selected by the (future) c23 mode of the C dialect option *)
-    let non_atomic_function_return_types = false in
+    let profile =
+      (* the profile is selected by --std ... *)
+      std in
     (* Stepping is only enabled for Web instance because it impacts execution time *)
     let do_stepping = false in
     let conf =
       let execution_mode = if exec then Some exec_mode else None in
-      mk_config ~backend_name:"Driver"
+      mk_config_with_profile ~backend_name:"Driver"
         ~agnostic
-        ~permissive
-        ~lexicon
+        ~profile
         ~asm_keyword
         ~cerb_keywords
         ~cerb_builtins
         ~ignore_bitfields
-        ~non_atomic_function_return_types
         ~allow_distinct_ptr_types_comparison
-        ~allow_void_ptr_arithmetic
-        ~allow_void_return
         ~execution_mode
         ~concurrency
         ~do_stepping
@@ -455,13 +450,14 @@ let agnostic =
              for bit-fields is added." in
   Arg.(value & flag & info ["dignore-bitfields"] ~doc)
 
-let lexicon =
-  let doc = "Select lexicon (c11 | gnu11 | c23 | gnu23)." in
-  Arg.(value & opt (enum ["c11", Config.C11; "gnu11", GNU11; "c23", C23; "gnu23", GNU23])
-         C11 & info ["lexicon"] ~docv:"LEXICON" ~doc)
+let std =
+  let doc = "Select the dialect of C (c11 | gnu11 | c23 | gnu23): the lexicon, and \
+             the language features and extensions that are accepted." in
+  Arg.(value & opt (enum Profile.names) Profile.c11 & info ["std"] ~docv:"STD" ~doc)
+
 
 let asm_keyword =
-  let doc = "Enables the asm keyword (selecting a GNU lexicon also enables it)." in
+  let doc = "Enables the asm keyword (selecting a GNU dialect also enables it)." in
   Arg.(value & flag & info ["asm-keyword"] ~doc)
 
 let exec =
@@ -544,10 +540,6 @@ let defacto =
   let doc = "relax some of the ISO constraints (outside of the memory)" in
   Arg.(value & flag & info["defacto"] ~doc)
 
-let permissive =
-  let doc = "allow extensions to ISO (by default Cerberus behaves like compilers with -pedantic)" in
-  Arg.(value & flag & info["permissive"] ~doc)
-
 let fs_dump =
   let doc = "dump the file system at the end of the execution" in
   Arg.(value & flag & info["fs-dump"] ~doc)
@@ -578,8 +570,8 @@ let () =
                          exec $ exec_mode $ iso $ switches $ batch $
                          concurrency $
                          astprints $ pprints $ ppflags $ pp_ail_out $ pp_core_out $
-                         sequentialise $ rewrite $ typecheck_core $ defacto $ permissive $
-                         lexicon $ asm_keyword $ ignore_bitfields $
+                         sequentialise $ rewrite $ typecheck_core $ defacto $
+                         std $ asm_keyword $ ignore_bitfields $
                          fs_dump $ fs $ trace $
                          output_file $
                          files $ args) in

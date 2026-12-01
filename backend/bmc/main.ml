@@ -109,25 +109,19 @@ let cerberus debug_level progress core_obj
     Switches.set switches;
 
     let allow_distinct_ptr_types_comparison = defacto in
-    let allow_void_ptr_arithmetic = false in
-    let allow_void_return = false in
     (* Stepping is only enabled for Web instance because it impacts execution time *)
     let do_stepping = false in
     let conf =
       let execution_mode = if exec then Option.some exec_mode else Option.none in
-      mk_config
+      mk_config_with_profile
         ~backend_name:"Bmc"
         ~agnostic:false
-        ~permissive:false
-        ~lexicon:C11
+        ~profile:Profile.c11
         ~asm_keyword:false
         ~cerb_keywords:true
         ~cerb_builtins:true
         ~ignore_bitfields:false
-        ~non_atomic_function_return_types:false
         ~allow_distinct_ptr_types_comparison
-        ~allow_void_ptr_arithmetic
-        ~allow_void_return
         ~execution_mode
         ~concurrency
         ~do_stepping

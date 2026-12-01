@@ -1,7 +1,7 @@
 open Cerb_frontend
 
 module type Config = sig
-  val warn_extra_semicolon : bool
+  val allow_extra_semicolon : bool
   val cerb_conf: Config.config
 end
 

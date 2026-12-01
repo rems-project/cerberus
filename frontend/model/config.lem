@@ -25,7 +25,9 @@ type lexicon =
 
 type config = <|
   agnostic: bool;
-  permissive: bool;
+
+  (* Language extensions *)
+  gnu_label_as_value: bool;
 
   (* C lexing *)
   lexicon: lexicon;
@@ -37,6 +39,8 @@ type config = <|
                          * normal comments *)
   magic_comment_char: char; (* The character used to mark magic comments (e.g. @ above) *)
 
+  (* Parsing *)
+  allow_extra_semicolon: bool;
 
   (* Desugaring *)
   ignore_bitfields: bool;
@@ -71,3 +75,10 @@ type config = <|
   (* Driver_ocaml *)
   fs_dump: bool;
 |>
+
+type extension =
+  | EXT_GNUlabelAsValue
+
+let extension_enabled conf = function
+  | EXT_GNUlabelAsValue -> conf.gnu_label_as_value
+end

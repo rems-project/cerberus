@@ -2468,10 +2468,10 @@ let resolve_enum_constant sym =
   end
 
 
-val guard_extension: Loc.t -> Errors.extension_cause -> desugM unit
+val guard_extension: Loc.t -> Config.extension -> desugM unit
 let guard_extension loc ext =
   read_config >>= fun conf ->
-    if conf.Config.permissive then
+    if Config.extension_enabled conf ext then
     return ()
   else
     State_exception.fail (loc, Errors.EXTENSION ext)

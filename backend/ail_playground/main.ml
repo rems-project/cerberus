@@ -24,18 +24,14 @@ let frontend cpp_str filename =
     ; ppouts= []
   } in
   let conf =
-    mk_config ~backend_name:"Ail_playground"
+    mk_config_with_profile ~backend_name:"Ail_playground"
       ~agnostic:false
-      ~permissive:false
-      ~lexicon:GNU11
+      ~profile:Profile.gnu11
       ~asm_keyword:true
       ~cerb_keywords:true
       ~cerb_builtins:true
       ~ignore_bitfields:false
-      ~non_atomic_function_return_types:false
       ~allow_distinct_ptr_types_comparison:false
-      ~allow_void_ptr_arithmetic:false
-      ~allow_void_return:false
       ~execution_mode:(Some Random)
       ~concurrency:false
       ~do_stepping:false

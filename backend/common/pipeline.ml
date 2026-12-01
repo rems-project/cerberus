@@ -163,7 +163,7 @@ let c_frontend ?(cn_init_scope=Cn_desugaring.empty_init)
 =
   let module C_parser_driver = C_parser_driver.Make(
     struct
-      let warn_extra_semicolon = not conf.Config.permissive
+      let allow_extra_semicolon = conf.Config.allow_extra_semicolon
       let cerb_conf = conf
     end
   ) in
@@ -662,14 +662,73 @@ let ocaml_backend (conf, io) ~filename ~ocaml_corestd core_file =
   >>= Codegen_ocaml.gen filename ocaml_corestd
 *)
 
+(* Profiles: used to pick the settings of Config.config that depend on the
+ * dialect of C that is selected (see the --std option of the driver).
+ * NOTE: a new dialect dependent field of Config.config should be added to
+ * [t] (and not to the parameters of mk_config), so that every profile
+ * has to say something about it. *)
+module Profile = struct
+  type t = {
+    (* C lexing *)
+    lexicon: Config.lexicon;
+    (* Parsing *)
+    allow_extra_semicolon: bool;
+    (* Extensions *)
+    gnu_label_as_value: bool; (* GNU extension *)
+    (* Desugaring *)
+    non_atomic_function_return_types: bool; (* C23 §6.7.7.4#4 *)
+    (* Ail typing *)
+    allow_void_ptr_arithmetic: bool; (* GNU extension *)
+    allow_void_return: bool; (* GNU extension *)
+  }
+
+  (* ISO C11: the default profile *)
+  let c11 = {
+    lexicon= Config.C11;
+    allow_extra_semicolon= false;
+    gnu_label_as_value= false;
+    non_atomic_function_return_types= false;
+    allow_void_ptr_arithmetic= false;
+    allow_void_return= false;
+  }
+
+  (* ISO C23 *)
+  let c23 = {
+    c11 with
+    lexicon= Config.C23;
+    allow_extra_semicolon= false;
+    non_atomic_function_return_types= true;
+  }
+
+  let with_gnu ~lexicon prof = {
+    prof with
+    lexicon;
+    allow_extra_semicolon= true;
+    gnu_label_as_value= true;
+    allow_void_ptr_arithmetic= true;
+    allow_void_return= true;
+  }
+
+  (* ISO C11 with the GNU extensions *)
+  let gnu11 = with_gnu ~lexicon:Config.GNU11 c11
+
+  (* ISO C23 with the GNU extensions *)
+  let gnu23 = with_gnu ~lexicon:Config.GNU23 c23
+
+  (* the names used by the --std option *)
+  let names =
+    [ "c11", c11; "gnu11", gnu11; "c23", c23; "gnu23", gnu23 ]
+end
+
 let mk_config
   ~backend_name
   ~agnostic
-  ~permissive
+  ~gnu_label_as_value
   ~lexicon
   ~asm_keyword
   ~cerb_keywords
   ~cerb_builtins
+  ~allow_extra_semicolon
   ~ignore_bitfields
   ~non_atomic_function_return_types
   ~allow_distinct_ptr_types_comparison
@@ -684,7 +743,7 @@ let mk_config
   let is_CN = String.equal backend_name "Cn" in
   Config.{
     agnostic;
-    permissive;
+    gnu_label_as_value;
     lexicon;
     asm_keyword;
     cerb_keywords;
@@ -694,11 +753,66 @@ let mk_config
       if Switches.(has_switch SW_magic_comment_char_dollar)
       then '$'
       else '@';
+    allow_extra_semicolon;
     ignore_bitfields;
     non_atomic_function_return_types;
     allow_distinct_ptr_types_comparison;
     allow_void_ptr_arithmetic;
     allow_void_return;
+    calling_convention=
+      Config.(if Switches.has_switch SW_inner_arg_temps
+        then Inner_arg_callconv else Normal_callconv);
+    is_PNVI= Switches.is_PNVI ();
+    is_CHERI= Switches.is_CHERI ();
+    is_CN;
+    with_record_marker= is_CN;
+    strict_pointer_arith= Switches.has_strict_pointer_arith ();
+    branching_on_unspec= Translation_effect.(
+      if Switches.(has_switch SW_branching_on_unspec_is_nd)
+      then Elab_ND else Elab_UB
+    );
+    no_seq_rmw= is_CN || String.equal backend_name "Bmc";
+    execution_mode;
+    concurrency;
+    do_stepping;
+    do_tracing;
+    fs_dump;
+  }
+
+let mk_config_with_profile
+  ~backend_name
+  ~agnostic
+  ~profile
+  ~asm_keyword
+  ~cerb_keywords
+  ~cerb_builtins
+  ~ignore_bitfields
+  ~allow_distinct_ptr_types_comparison
+  ~execution_mode
+  ~concurrency
+  ~do_stepping
+  ~do_tracing
+  ~fs_dump
+=
+  let is_CN = String.equal backend_name "Cn" in
+  Config.{
+    agnostic;
+    lexicon= profile.Profile.lexicon;
+    gnu_label_as_value= profile.Profile.gnu_label_as_value;
+    asm_keyword;
+    cerb_keywords;
+    cerb_builtins;
+    magic_comments= Switches.(has_switch SW_at_magic_comments);
+    magic_comment_char=
+      if Switches.(has_switch SW_magic_comment_char_dollar)
+      then '$'
+      else '@';
+    allow_extra_semicolon= profile.Profile.allow_extra_semicolon;
+    ignore_bitfields;
+    non_atomic_function_return_types= profile.Profile.non_atomic_function_return_types;
+    allow_distinct_ptr_types_comparison;
+    allow_void_ptr_arithmetic= profile.Profile.allow_void_ptr_arithmetic;
+    allow_void_return= profile.Profile.allow_void_return;
     calling_convention=
       Config.(if Switches.has_switch SW_inner_arg_temps
         then Inner_arg_callconv else Normal_callconv);

@@ -46,7 +46,7 @@ let string_of_sym = Pp_symbol.to_string_pretty
 let string_of_gentype = String_ail.string_of_genType
 
 let string_of_extension_cause = function
-  | EXT_GNUlabelAsValue ->
+  | Config.EXT_GNUlabelAsValue ->
       "GNU address-of-label"
 
 let string_of_cparsing_cause = function
@@ -612,7 +612,7 @@ let short_message = function
   | CN_PARSING ccause ->
       string_of_cnparsing_cause ccause
   | EXTENSION ecause ->
-      "use of " ^ string_of_extension_cause ecause ^ " extension (try --permissive)"
+      "use of " ^ string_of_extension_cause ecause ^ " extension (try using --std)"
   | DESUGAR dcause ->
       string_of_desugar_cause dcause
   | AIL_TYPING terr ->

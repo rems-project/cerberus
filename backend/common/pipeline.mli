@@ -110,16 +110,47 @@ val untype_file:
 val mk_config:
   backend_name:string ->
   agnostic:bool ->
-  permissive:bool ->
+  gnu_label_as_value: bool ->
   lexicon:Config.lexicon ->
   asm_keyword:bool ->
   cerb_keywords:bool ->
   cerb_builtins:bool ->
+  allow_extra_semicolon:bool ->
   ignore_bitfields:bool ->
   non_atomic_function_return_types:bool ->
   allow_distinct_ptr_types_comparison:bool ->
   allow_void_ptr_arithmetic:bool ->
   allow_void_return:bool ->
+  execution_mode:Config.execution_mode option ->
+  concurrency:bool ->
+  do_stepping:bool ->
+  do_tracing:bool ->
+  fs_dump:bool ->
+  Config.config
+
+(* Profiles: used to pick the settings of Config.config that depend on the
+ * dialect of C that is selected (see the --std option of the driver) *)
+module Profile : sig
+  type t
+
+  val c11: t
+  val gnu11: t
+  val c23: t
+  val gnu23: t
+
+  (* the names used by the --std option *)
+  val names: (string * t) list
+end
+
+val mk_config_with_profile:
+  backend_name:string ->
+  agnostic:bool ->
+  profile:Profile.t ->
+  asm_keyword:bool ->
+  cerb_keywords:bool ->
+  cerb_builtins:bool ->
+  ignore_bitfields:bool ->
+  allow_distinct_ptr_types_comparison:bool ->
   execution_mode:Config.execution_mode option ->
   concurrency:bool ->
   do_stepping:bool ->

@@ -89,7 +89,7 @@ let opt_magic_to_opt_attrs = function
 
 (* use this to show a warning when a NON-STD 'extra' semicolon was parsed *)
 let warn_extra_semicolon pos ctx =
-  if not M.warn_extra_semicolon then
+  if not M.allow_extra_semicolon then
     prerr_endline (Pp_errors.make_message
                     (point pos)
                     Errors.(C_PARSING (Cparser_extra_semi ctx))
@@ -314,7 +314,7 @@ let warn_extra_semicolon pos ctx =
 
 %parameter<
   M : sig
-    val warn_extra_semicolon: bool
+    val allow_extra_semicolon: bool
   end
 >
 
