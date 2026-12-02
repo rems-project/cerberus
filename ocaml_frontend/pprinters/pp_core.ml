@@ -748,23 +748,38 @@ let pp_cond loc d =
 let pp_tagDefinitions tagDefs =
   let tagDefs = Pmap.bindings_list tagDefs in
   let pp (sym, (loc, _, tagDef)) =
-    let (ty, tags) = match tagDef with
-      | Ctype.StructDef (membrs_, flexible_opt) ->
-          let membrs_ = Ctype.named_members_TODO membrs_ in
-          let membrs = match flexible_opt with
-            | None ->
-                membrs_
-            | Some (FlexibleArrayMember (attrs, ident, qs, elem_ty)) ->
-                membrs_ @ [(ident, (attrs, None, qs, Ctype ([], Array (elem_ty, None))))] in
-          ("struct", membrs)
-      | Ctype.UnionDef membrs -> ("union", Ctype.named_members_TODO membrs)
+    (* NOTE: the syntax of a member (see def_field in core_parser.mly):
+     *   x: 'ty'        ordinary member
+     *   _: 'ty'        anonymous structure or union member
+     *   x: 'ty' : n    bit-field of width n
+     *   _: 'ty' : n    unnamed bit-field of width n *)
+    let pp_name = function
+      | Some (Symbol.Identifier (_, name)) -> !^name
+      | None                               -> P.underscore in
+    let pp_tag membr =
+      match membr.Ctype.memb_kind with
+        | Ctype.Named_member (ident, _align_opt(*TODO*)) ->
+            pp_name (Some ident) ^^ P.colon ^^^ pp_ctype membr.Ctype.memb_ty
+        | Ctype.Anonymous_member _align_opt(*TODO*) ->
+            pp_name None ^^ P.colon ^^^ pp_ctype membr.Ctype.memb_ty
+        | Ctype.Bitfield_member (ident_opt, width) ->
+            pp_name ident_opt ^^ P.colon ^^^ pp_ctype membr.Ctype.memb_ty ^^^
+            P.colon ^^^ !^(Z.to_string width)
     in
-    let pp_tag (Symbol.Identifier (_, name), (_, align_opt(*TODO*), _, ty)) =
-      !^name ^^ P.colon ^^^ pp_ctype ty
+    let (ty, tags) = match tagDef with
+      | Ctype.StructDef (membrs, flexible_opt) ->
+          let d_flexible = match flexible_opt with
+            | None ->
+                []
+            | Some (FlexibleArrayMember (_, Symbol.Identifier (_, name), _, elem_ty)) ->
+                [!^name ^^ P.colon ^^^ pp_ctype (Ctype ([], Array (elem_ty, None)))] in
+          ("struct", List.map pp_tag membrs @ d_flexible)
+      | Ctype.UnionDef membrs ->
+          ("union", List.map pp_tag membrs)
     in
     pp_cond loc @@
     pp_keyword "def" ^^^ pp_keyword ty ^^^ pp_raw_symbol sym ^^^ P.colon ^^ P.equals
-    ^^ P.nest 2 (P.break 1 ^^ P.separate_map (P.break 1) pp_tag tags)
+    ^^ P.nest 2 (P.break 1 ^^ P.separate (P.break 1) tags)
   in P.separate_map (P.break 1 ^^ P.break 1) pp tagDefs
 
 let pp_argument (sym, bTy) =

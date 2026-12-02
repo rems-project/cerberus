@@ -1686,9 +1686,25 @@ def_declaration:
     { Def_decl (dname, bTy, pe_) }
 ;
 
+(* A member of a structure or union:
+ *   x: 'ty'        ordinary member
+ *   _: 'ty'        anonymous structure or union member
+ *   x: 'ty' : n    bit-field of width n
+ *   _: 'ty' : n    unnamed bit-field of width n *)
+(* TODO: add support for alignment specifiers *)
 def_field:
 | cid=cabs_id COLON ty=core_ctype
-  { (cid, (Annot.no_attributes, None(*TODO: add support for alignment specs *), no_qualifiers, ty)) }
+  { Ctype.{ memb_kind= Named_member (cid, None); memb_attrs= Annot.no_attributes;
+            memb_qs= no_qualifiers; memb_ty= ty } }
+| UNDERSCORE COLON ty=core_ctype
+  { Ctype.{ memb_kind= Anonymous_member None; memb_attrs= Annot.no_attributes;
+            memb_qs= no_qualifiers; memb_ty= ty } }
+| cid=cabs_id COLON ty=core_ctype COLON n=INT_CONST
+  { Ctype.{ memb_kind= Bitfield_member (Some cid, n); memb_attrs= Annot.no_attributes;
+            memb_qs= no_qualifiers; memb_ty= ty } }
+| UNDERSCORE COLON ty=core_ctype COLON n=INT_CONST
+  { Ctype.{ memb_kind= Bitfield_member (None, n); memb_attrs= Annot.no_attributes;
+            memb_qs= no_qualifiers; memb_ty= ty } }
 ;
 
 def_fields:
@@ -1701,19 +1717,18 @@ def_aggregate_declaration:
     {
       let (membrs, flex_opt) =
         match fds_ with
-          | (xs, (ident, (attrs, _, qs, Ctype (_, Array (elem_ty, None))))) ->
+          | (xs, Ctype.{ memb_kind= Named_member (ident, _); memb_attrs= attrs; memb_qs= qs;
+                         memb_ty= Ctype (_, Array (elem_ty, None)) }) ->
+              (* NOTE: a last member with an array type of unknown size is the
+                 flexible array member *)
               (xs, Some (FlexibleArrayMember (attrs, ident, qs, elem_ty)))
           | (xs, last) ->
               (xs @ [last], None) in
-        (* TODO(anonymous members, bit-fields): no syntax yet for the other kinds of
-           members *)
-        let membrs = List.map (fun (ident, membr) -> Ctype.mk_named_member ident membr) membrs in
         Aggregate_decl (name, StructDef (membrs, flex_opt))
     }
 | DEF UNION name=SYM COLON_EQ fds_=def_fields
   { let (xs, last) = fds_ in
-    let membrs = List.map (fun (ident, membr) -> Ctype.mk_named_member ident membr) (xs @ [last]) in
-    Aggregate_decl (name, UnionDef membrs) }
+    Aggregate_decl (name, UnionDef (xs @ [last])) }
 ;
 
 ifun_declaration:
