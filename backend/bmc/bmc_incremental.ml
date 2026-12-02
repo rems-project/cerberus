@@ -1379,6 +1379,7 @@ module BmcZ3 = struct
         get_file  >>= fun file ->
         begin match Pmap.lookup sym file.tagDefs with
         | Some (_, _, StructDef (memlist, _)) ->
+            let memlist = Ctype.named_members_TODO memlist in
             let (size, (index_list, _)) =
               PointerSort.struct_member_index_list ~impl sym file in
             let member_indices = zip index_list memlist in

@@ -223,13 +223,17 @@ module CerbTagDefs = struct
 
   let toCoq_tag_definition: Ctype.tag_definition -> CoqCtype.tag_definition = function
     | StructDef (l, f)
-      -> StructDef (List.map (fun (sym,(attr,align_opt,q,cty)) ->
+      -> (* TODO(anonymous members, bit-fields): CoqCtype.tag_definition only has
+            ordinary members *)
+         let l = Ctype.named_members_TODO l in
+         StructDef (List.map (fun (sym,(attr,align_opt,q,cty)) ->
                         (toCoq_Symbol_identifier sym,
                          (((toCoq_attributes attr, Option.map toCoq_alignment align_opt),
                            toCoq_qualifiers q),
                           toCoq_ctype cty))) l,
                     Option.map toCoq_flexible_array_member f)
     | UnionDef l ->
+       let l = Ctype.named_members_TODO l in
        UnionDef
          (List.map (fun (s,(attr,align_opt,q,cty)) ->
               (toCoq_Symbol_identifier s,

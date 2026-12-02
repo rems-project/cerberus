@@ -1795,6 +1795,7 @@ let rec resolve_offsetof_designator tagDefs (Ctype.Ctype _ cur_ty_) = function
         | Ctype.Struct tag_sym ->
             match Map.lookup tag_sym tagDefs with
               | Just (_, _, Ctype.StructDef membrs flexible_opt) ->
+                  let membrs = Ctype.named_members_TODO membrs in
                   match (List.lookup memb_ident membrs, flexible_opt) with
                     | (Just (_, _, _, memb_ty), _) ->
                         aux memb_ty
@@ -1812,6 +1813,7 @@ let rec resolve_offsetof_designator tagDefs (Ctype.Ctype _ cur_ty_) = function
         | Ctype.Union tag_sym ->
             match Map.lookup tag_sym tagDefs with
               | Just (_, _, Ctype.UnionDef membrs) ->
+                  let membrs = Ctype.named_members_TODO membrs in
                   match List.lookup memb_ident membrs with
                     | Just (_, _, _, memb_ty) ->
                         aux memb_ty
@@ -3196,6 +3198,7 @@ end
       | A.AilEstruct tag_sym ident_e_opts ->
           let ident_tys = match Map.lookup tag_sym tagDefs with
             | Just (_, _, Cty.StructDef z _) ->
+                let z = Ctype.named_members_TODO z in
                 z
             | (*BISECT-IGNORE*) _ ->
                 illTypedAil loc "AilEstruct"
@@ -3239,6 +3242,7 @@ end
             | (*BISECT-IGNORE*) Just (_, _, Cty.StructDef _ _) ->
                 illTypedAil loc "AilEunion: found a struct definition"
             | Just (_, _, Cty.UnionDef ident_tys) ->
+                let ident_tys = Ctype.named_members_TODO ident_tys in
                 match List.lookup memb_ident ident_tys with
                   | (*BISECT-IGNORE*) Nothing ->
                       illTypedAil loc "AilEunion: couldn't find a union definition"

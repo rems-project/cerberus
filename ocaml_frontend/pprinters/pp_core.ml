@@ -750,13 +750,14 @@ let pp_tagDefinitions tagDefs =
   let pp (sym, (loc, _, tagDef)) =
     let (ty, tags) = match tagDef with
       | Ctype.StructDef (membrs_, flexible_opt) ->
+          let membrs_ = Ctype.named_members_TODO membrs_ in
           let membrs = match flexible_opt with
             | None ->
                 membrs_
             | Some (FlexibleArrayMember (attrs, ident, qs, elem_ty)) ->
                 membrs_ @ [(ident, (attrs, None, qs, Ctype ([], Array (elem_ty, None))))] in
           ("struct", membrs)
-      | Ctype.UnionDef membrs -> ("union", membrs)
+      | Ctype.UnionDef membrs -> ("union", Ctype.named_members_TODO membrs)
     in
     let pp_tag (Symbol.Identifier (_, name), (_, align_opt(*TODO*), _, ty)) =
       !^name ^^ P.colon ^^^ pp_ctype ty

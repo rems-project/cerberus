@@ -1780,11 +1780,15 @@ def_aggregate_declaration:
               (xs, Some (FlexibleArrayMember (attrs, ident, qs, elem_ty)))
           | (xs, last) ->
               (xs @ [last], None) in
+        (* TODO(anonymous members, bit-fields): no syntax yet for the other kinds of
+           members *)
+        let membrs = List.map (fun (ident, membr) -> Ctype.mk_named_member ident membr) membrs in
         Aggregate_decl (name, StructDef (membrs, flex_opt))
     }
 | DEF UNION name=SYM COLON_EQ fds_=def_fields
   { let (xs, last) = fds_ in
-    Aggregate_decl (name, UnionDef (xs @ [last])) }
+    let membrs = List.map (fun (ident, membr) -> Ctype.mk_named_member ident membr) (xs @ [last]) in
+    Aggregate_decl (name, UnionDef membrs) }
 ;
 
 ifun_declaration:

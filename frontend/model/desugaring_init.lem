@@ -53,6 +53,8 @@ let lookup_struct_members tagDefs tag_sym =
   let aux (ident, (_, _, _, ty)) = (ident, ty) in
   match Map.lookup tag_sym tagDefs with
     | Just (_, _, Ctype.StructDef (x::xs) flex_opt) ->
+        let x = named_member_TODO x in
+        let xs = named_members_TODO xs in
         (aux x, List.map aux xs, flex_opt)
     | _ ->
         Utils.error "Desugaring_init.lookup_struct_members: Nothing or empty Struct definition"
@@ -62,6 +64,8 @@ let lookup_union_members tagDefs tag_sym =
   let aux (ident, (_, _, _, ty)) = (ident, ty) in
   match Map.lookup tag_sym tagDefs with
     | Just (_, _, Ctype.UnionDef (x::xs)) ->
+        let x = named_member_TODO x in
+        let xs = named_members_TODO xs in
         (aux x, List.map aux xs)
     | _ ->
         Utils.error "Desugaring_init.lookup_union_members: Nothing or empty Union definition"
@@ -568,6 +572,7 @@ let rec constructValue_aux tagDefs path init_map (Ctype.Ctype _ ty as cty) =
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
           | Just (_, _, Ctype.StructDef xs _) ->
+              let xs = named_members_TODO xs in
               let membrs = List.map (fun (memb_ident, (_, _, _, memb_ty)) ->
                 (* TODO: this is only correct if the first member was the one initialised *)
                 (memb_ident, Just (constructValue_aux tagDefs (path ++ [Elem_member memb_ident]) init_map memb_ty))
@@ -578,7 +583,9 @@ let rec constructValue_aux tagDefs path init_map (Ctype.Ctype _ ty as cty) =
         end
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.UnionDef ((first_memb_ident, (_, _, _, first_memb_ty)) :: _)) ->
+          | Just (_, _, Ctype.UnionDef (first_membr_TODO :: _)) ->
+              let (first_memb_ident, (_, _, _, first_memb_ty)) =
+                named_member_TODO first_membr_TODO in
               let () = Debug.print_debug 0 [] (fun () ->
                 "constructValue_aux: is WRONG for union ==> always assigning the first member"
               ) in

@@ -93,6 +93,7 @@ val desug_get_structDefs: Ctype.tag_definitions -> Symbol.sym -> list (Symbol.id
 let desug_get_structDefs tagDefs tag_sym =
   match Map.lookup tag_sym tagDefs with
     | Just (_, _, Ctype.StructDef xs flex_opt) ->
+        let xs = Ctype.named_members_TODO xs in
         (xs, flex_opt)
     | Just _ ->
         Utils.error (
@@ -137,6 +138,7 @@ let rec mk_zeroInit_aux tagDefs (Ctype.Ctype _ ty) =
         A.ConstantStruct tag_sym
           match Map.lookup tag_sym tagDefs with
             | Just (_, _, Ctype.StructDef xs _) ->
+                let xs = Ctype.named_members_TODO xs in
                 (* NOTE: the potential flexible array member is NOT initialised
                          (there won't even be space allocated for it) *)
                 List.map (fun (memb_ident, (_, _, _, memb_ty)) ->
@@ -147,7 +149,9 @@ let rec mk_zeroInit_aux tagDefs (Ctype.Ctype _ ty) =
           end
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.UnionDef ((memb_ident, (_, _, _, memb_ty)) :: _)) ->
+          | Just (_, _, Ctype.UnionDef (first_membr_TODO :: _)) ->
+              let (memb_ident, (_, _, _, memb_ty)) =
+                Ctype.named_member_TODO first_membr_TODO in
               A.ConstantUnion tag_sym memb_ident (mk_zeroInit_aux tagDefs memb_ty)
           | _ ->
               Utils.error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Union"

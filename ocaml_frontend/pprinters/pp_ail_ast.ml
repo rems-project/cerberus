@@ -604,6 +604,7 @@ let dtree_of_tag_definition (i, (tagdef_loc, def_attrs, tag)) =
     end
   in with_attributes def_attrs begin match tag with
     | StructDef (fs_, flexible_opt) ->
+        let fs_ = Ctype.named_members_TODO fs_ in
         let fs = match flexible_opt with
           | None ->
               fs_
@@ -615,6 +616,7 @@ let dtree_of_tag_definition (i, (tagdef_loc, def_attrs, tag)) =
 
 
     | UnionDef fs ->
+        let fs = Ctype.named_members_TODO fs in
         Dnode ( pp_ctor "UnionDef" ^^^ Cerb_location.pp_location ~clever:false tagdef_loc ^^^
                 Pp_ail.pp_id ~is_human:true i
               , List.map dleaf_of_field fs)

@@ -224,6 +224,7 @@ let rec alignof_type ~impl (Ctype (_, ctype): ctype) (file: unit typed_file) : i
   | Struct sym ->
       begin match Pmap.lookup sym file.tagDefs with
       | Some (_, _, StructDef (members, _)) ->
+          let members = Ctype.named_members_TODO members in
           (* Let alignment be max alignment of a member? *)
           let alignments =
             List.map (fun (_, (_, _, _, mem_ctype)) -> alignof_type mem_ctype file)
@@ -336,6 +337,7 @@ module AddressSortPNVI = struct
     (* Compute offset of member from base addr *)
     begin match Pmap.lookup tag file.tagDefs with
     | Some (_, _, StructDef (members, _)) ->
+        let members = Ctype.named_members_TODO members in
         let rec helper rest total_size acc : int * ((int list) * int list) =
           begin match rest with
           | [] -> (total_size, acc)
@@ -1137,6 +1139,7 @@ module CtypeToZ3 = struct
         (*
         begin match Pmap.lookup tagdef file.tagDefs with
         | Some (StructDef memlist) ->
+            let memlist = Ctype.named_members_TODO memlist in
             let tuple_sort = (struct_to_sort (tagdef, Tags.StructDef memlist) file) in
             let module Loaded_tuple_sort = (val tuple_sort : LoadedSortTy) in
             Loaded_tuple_sort.mk_sort
@@ -1159,6 +1162,7 @@ module CtypeToZ3 = struct
                             : Sort.sort =
     match Pmap.lookup struct_sym file.tagDefs with
     | Some (_, _, StructDef (memlist, _)) ->
+        let memlist = Ctype.named_members_TODO memlist in
         let sortlist =
             List.map (fun (_,(_, _, _, ctype)) -> ctype_to_z3_sort ctype file)
                      memlist in

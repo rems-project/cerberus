@@ -452,6 +452,7 @@ let do_tagDefs tagDefs =
     let name_collector = deps_of (Sym sym) in
     match tagDef with
     | Ctype.StructDef (fields, flexible_opt) ->
+       let fields = Ctype.named_members_TODO fields in
        iterate fields (fun (Identifier (_,id), (_,_,_,ct)) -> 
            record_dep (Sym sym) (Id id) >>
            name_collector.names_in_ctype ct) >>
@@ -462,6 +463,7 @@ let do_tagDefs tagDefs =
              name_collector.names_in_ctype (Ctype ([], Array (elem_ty, None)))
        end
     | Ctype.UnionDef d ->
+       let d = Ctype.named_members_TODO d in
        iterate d (fun (Identifier (_,id), (_,_,_,ct)) -> 
            record_dep (Sym sym) (Id id) >>
            name_collector.names_in_ctype ct)

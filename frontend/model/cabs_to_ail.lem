@@ -205,7 +205,10 @@ let rec wip tagDefs acc path_prefix (outer_path, outer_ty) (Ctype.Ctype _ cty) =
         wip tagDefs acc path_prefix (outer_path, outer_ty) atom_ty
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.StructDef ((first_memb_ident, (_, _, _, first_memb_ty)) :: xs) _) ->
+          | Just (_, _, Ctype.StructDef (first_membr_TODO :: xs) _) ->
+              let (first_memb_ident, (_, _, _, first_memb_ty)) =
+                Ctype.named_member_TODO first_membr_TODO in
+              let xs = Ctype.named_members_TODO xs in
               List.foldl (fun acc (memb_ident, (_, _, _, memb_ty)) ->
                 wip tagDefs acc
                   (Elem_member memb_ident :: path_prefix)
@@ -222,7 +225,9 @@ let rec wip tagDefs acc path_prefix (outer_path, outer_ty) (Ctype.Ctype _ cty) =
     | Ctype.Union tag_sym ->
         (* TODO: check *)
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.UnionDef ((first_memb_ident, (_, _, _, first_memb_ty)) :: _)) ->
+          | Just (_, _, Ctype.UnionDef (first_membr_TODO :: _)) ->
+              let (first_memb_ident, (_, _, _, first_memb_ty)) =
+                Ctype.named_member_TODO first_membr_TODO in
               (wip tagDefs acc
                  (Elem_member first_memb_ident :: path_prefix)
                  (outer_path, outer_ty) 
@@ -245,7 +250,9 @@ let elemPathFromCtype3 is_unknown_size tagDefs (Ctype.Ctype _ entity_ty as entit
               ([Elem_array 0], if is_unknown_size then entity_cty else elem_ty)
           | Ctype.Struct tag_sym ->
               match Map.lookup tag_sym tagDefs with
-                | Just (_, _, Ctype.StructDef ((first_memb_ident, (_, _, _, first_memb_ty)) :: _) _) ->
+                | Just (_, _, Ctype.StructDef (first_membr_TODO :: _) _) ->
+                    let (first_memb_ident, (_, _, _, first_memb_ty)) =
+                      Ctype.named_member_TODO first_membr_TODO in
                     ([Elem_member first_memb_ident], if is_unknown_size then entity_cty else first_memb_ty)
                 | _ ->
                     Utils.error "elemPathFromCtype3, Struct"
@@ -253,7 +260,9 @@ let elemPathFromCtype3 is_unknown_size tagDefs (Ctype.Ctype _ entity_ty as entit
           | Ctype.Union tag_sym ->
               (* TODO: check *)
               match Map.lookup tag_sym tagDefs with
-                | Just (_, _, Ctype.UnionDef ((first_memb_ident, (_, _, _, first_memb_ty)) :: _)) ->
+                | Just (_, _, Ctype.UnionDef (first_membr_TODO :: _)) ->
+                    let (first_memb_ident, (_, _, _, first_memb_ty)) =
+                      Ctype.named_member_TODO first_membr_TODO in
                     ([Elem_member first_memb_ident], if is_unknown_size then entity_cty else first_memb_ty)
                 | _ ->
                     Utils.error "elemPathFromCtype3, Union"
@@ -378,6 +387,7 @@ let rec cardinalityOfCtype tagDefs (Ctype.Ctype _ ty) =
         match Map.lookup tag_sym tagDefs with
 
           | Just (_, _, Ctype.StructDef xs _) ->
+              let xs = Ctype.named_members_TODO xs in
               List.foldl (fun acc (_, (_, _, _, memb_ty)) ->
                 cardinalityOfCtype tagDefs memb_ty + acc
               ) 0 xs
@@ -417,6 +427,7 @@ let rec _UNUSED_ctypeAtPath tagDefs (Ctype.Ctype _ ty as cty) path =
     | (Ctype.Struct tag_sym, Elem_member memb_ident :: path') ->
         match Map.lookup tag_sym tagDefs with
           | Just (_, _, Ctype.StructDef xs _) ->
+              let xs = Ctype.named_members_TODO xs in
               match List.lookup memb_ident xs with
                 | Nothing ->
                     Utils.error "ctypeAtPath: Struct, invalid member"
@@ -453,7 +464,8 @@ let rec innerCtype tagDefs (Ctype.Ctype _ ty as cty) =
         innerCtype tagDefs atom_ty
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.StructDef ((_, (_, _, _, memb_ty)) :: _) _) ->
+          | Just (_, _, Ctype.StructDef (first_membr_TODO :: _) _) ->
+              let (_, (_, _, _, memb_ty)) = Ctype.named_member_TODO first_membr_TODO in
               innerCtype tagDefs memb_ty
           | _ ->
               Utils.error "innerCtype: Struct"
@@ -461,7 +473,8 @@ let rec innerCtype tagDefs (Ctype.Ctype _ ty as cty) =
     | Ctype.Union tag_sym ->
         (* TODO: this may be wrong when called in a Desig context ... *)
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.UnionDef ((_, (_, _, _, memb_ty)) :: _)) ->
+          | Just (_, _, Ctype.UnionDef (first_membr_TODO :: _)) ->
+              let (_, (_, _, _, memb_ty)) = Ctype.named_member_TODO first_membr_TODO in
               innerCtype tagDefs memb_ty
           | _ ->
               Utils.error "innerCtype: Union"
@@ -493,7 +506,9 @@ let rec outerValidPath_aux tagDefs (Ctype.Ctype _ ty) path acc =
           List.reverse acc
     | (Ctype.Struct tag_sym, Elem_member memb_ident :: path') ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.StructDef ((first_memb_ident, (_, _, _, memb_ty)) :: _) _) ->
+          | Just (_, _, Ctype.StructDef (first_membr_TODO :: _) _) ->
+              let (first_memb_ident, (_, _, _, memb_ty)) =
+                Ctype.named_member_TODO first_membr_TODO in
               if first_memb_ident = memb_ident then
                 match path' with
                   | [] ->
@@ -546,6 +561,7 @@ let rec constructValue_aux tagDefs path elems (Ctype.Ctype _ ty as cty) =
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
           | Just (_, _, Ctype.StructDef xs _) ->
+              let xs = Ctype.named_members_TODO xs in
               let membrs = List.map (fun (memb_ident, (_, _, _, memb_ty)) ->
                 (memb_ident, Just (constructValue_aux tagDefs (path ++ [Elem_member memb_ident]) elems memb_ty))
               ) xs in
@@ -557,7 +573,9 @@ let rec constructValue_aux tagDefs path elems (Ctype.Ctype _ ty as cty) =
         end
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.UnionDef ((first_memb_ident, (_, _, _, first_memb_ty)) :: _)) ->
+          | Just (_, _, Ctype.UnionDef (first_membr_TODO :: _)) ->
+              let (first_memb_ident, (_, _, _, first_memb_ty)) =
+                Ctype.named_member_TODO first_membr_TODO in
               (* TODO: this is only correct if the first member was the one initialised *)
               AnnotatedExpression () [] (Loc.other "Cabs_to_ail.constructValue") begin
                 AilEunion tag_sym first_memb_ident
@@ -1882,15 +1900,19 @@ let rec desugar_type_specifiers specs =
           let desug_data = <|
             E.tag_is_anonymous= isNothing tag_ident_opt;
           |> in
+          (* TODO(anonymous members, bit-fields): all the members are ordinary members
+           * for now (see desugar_struct_declaration) *)
+          let mk_named_members =
+            List.map (fun (ident, membr) -> Ctype.mk_named_member ident membr) in
           E.register_tag_definition loc attrs tag_sym
             ( desug_data
             , match (struct_or_union, flexible_opt) with
                 | (UNION, _) ->
-                    Ctype.UnionDef all_membDefs
+                    Ctype.UnionDef (mk_named_members all_membDefs)
                 | (STRUCT, Nothing) ->
-                    Ctype.StructDef all_membDefs Nothing
+                    Ctype.StructDef (mk_named_members all_membDefs) Nothing
                 | (STRUCT, Just (membDefs', flexible)) ->
-                    Ctype.StructDef membDefs' (Just flexible)
+                    Ctype.StructDef (mk_named_members membDefs') (Just flexible)
               end ) >>= fun () ->
           E.return (Ctype.no_qualifiers, type_ctor tag_sym) in
         match specs with
@@ -3385,6 +3407,7 @@ and _UNUSED_static_thread_implicit_initializer tagDefs (Ctype.Ctype _ ty as cty)
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
           | Just (_, _, Ctype.StructDef xs Nothing) ->
+              let xs = Ctype.named_members_TODO xs in
               ConstantStruct tag_sym $
                 List.map (fun (ident, (_, _, _, ty)) ->
                   (* we ignore the qualifiers, initialisers don't care about them *)
@@ -3399,6 +3422,7 @@ and _UNUSED_static_thread_implicit_initializer tagDefs (Ctype.Ctype _ ty as cty)
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
           | Just (_, _, Ctype.UnionDef xs) ->
+              let xs = Ctype.named_members_TODO xs in
               let (ident, (_, _, _, ty)) = match xs with
                 | [] ->
                     (* NOTE: I don't the parser can produce an empty Union_definition *)
@@ -3600,6 +3624,7 @@ and foo_aux
                               E.get_tag_definitions >>= fun tagDefs ->
                               match Map.lookup tag_sym tagDefs with
                                 | Just (_, _, Ctype.StructDef membrs _) ->
+                                    let membrs = Ctype.named_members_TODO membrs in
                                     let (elems1, elems2) = List.splitAt (List.length membrs) elems in
                                     E.print_debugM 2 (fun () ->
                                       stringFromList (fun (a,b,_) ->

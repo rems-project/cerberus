@@ -19,6 +19,7 @@ val get_structDef:
 let get_structDef tagDefs tag_sym =
   match Map.lookup tag_sym tagDefs with
     | Just (_, _, StructDef xs flexible_opt) ->
+        let xs = named_members_TODO xs in
         (xs, flexible_opt)
     | Just _ ->
         Utils.error (
@@ -45,7 +46,7 @@ let get_unionDef tagDefs tag_sym =
           "): found an empty union definition"
         )
     | Just (_, _, UnionDef (x::xs)) ->
-        (x, xs)
+        (named_member_TODO x, named_members_TODO xs)
     | Just _ ->
         Utils.error (
           "Core_type.aux.get_unionDef (" ^ show tag_sym ^
@@ -63,10 +64,10 @@ let is_memberof tagDefs tag_sym membr_ident =
   let is_found xs = isJust (List.lookup membr_ident xs) in
   match Map.lookup tag_sym tagDefs with
   | Nothing -> false
-  | Just (_, _, StructDef xs Nothing) -> is_found xs
+  | Just (_, _, StructDef xs Nothing) -> is_found (named_members_TODO xs)
   | Just (_, _, StructDef xs (Just (FlexibleArrayMember _ flex_ident _ _))) ->
-      is_found xs || membr_ident = flex_ident
-  | Just (_, _, UnionDef xs) -> is_found xs
+      is_found (named_members_TODO xs) || membr_ident = flex_ident
+  | Just (_, _, UnionDef xs) -> is_found (named_members_TODO xs)
   end
 
 
@@ -123,6 +124,8 @@ let rec are_compatible_aux impl ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1)
               | (Nothing, Just _) ->
                   true
               | (Just (_, _, StructDef xs1 flexible_opt1), Just (_, _, StructDef xs2 flexible_opt2)) ->
+                  let xs1 = named_members_TODO xs1 in
+                  let xs2 = named_members_TODO xs2 in
                   if List.length xs1 <> List.length xs2 then
                     false
                   else
@@ -165,6 +168,8 @@ let rec are_compatible_aux impl ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1)
               | (Nothing, Just _) ->
                   true
               | (Just (_, _, UnionDef xs1), Just (_, _, UnionDef xs2)) ->
+                  let xs1 = named_members_TODO xs1 in
+                  let xs2 = named_members_TODO xs2 in
                   if List.length xs1 <> List.length xs2 then
                     false
                   else

@@ -864,7 +864,9 @@ module Concrete : Memory = struct
             (* TODO: hack to prevent pointer zap from crashing if a union is in the memory *)
             ( `NoTaint, MVunspecified cty, bs2)
           else (match Pmap.find tag_sym tagDefs with
-            | _, _, UnionDef ((first_membr_def :: _) as membrs) ->
+            | _, _, UnionDef ((_ :: _) as membrs) ->
+                let membrs = Ctype.named_members_TODO membrs in
+                let first_membr_def = List.hd membrs in
                 let (membr_ident, (_, _, _, membr_ty)) =
                   match IntMap.find_opt addr unionmap with
                     | None ->

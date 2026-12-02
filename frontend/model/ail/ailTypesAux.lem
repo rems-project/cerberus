@@ -181,8 +181,8 @@ let rec has_flexible_array_member tagDefs = function
   | Ctype _ (Union tag_sym) ->
       match Map.lookup tag_sym tagDefs with
         | Just (_, _, UnionDef xs) ->
-            List.any (fun (_, (_, _, _, memb_ty)) ->
-              has_flexible_array_member tagDefs memb_ty
+            List.any (fun membr ->
+              has_flexible_array_member tagDefs membr.memb_ty
             ) xs
         | _ ->
             Utils.error "AilTypesAux.has_flexible_array_member: Union, StructDef or Nothing"
@@ -790,8 +790,8 @@ let corresponding_real_type (Ctype _ ty as cty) =
 (* NOTE: the qualifiers of an array member are those of its elements. *)
 val     has_const_member: Ctype.tag_definitions -> ctype -> bool
 let rec has_const_member tagDefs (Ctype _ ty_) =
-  let is_const_member (_, (_, _, membr_qs, membr_ty)) =
-    membr_qs.const || has_const_member tagDefs membr_ty in
+  let is_const_member membr =
+    membr.memb_qs.const || has_const_member tagDefs membr.memb_ty in
   match ty_ with
     | Array elem_ty _ ->
         has_const_member tagDefs elem_ty

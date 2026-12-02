@@ -490,6 +490,7 @@ let rec offsetsof ?(ignore_flexible=false) impl tagDefs tag_sym =
   let open Z in
   match Pmap.find tag_sym tagDefs with
   | _, _, StructDef (membrs_, flexible_opt) ->
+      let membrs_ = Ctype.named_members_TODO membrs_ in
       (* NOTE: the offset of a flexible array member is just like
           that of any other member *)
       let membrs = match flexible_opt with
@@ -513,6 +514,7 @@ let rec offsetsof ?(ignore_flexible=false) impl tagDefs tag_sym =
         ) ([], zero) membrs in
       (List.rev xs, maxoffset)
   | _, _, UnionDef membrs ->
+      let membrs = Ctype.named_members_TODO membrs in
       (List.map (fun (ident, (_, _, _, ty)) -> (ident, ty, zero)) membrs, zero)
 
 
@@ -554,6 +556,7 @@ and sizeof impl tagDefs (Ctype (_, ty) as cty) : Z.t =
       begin match Pmap.find tag_sym tagDefs with
       | _, _, StructDef _ -> assert false
       | _, _, UnionDef membrs ->
+          let membrs = Ctype.named_members_TODO membrs in
           let (max_size, max_align) =
             List.fold_left (fun (acc_size, acc_align) (_, (_, align_opt, _, ty)) ->
               let align =
@@ -597,6 +600,7 @@ and alignof impl tagDefs (Ctype (_, ty)) : Z.t =
       begin match Pmap.find tag_sym tagDefs with
       | _, _, UnionDef _ -> assert false
       | _, _, StructDef (membrs, flexible_opt)  ->
+          let membrs = Ctype.named_members_TODO membrs in
           (* NOTE: we take into account the potential flexible array member by tweaking
               the accumulator init of the fold. *)
           let init = match flexible_opt with
@@ -618,6 +622,7 @@ and alignof impl tagDefs (Ctype (_, ty)) : Z.t =
       begin match Pmap.find tag_sym tagDefs with
       | _, _, StructDef _ -> assert false
       | _, _, UnionDef membrs ->
+          let membrs = Ctype.named_members_TODO membrs in
           (* NOTE: Structs (and unions) alignment is that of the maximum alignment
               of any of their components. *)
           List.fold_left (fun acc (_, (_, align_opt, _, ty)) ->

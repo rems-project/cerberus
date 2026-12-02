@@ -777,6 +777,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
         let struct_gty = GenStruct tag_sym in
         match lookup_tag_definition tagDefs tag_sym with
           | Just (StructDef membersDefs _) ->
+              let membersDefs = named_members_TODO membersDefs in
               (* NOTE: the potential flexible array member is never prevent in the list of expressions
                        (as it cannot be initialised with an initializer) *)
               if List.length xs <> List.length membersDefs then
@@ -805,6 +806,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
         let union_gty = GenUnion tag_sym in
         match lookup_tag_definition tagDefs tag_sym with
           | Just (UnionDef membersDefs) ->
+              let membersDefs = named_members_TODO membersDefs in
               match List.lookup memb_ident membersDefs with
                 | Just (_, align_opt, _, memb_ty) ->
                     annotate_assignee true InitializationAsSimpleAssignment loc memb_ty e >>= fun a_e ->
@@ -1173,6 +1175,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                         (MemberofNoMemberLvalue memb_ident qs ty) in
                     match lookup_tag_definition tagDefs tag_sym with
                       | Just (StructDef membersDefs flexible_opt) ->
+                          let membersDefs = named_members_TODO membersDefs in
                           match (List.lookup memb_ident membersDefs, flexible_opt) with
                             | (Just (_, align_opt, memb_qs, memb_ty), _) ->
                                 E.return ( AilEmemberof a_e memb_ident
@@ -1192,6 +1195,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                 | Union tag_sym ->
                     match lookup_tag_definition tagDefs tag_sym with
                       | Just (UnionDef membersDefs) ->
+                          let membersDefs = named_members_TODO membersDefs in
                           match List.lookup memb_ident membersDefs with
                             | Just (_, align_opt, memb_qs, memb_ty) ->
                                 E.return ( AilEmemberof a_e memb_ident
@@ -1216,6 +1220,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                     (MemberofNoMemberRvalue memb_ident gty) in
                 match lookup_tag_definition tagDefs tag_sym with
                   | Just (StructDef membersDefs flexible_opt) ->
+                      let membersDefs = named_members_TODO membersDefs in
                       match (List.lookup memb_ident membersDefs, flexible_opt) with
                         | (Just (_, align_opt, _, memb_ty), _) ->
                             E.return (AilEmemberof a_e memb_ident, GenRValueType (GenTypes.inject_type memb_ty))
@@ -1234,6 +1239,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
               let do_union tag_sym =
                 match lookup_tag_definition tagDefs tag_sym with
                   | Just (UnionDef membersDefs) ->
+                      let membersDefs = named_members_TODO membersDefs in
                       match List.lookup memb_ident membersDefs with
                         | Just (_, align_opt, _, memb_ty) ->
                             E.return (AilEmemberof a_e memb_ident, GenRValueType (GenTypes.inject_type memb_ty))
@@ -1288,6 +1294,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                       E.constraint_violation (locOf e) (MemberofptrIncomplete ref_qs ref_ty)
                     else match lookup_tag_definition tagDefs tag_sym with
                       | Just (StructDef membersDefs flexible_opt) ->
+                          let membersDefs = named_members_TODO membersDefs in
                           match (List.lookup memb_ident membersDefs, flexible_opt) with
                             | (Just (_, align_opt, memb_qs, memb_ty), _) ->
                                 E.return ( AilEmemberofptr e' memb_ident
@@ -1309,6 +1316,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
                       E.constraint_violation (locOf e) (MemberofptrIncomplete ref_qs ref_ty)
                     else match lookup_tag_definition tagDefs tag_sym with
                       | Just (UnionDef membersDefs) ->
+                          let membersDefs = named_members_TODO membersDefs in
                           match List.lookup memb_ident membersDefs with
                             | Just (_, align_opt, memb_qs, memb_ty) ->
                                 E.return ( AilEmemberofptr e' memb_ident
@@ -1883,6 +1891,7 @@ and annotate_offsetof_designator annotate_block sigm gamm
             | Struct tag_sym ->
                 match lookup_tag_definition tagDefs tag_sym with
                   | Just (StructDef membersDefs flexible_opt) ->
+                      let membersDefs = named_members_TODO membersDefs in
                       match (List.lookup memb_ident membersDefs, flexible_opt) with
                         | (Just (_, _, _, memb_ty), _) ->
                             Just memb_ty
@@ -1900,6 +1909,7 @@ and annotate_offsetof_designator annotate_block sigm gamm
             | Union tag_sym ->
                 match lookup_tag_definition tagDefs tag_sym with
                   | Just (UnionDef membersDefs) ->
+                      let membersDefs = named_members_TODO membersDefs in
                       match List.lookup memb_ident membersDefs with
                         | Just (_, _, _, memb_ty) ->
                             Just memb_ty
@@ -2511,6 +2521,7 @@ let annotate_sigma sigm =
       E.return () in
   E.mapM_ (function
     | (_, (_, _, StructDef xs flexible_opt)) ->
+        let xs = named_members_TODO xs in
         E.mapM_ (check_member true) xs >>= fun () ->
         E.mapM_ (fun (_, (_, _, qs, ty)) ->
           (* TODO: check that it is ok to use wf_lvalue (instead of just wf_type) *)
@@ -2523,6 +2534,7 @@ let annotate_sigma sigm =
               AilWf.wf_lvalue tagDefs flex_qs (Ctype [] (Array flex_elem_ty Nothing))
         end
     | (_, (_, _, UnionDef xs)) ->
+        let xs = named_members_TODO xs in
         E.mapM_ (check_member false) xs >>= fun () ->
         E.mapM_ (fun (_, (_, _, qs, ty)) ->
           (* TODO: check that it is ok to use wf_lvalue (instead of just wf_type) *)

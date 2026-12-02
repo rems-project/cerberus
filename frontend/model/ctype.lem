@@ -81,12 +81,60 @@ type alignment =
   | AlignInteger of integer
   | AlignType of ctype
 
+type member_kind =
+  | Named_member of Symbol.identifier * maybe alignment
+      (* an ordinary member *)
+  | Anonymous_member of maybe alignment
+      (* STD §6.7.2.1#13: an anonymous structure or union (the type of the member is
+         a structure or union type). Its members are considered to be members of the
+         containing structure or union. *)
+  | Bitfield_member of maybe Symbol.identifier * integer
+      (* STD §6.7.2.1#9: a bit-field of the given width (the type of the member is the
+         type "that would be specified were the colon and expression omitted",
+         §6.7.2.1#4). Without an identifier this is an unnamed bit-field
+         (§6.7.2.1#12).
+         NOTE: an alignment specifier can't be given for a bit-field (§6.7.5#2) *)
+
+type struct_union_member = <|
+  memb_kind: member_kind;
+  memb_attrs: Annot.attributes;
+  memb_qs: qualifiers;
+  memb_ty: ctype;
+|>
+
 type tag_definition =
-  | StructDef of list (Symbol.identifier * (Annot.attributes * maybe alignment * qualifiers * ctype)) * maybe flexible_array_member
-  | UnionDef of list (Symbol.identifier * (Annot.attributes * maybe alignment * qualifiers * ctype))
+  | StructDef of list struct_union_member * maybe flexible_array_member
+  | UnionDef of list struct_union_member
+
+(* Designates a member of a structure or union: by its name, or for an anonymous
+ * structure or union member (which has no name) by its position (from 0) in the member
+ * list of the containing type.
+ * NOTE: an unnamed bit-field can't be designated (it is not a member that takes part
+ * in initialization or that can be accessed (STD §6.7.9#9)) *)
+type member_designator =
+  | Member_named of Symbol.identifier
+  | Member_anonymous of nat
 
 type tag_definitions =
   map Symbol.sym (Loc.t * Annot.attributes * tag_definition)
+
+
+(* The designator of each member of a member list (Nothing for an unnamed bit-field) *)
+val member_designators:
+  list struct_union_member -> list (maybe member_designator * struct_union_member)
+let member_designators membrs =
+  List.mapi (fun n membr ->
+    match membr.memb_kind with
+      | Named_member ident _ ->
+          (Just (Member_named ident), membr)
+      | Anonymous_member _ ->
+          (Just (Member_anonymous n), membr)
+      | Bitfield_member (Just ident) _ ->
+          (Just (Member_named ident), membr)
+      | Bitfield_member Nothing _ ->
+          (Nothing, membr)
+    end
+  ) membrs
 
 
 (** Type class instances *)
@@ -217,21 +265,51 @@ instance (SetType qualifiers)
 end
 
 
+val member_designatorEqual: member_designator -> member_designator -> bool
+let member_designatorEqual memb1 memb2 =
+  match (memb1, memb2) with
+    | (Member_named ident1, Member_named ident2) ->
+        ident1 = ident2
+    | (Member_anonymous n1, Member_anonymous n2) ->
+        n1 = n2
+    | _ ->
+        false
+  end
+
+instance (Eq member_designator)
+  let (=) = member_designatorEqual
+  let (<>) memb1 memb2 = not (member_designatorEqual memb1 memb2)
+end
+
+val string_of_member_designator: member_designator -> string
+let string_of_member_designator = function
+  | Member_named ident ->
+      show ident
+  | Member_anonymous n ->
+      "<anonymous " ^ show n ^ ">"
+end
+
+instance (Show member_designator)
+  let show = string_of_member_designator
+end
+
 instance (Show tag_definition)
   let show def =
-    let string_of_identifiers tag_defs =
-      List.foldl (fun acc (ident, _) ->
-        acc ^ (show ident) ^ "; "
-      ) "[" tag_defs ^ "]"
+    let string_of_members membrs =
+      List.foldl (fun acc (memb_opt, _) ->
+        acc ^ (match memb_opt with
+          | Just memb -> show memb
+          | Nothing   -> "<unnamed bit-field>"
+        end) ^ "; "
+      ) "[" (member_designators membrs) ^ "]"
     in
     match def with
-      | StructDef tag_defs Nothing ->
-          string_of_identifiers tag_defs
-      | StructDef tag_defs (Just (FlexibleArrayMember attrs ident qs elem_ty)) ->
-          let ty = Ctype [] (Array elem_ty Nothing) in
-          string_of_identifiers (tag_defs ++ [(ident, (attrs, Nothing, qs, ty))])
-      | UnionDef tag_defs ->
-          string_of_identifiers tag_defs
+      | StructDef membrs Nothing ->
+          string_of_members membrs
+      | StructDef membrs (Just (FlexibleArrayMember _ ident _ _)) ->
+          string_of_members membrs ^ "[" ^ show ident ^ "; ]"
+      | UnionDef membrs ->
+          string_of_members membrs
     end
 end
 
@@ -272,6 +350,46 @@ let combine_qualifiers qs1 qs2 = <|
   restrict = qs1.restrict || qs2.restrict;
   volatile = qs1.volatile || qs2.volatile;
 |>
+
+
+val lookup_member:
+  member_designator -> list struct_union_member -> maybe struct_union_member
+let lookup_member memb membrs =
+  List.lookup (Just memb) (member_designators membrs)
+
+val mk_named_member:
+  Symbol.identifier -> (Annot.attributes * maybe alignment * qualifiers * ctype) ->
+  struct_union_member
+let mk_named_member ident (attrs, align_opt, qs, ty) = <|
+  memb_kind= Named_member ident align_opt;
+  memb_attrs= attrs;
+  memb_qs= qs;
+  memb_ty= ty;
+|>
+
+(* TODO(anonymous members, bit-fields): the members of a member list as they were before
+ * the introduction of [member_kind], for the code which does not deal yet with
+ * anonymous structures/unions and bit-fields.
+ * The desugaring does not produce these kinds of members yet, so the two error cases
+ * can't be reached. Every use of this function is to be replaced. *)
+val named_member_TODO:
+  struct_union_member ->
+  Symbol.identifier * (Annot.attributes * maybe alignment * qualifiers * ctype)
+let named_member_TODO membr =
+  match membr.memb_kind with
+    | Named_member ident align_opt ->
+        (ident, (membr.memb_attrs, align_opt, membr.memb_qs, membr.memb_ty))
+    | Anonymous_member _ ->
+        Utils.error "TODO(anonymous members): anonymous structure or union member"
+    | Bitfield_member _ _ ->
+        Utils.error "TODO(bit-fields): bit-field member"
+  end
+
+val named_members_TODO:
+  list struct_union_member ->
+  list (Symbol.identifier * (Annot.attributes * maybe alignment * qualifiers * ctype))
+let named_members_TODO membrs =
+  List.map named_member_TODO membrs
 
 
 (* Some constructors *)

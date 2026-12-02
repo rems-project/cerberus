@@ -783,6 +783,7 @@ let pp_alignment = function
 let pp_tag_definition (tag, (_, Annot.Attrs attrs, def)) =
   match def with
     | StructDef (ident_qs_tys, flexible_opt) ->
+        let ident_qs_tys = Ctype.named_members_TODO ident_qs_tys in
         pp_keyword "struct" ^^^ pp_id_type tag ^^^ P.braces (
           P.nest 2 (
             P.break 1 ^^
@@ -796,6 +797,7 @@ let pp_tag_definition (tag, (_, Annot.Attrs attrs, def)) =
           ) flexible_opt
           ) ^^ P.semi
     | UnionDef ident_qs_tys ->
+        let ident_qs_tys = Ctype.named_members_TODO ident_qs_tys in
         let s (Symbol.Identifier (_,s)) = s in
         let is_enum = match attrs with 
           | [] -> false

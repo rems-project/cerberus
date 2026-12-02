@@ -1803,6 +1803,7 @@ let get_anonymous_struct_or_union ty =
           | Just (_, _, Ctype.StructDef _ (Just _)) ->
               fail (Loc.unknown) (Errors.Desugar_ConstraintViolation Constraint.StructMemberFlexibleArray)
           | Just (_, _, Ctype.StructDef membrs Nothing) ->
+              let membrs = Ctype.named_members_TODO membrs in
               return begin
                 if is_anonymous tag_sym desug_data_map then Just membrs else Nothing
               end
@@ -1812,6 +1813,7 @@ let get_anonymous_struct_or_union ty =
     | Ctype.Ctype _ (Ctype.Union tag_sym) ->
         match Map.lookup tag_sym tagDefs with
           | Just (_, _, Ctype.UnionDef membrs) ->
+              let membrs = Ctype.named_members_TODO membrs in
               return begin
                 if is_anonymous tag_sym desug_data_map then Just membrs else Nothing
               end

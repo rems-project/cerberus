@@ -519,6 +519,7 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
           | (_, _, Cty.UnionDef _) ->
               E.fail loc (InvalidTag tag_sym)
           | (_, _, Cty.StructDef xs _) ->
+              let xs = Ctype.named_members_TODO xs in
               E.mapM (fun (ident, pe) ->
                 match List.lookup ident xs with
                   | Nothing ->
@@ -545,6 +546,7 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
           | (_, _, Cty.StructDef _ _) ->
               E.fail loc (InvalidTag tag_sym)
           | (_, _, Cty.UnionDef xs) ->
+              let xs = Ctype.named_members_TODO xs in
               match List.lookup ident xs with
                 | Nothing ->
                     E.fail loc (InvalidMember tag_sym ident)
@@ -567,10 +569,12 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
     | PEmemberof tag_sym memb_ident pe ->
         let (oty_ctor, xs) = match Utils.fromJust "Core_typing.infer_pexpr, PEmemberof" (Map.lookup tag_sym tagDefs) with
           | (_, _, Cty.StructDef xs Nothing) ->
+              let xs = Ctype.named_members_TODO xs in
               (OTy_struct, xs)
           | (_, _, Cty.StructDef xs (Just _)) ->
                 Utils.error "TODO: Core_typing, PEmemberof => struct with flexible array member"
           | (_, _, Cty.UnionDef xs) ->
+              let xs = Ctype.named_members_TODO xs in
               (OTy_union, xs)
         end in
         match List.lookup memb_ident xs with
@@ -918,6 +922,7 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
           | (_, _, Cty.UnionDef _) ->
               E.fail loc (InvalidTag tag_sym)
           | (_, _, Cty.StructDef xs flexible_opt) ->
+              let xs = Ctype.named_members_TODO xs in
               E.mapM (fun (ident, pe) ->
                 match List.lookup ident xs with
                   | Nothing ->
@@ -942,6 +947,7 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
           | (_, _, Cty.StructDef _ _) ->
               E.fail loc (InvalidTag tag_sym)
           | (_, _, Cty.UnionDef xs) ->
+              let xs = Ctype.named_members_TODO xs in
               match List.lookup ident xs with
                 | Nothing ->
                     E.fail loc (InvalidMember tag_sym ident)
@@ -962,10 +968,12 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
     | PEmemberof tag_sym memb_ident pe ->
         let (oty_ctor, xs) = match Utils.fromJust "Core_typing.typecheck_pexpr, PEmemberof" (Map.lookup tag_sym tagDefs) with
           | (_, _, Cty.StructDef xs Nothing) ->
+              let xs = Ctype.named_members_TODO xs in
               (OTy_struct, xs)
           | (_, _, Cty.StructDef xs (Just _)) ->
               Utils.error "TODO: Core_typing, PEmemberof => struct with flexible array member"
           | (_, _, Cty.UnionDef xs) ->
+              let xs = Ctype.named_members_TODO xs in
               (OTy_union, xs)
         end in
         match List.lookup memb_ident xs with
