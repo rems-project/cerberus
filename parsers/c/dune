@@ -29,19 +29,20 @@
 (ocamllex cn_lexer)
 (menhir
  (flags (--external-tokens Cn_tokens --exn-carries-state --strict))
- (modules cn_parser))
+ (modules cn_parser ctype)
+ (merge_into cn_parser))
 
 (rule
   (deps cn_parser_error.check)
   (action (with-stdout-to cn_parser_error.ml
     (run menhir
-      %{dep:cn_parser.mly}
+      %{dep:cn_parser.mly} %{dep:ctype.mly} --base cn_parser
       --compile-errors %{dep:cn_parser_error.messages}))))
 
 (rule
   (with-outputs-to cn_parser_error.check
   (run menhir
-    %{dep:cn_parser.mly}
+    %{dep:cn_parser.mly} %{dep:ctype.mly} --base cn_parser
     ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
     ;
     ; If you're seeing this, then run `cat  _build/default/parsers/c/cn_parser_error.check`
@@ -85,7 +86,7 @@
 (rule
   (with-stdout-to cn_parser_error.auto.messages
     (run menhir
-       %{dep:cn_parser.mly}
+       %{dep:cn_parser.mly} %{dep:ctype.mly} --base cn_parser
        --list-errors)))
 
 

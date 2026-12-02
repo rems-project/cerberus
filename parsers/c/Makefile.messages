@@ -20,8 +20,8 @@ complete:
 
 .PHONY: complete_cn
 complete_cn:
-	dune exec menhir -- cn_parser.mly --list-errors > /tmp/cn_parser_error.auto.messages
-	dune exec menhir -- cn_parser.mly \
+	dune exec menhir -- cn_parser.mly ctype.mly --base cn_parser --list-errors > /tmp/cn_parser_error.auto.messages
+	dune exec menhir -- cn_parser.mly ctype.mly --base cn_parser \
 	    --merge-errors /tmp/cn_parser_error.auto.messages \
 	    --merge-errors cn_parser_error.messages \
 	    > /tmp/cn_parser_error.merged
