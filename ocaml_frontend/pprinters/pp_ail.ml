@@ -235,25 +235,43 @@ let pp_basicType = function
   | Floating rft ->
       pp_floatingType rft
 
-let pp_ctype_aux ~is_human pp_ident_opt qs (Ctype (_, ty) as cty) =
-  let precOf = function
-    | Void
-    | Basic _
-    | Atomic _
-    | Struct _
-    | Union _ ->
-        0
-    | Array _ ->
-        1
-    | Function _
-    | FunctionNoParams _ ->
-        2
-    | Pointer _ ->
-        3
-    | Byte ->
-        4
-  in
-  let rec aux p qs (Ctype (annots, ty)) : P.document -> P.document =
+(* The declarator (STD §6.7.6, or abstract declarator, STD §6.7.7) being built while
+ * going through a type from the derived types down to the base type; we only need to
+ * know how it starts. *)
+type declarator =
+  | Decl_empty
+  | Decl_pointer of P.document (* starts with a '*' *)
+  | Decl_array of P.document   (* starts with a '[' *)
+  | Decl_other of P.document   (* starts with an identifier or a '(' *)
+
+let pp_ctype_aux ~is_human pp_ident_opt qs cty =
+  let rec aux qs (Ctype (annots, ty)) (decl: declarator) : P.document =
+    let pp_base doc =
+      doc ^^
+      begin match decl with
+        | Decl_empty ->
+            P.empty
+        | Decl_pointer decl_doc
+        | Decl_array decl_doc ->
+            decl_doc
+        | Decl_other decl_doc ->
+            P.space ^^ decl_doc
+      end in
+    let pp_params params is_variadic =
+      P.parens (
+        (if params = [] then !^"void" else comma_list (fun (qs, ty, _) -> aux qs ty Decl_empty) params) ^^
+        (if is_variadic then P.comma ^^^ P.dot ^^ P.dot ^^ P.dot else P.empty)
+      ) in
+    (* STD §6.7.6.3: a function declarator (a pointer declarator is first put between parentheses) *)
+    let function_declarator ~space params_doc =
+      match decl with
+        | Decl_empty ->
+            Decl_other params_doc
+        | Decl_pointer decl_doc ->
+            Decl_other (P.parens decl_doc ^^ (if space then P.space else P.empty) ^^ params_doc)
+        | Decl_array decl_doc
+        | Decl_other decl_doc ->
+            Decl_other (decl_doc ^^ params_doc) in
     let annot_doc = if !executable_spec then
       (match annots with 
         | Annot.Atypedef sym :: _ -> Some (pp_id sym)
@@ -262,59 +280,64 @@ let pp_ctype_aux ~is_human pp_ident_opt qs (Ctype (_, ty) as cty) =
       None 
     in
     match annot_doc with
-      | Some doc -> (fun k -> doc ^^ k)
+      | Some doc ->
+          pp_base doc
       | None ->
-        (let p' = precOf ty in
-        (* let aux = aux p' in *)
-        let wrap z = if p' > 0 && p' >= p then z else P.parens z in
-        begin match ty with
-          | Void ->
-              fun k -> pp_qualifiers qs ^^ pp_type_keyword "void" ^^ k
-          | Basic bty ->
-              fun k -> pp_qualifiers qs ^^ pp_basicType bty ^^ k
-          | Array (elem_ty, n_opt) ->
-              fun k -> aux p' qs elem_ty (k ^^ (P.brackets (P.optional pp_integer n_opt)))
-          | Function (ret_ty, params, isVariadic) ->
-              fun k -> aux p' no_qualifiers ret_ty P.empty ^^^
-                      P.parens k ^^
-                      P.parens (
-                        (if List.length params = 0 then !^"void" else comma_list (fun (qs, ty, _) -> aux p' qs ty P.empty) params) ^^
-                        (if isVariadic then P.comma ^^^ P.dot ^^ P.dot ^^ P.dot else P.empty)
-                      )
-          | FunctionNoParams ret_ty ->
-              fun k -> aux p' no_qualifiers ret_ty P.empty ^^^
-              P.parens k ^^ P.parens (P.empty)
-          | Pointer (ref_qs, ref_ty) ->
-              fun k ->
-                begin match ref_ty with
-                  | Ctype (_, Function (ret_ty, params, isVariadic)) ->
-                    aux p' no_qualifiers ret_ty P.empty ^^^ P.parens (P.star ^^ k) ^^^
-                      P.parens (
-                        (if List.length params = 0 then !^ "void" else comma_list (fun (qs, ty, _) -> aux p' qs ty P.empty) params) ^^
-                        (if isVariadic then P.comma ^^^ P.dot ^^ P.dot ^^ P.dot else P.empty)
-                      )
-                  | _ ->
-                      aux p' ref_qs ref_ty (wrap (P.star ^^ pp_qualifiers qs ^^ k))
+          begin match ty with
+            | Void ->
+                pp_base (pp_qualifiers qs ^^ pp_type_keyword "void")
+            | Basic bty ->
+                pp_base (pp_qualifiers qs ^^ pp_basicType bty)
+            | Array (elem_ty, n_opt) ->
+                (* STD §6.7.6.2: an array declarator (a pointer declarator is first put
+                 * between parentheses) *)
+                let size_doc = P.brackets (P.optional pp_integer n_opt) in
+                aux qs elem_ty begin match decl with
+                  | Decl_empty ->
+                      Decl_array size_doc
+                  | Decl_pointer decl_doc ->
+                      Decl_other (P.parens decl_doc ^^ size_doc)
+                  | Decl_array decl_doc ->
+                      Decl_array (decl_doc ^^ size_doc)
+                  | Decl_other decl_doc ->
+                      Decl_other (decl_doc ^^ size_doc)
                 end
-          | Atomic ty ->
-              fun k ->
-                pp_qualifiers qs ^^ pp_keyword "_Atomic" ^^
-                P.parens (aux p' no_qualifiers ty P.empty) ^^ k
-          | Struct sym ->
-              fun k ->
-                pp_qualifiers qs ^^ pp_keyword "struct" ^^^ pp_id_type ~is_human sym ^^ k
-          | Union sym ->
-              fun k ->
-                pp_qualifiers qs ^^ pp_keyword "union" ^^^ pp_id_type ~is_human sym ^^ k
-          | Byte ->
-              fun k ->
-                pp_qualifiers qs ^^ pp_keyword "byte" ^^ k
-        end)
+            | Function (ret_ty, params, is_variadic) ->
+                aux no_qualifiers ret_ty
+                  (function_declarator ~space:true (pp_params params is_variadic))
+            | FunctionNoParams ret_ty ->
+                (* NOTE: no space here, to keep how a pointer to such a function type
+                 * was printed *)
+                aux no_qualifiers ret_ty
+                  (function_declarator ~space:false (P.parens P.empty))
+            | Pointer (ref_qs, ref_ty) ->
+                aux ref_qs ref_ty (Decl_pointer (P.star ^^ pp_qualifiers qs ^^
+                  begin match decl with
+                    | Decl_empty ->
+                        P.empty
+                    | Decl_pointer decl_doc
+                    | Decl_array decl_doc ->
+                        decl_doc
+                    | Decl_other decl_doc ->
+                        P.space ^^ decl_doc
+                  end))
+            | Atomic ty ->
+                pp_base (
+                  pp_qualifiers qs ^^ pp_keyword "_Atomic" ^^
+                  P.parens (aux no_qualifiers ty Decl_empty)
+                )
+            | Struct sym ->
+                pp_base
+                  (pp_qualifiers qs ^^ pp_keyword "struct" ^^^ pp_id_type ~is_human sym)
+            | Union sym ->
+                pp_base
+                  (pp_qualifiers qs ^^ pp_keyword "union" ^^^ pp_id_type ~is_human sym)
+            | Byte ->
+                pp_base (pp_qualifiers qs ^^ pp_keyword "byte")
+          end
     in
-  let pp_spaced_ident =
-    match pp_ident_opt with Some pp_ident -> P.space ^^ pp_ident | None -> P.empty in
-  (aux 1 qs cty) pp_spaced_ident
-  
+  aux qs cty
+    (match pp_ident_opt with Some pp_ident -> Decl_other pp_ident | None -> Decl_empty)
 
 let pp_ctype ?(is_human=false) qs ty =
   pp_ctype_aux ~is_human None qs ty
@@ -338,10 +361,9 @@ let rec pp_ctype_human qs (Ctype (_, ty)) =
         (* NOTE: here [qs] is that of the element type *)
         !^ "array" ^^^ P.optional pp_integer n_opt ^^^ !^ "of" ^^^ pp_ctype_human qs elem_ty
     | Function (ret_ty, params, is_variadic) ->
-        (* TODO: warn if [qs] is not empty, this is an invariant violation *)
-        if not (AilTypesAux.is_unqualified qs) then
-          print_endline "TODO: warning, found qualifiers in a function type (this is an UB)"; (* TODO: is it really UB? *)
-        
+        (* if not (AilTypesAux.is_unqualified qs) then
+          Cerb_debug.warn [] (fun () -> "found qualifiers in a function type \
+            (Ail invariant violation)"); *)
         !^ (if is_variadic then "variadic function" else "function") ^^^
         P.parens (
           comma_list (fun (param_qs, param_ty, isRegister) ->
@@ -351,9 +373,9 @@ let rec pp_ctype_human qs (Ctype (_, ty)) =
         ) ^^^
         !^ "returning" ^^^ pp_ctype_human no_qualifiers ret_ty
     | FunctionNoParams ret_ty ->
-        (* TODO: warn if [qs] is not empty, this is an invariant violation *)
-        if not (AilTypesAux.is_unqualified qs) then
-          print_endline "TODO: warning, found qualifiers in a function type (this is an UB)"; (* TODO: is it really UB? *)
+        (* if not (AilTypesAux.is_unqualified qs) then
+          Cerb_debug.warn [] (fun () -> "found qualifiers in a function type \
+            (Ail invariant violation)"); *)
         !^ "function (NOPARAMS)" ^^^
         !^ "returning" ^^^ pp_ctype_human no_qualifiers ret_ty
     | Pointer (ref_qs, ref_ty) ->

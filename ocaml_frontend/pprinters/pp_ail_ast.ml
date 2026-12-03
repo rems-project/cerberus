@@ -39,10 +39,9 @@ let rec pp_ctype_human_aux qs (Ctype (_, ty)) =
     | Array (elem_ty, n_opt) ->
         !^ "array" ^^^ P.optional Pp_ail.pp_integer n_opt ^^^ !^ "of" ^^^ pp_ctype_human qs elem_ty
     | Function (ret_ty, params, is_variadic) ->
-        (* TODO: warn if [qs] is not empty, this is an invariant violation *)
-        if not (AilTypesAux.is_unqualified qs) then
-          print_endline "TODO: warning, found qualifiers in a function type (this is an UB)"; (* TODO: is it really UB? *)
-        
+        (* if not (AilTypesAux.is_unqualified qs) then
+          Cerb_debug.warn [] (fun () -> "found qualifiers in a function type \
+            (Ail invariant violation)"); *)
         !^ (if is_variadic then "variadic function" else "function") ^^^
         P.parens (
           comma_list (fun (param_qs, param_ty, isRegister) ->
@@ -52,10 +51,9 @@ let rec pp_ctype_human_aux qs (Ctype (_, ty)) =
         ) ^^^
         !^ "returning" ^^^ pp_ctype_human no_qualifiers ret_ty
     | FunctionNoParams ret_ty ->
-        (* TODO: warn if [qs] is not empty, this is an invariant violation *)
-        if not (AilTypesAux.is_unqualified qs) then
-          print_endline "TODO: warning, found qualifiers in a function type (this is an UB)"; (* TODO: is it really UB? *)
-        
+        (* if not (AilTypesAux.is_unqualified qs) then
+          Cerb_debug.warn [] (fun () -> "found qualifiers in a function type \
+            (Ail invariant violation)"); *)
         !^ "function (NO PARAMS)" ^^^
         !^ "returning" ^^^ pp_ctype_human no_qualifiers ret_ty
     | Pointer (ref_qs, ref_ty) ->
