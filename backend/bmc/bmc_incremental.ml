@@ -1303,7 +1303,7 @@ module BmcZ3 = struct
                 | Some expr -> return expr
                 | None ->
                     failwith (sprintf "Unsupported ctype (ivmin): %s"
-                             (pp_to_string (Pp_core_ctype.pp_ctype ty')))
+                             (pp_to_string (Pp_ail.pp_ctype_core ty')))
               end
           | _ ->
               assert false
@@ -1315,7 +1315,7 @@ module BmcZ3 = struct
                 | Some expr -> return expr
                 | None ->
                     failwith (sprintf "Unsupported ctype (ivmax): %s"
-                             (pp_to_string (Pp_core_ctype.pp_ctype ty')))
+                             (pp_to_string (Pp_ail.pp_ctype_core ty')))
               end
           | _ ->
               assert false
@@ -1337,7 +1337,7 @@ module BmcZ3 = struct
           | Some expr -> return expr
           | None ->
              failwith (sprintf "Unsupported ctype: %s"
-                               (pp_to_string (Pp_core_ctype.pp_ctype raw_ctype)))
+                               (pp_to_string (Pp_ail.pp_ctype_core raw_ctype)))
           end
         end
         *)
@@ -1442,7 +1442,7 @@ module BmcZ3 = struct
                 | Some expr -> return expr
                 | None ->
                     failwith (sprintf "Unsupported ctype (is_unsigned): %s"
-                             (pp_to_string (Pp_core_ctype.pp_ctype ty')))
+                             (pp_to_string (Pp_ail.pp_ctype_core ty')))
               end
           | _ ->
               assert false
@@ -3180,7 +3180,7 @@ module BmcMemCommon = struct
       | Atomic ty' -> aux ty'
       | ty -> failwith
                 (sprintf "TODO: ctype %s"
-                         (pp_to_string (Pp_core_ctype.pp_ctype cty)))
+                         (pp_to_string (Pp_ail.pp_ctype_core cty)))
     in aux raw_ctype
     (*if (Sort.equal (LoadedInteger.mk_sort) sort) then
       LoadedInteger.mk_unspecified ctype
@@ -4595,7 +4595,7 @@ module BmcConcActions = struct
           List.concat assertions
       | _ ->
           failwith (sprintf "TODO: multid arrays with ctype %s"
-                    (pp_to_string (Pp_core_ctype.pp_ctype (Ctype ([], ctype)))))
+                    (pp_to_string (Pp_ail.pp_ctype_core (Ctype ([], ctype)))))
    in
     match ctype with
     | Array(_, _) ->
@@ -4731,7 +4731,7 @@ module BmcConcActions = struct
 
         if (List.length flat_list <> List.length sortlist) then
           failwith (sprintf "Complex struct %s not supported"
-                            (pp_to_string (Pp_core_ctype.pp_ctype ctype)))
+                            (pp_to_string (Pp_ail.pp_ctype_core ctype)))
         else begin
           let indexed_sorts = zip flat_list sortlist in
           mapMi (fun i (index, (ty, sort)) ->

@@ -3,7 +3,6 @@ open Cerb_pp_prelude
 open Trace_event
 open Impl_mem
 open Pp_symbol
-open Pp_core_ctype
 
 
 let pp_symbol  a = !^ (ansi_format [Blue] (to_string_pretty a))
@@ -29,7 +28,7 @@ let pp_trace_event = function
     !^ "allocate_object" ^^^ !^(string_of_int tid)
                          ^^^ P.parens (pp_prefix pre)
                          ^^^ P.parens (pp_integer_value align_ival)
-                         ^^^ P.parens (pp_ctype cty)
+                         ^^^ P.parens (Pp_ail.pp_ctype_core cty)
                          ^^^ P.parens (pp_mem_value_opt mval_opt)
                          ^^^ P.parens (pp_pointer_value ptrval)
 
@@ -48,28 +47,28 @@ let pp_trace_event = function
   | ME_load (loc, pref, cty, ptrval, mval) ->
     !^ "load" ^^^ P.parens !^(Cerb_location.location_to_string loc)
               ^^^ P.parens (pp_string_opt pref)
-              ^^^ P.parens (pp_ctype cty)
+              ^^^ P.parens (Pp_ail.pp_ctype_core cty)
               ^^^ P.parens (pp_pointer_value ptrval)
               ^^^ P.parens (pp_mem_value mval)
 
   | ME_store (loc, pref, cty, is_locking, ptrval, mval) ->
     !^ "store" ^^^ P.parens !^(Cerb_location.location_to_string loc)
                ^^^ P.parens (pp_string_opt pref)
-               ^^^ P.parens (pp_ctype cty)
+               ^^^ P.parens (Pp_ail.pp_ctype_core cty)
                ^^^ !^(string_of_bool is_locking)
                ^^^ P.parens (pp_pointer_value ptrval)
                ^^^ P.parens (pp_mem_value mval)
 
   | ME_eff_array_shift_ptrval (ptrval, cty, ival, res_ptrval) ->
     !^ "array_shift" ^^^ P.parens (pp_pointer_value ptrval)
-                     ^^^ P.parens (pp_ctype cty)
+                     ^^^ P.parens (Pp_ail.pp_ctype_core cty)
                      ^^^ P.parens (pp_integer_value ival)
                      ^^^ P.parens (pp_pointer_value res_ptrval)
 
   | ME_seq_rmw (loc, pref, cty, ptrval, mval, mval') ->
     !^ "seq_rmw" ^^^ P.parens !^(Cerb_location.location_to_string loc)
                 ^^^ P.parens (pp_string_opt pref)
-                ^^^ P.parens (pp_ctype cty)
+                ^^^ P.parens (Pp_ail.pp_ctype_core cty)
                 ^^^ P.parens (pp_pointer_value ptrval)
                 ^^^ P.parens (pp_mem_value mval)
                 ^^^ P.parens (pp_mem_value mval')

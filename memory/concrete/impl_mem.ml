@@ -347,7 +347,7 @@ module Concrete : Memory = struct
   let pp_pointer_value ?(is_verbose=false) (PV (prov, ptrval_))=
     match ptrval_ with
       | PVnull ty ->
-          !^ "NULL" ^^ P.parens (Pp_core_ctype.pp_ctype ty)
+          !^ "NULL" ^^ P.parens (Pp_ail.pp_ctype_core ty)
       | PVfunction sym ->
           !^ "Cfunction" ^^ P.parens (!^ (Pp_symbol.to_string_pretty sym))
           (* !^ ("<funptr:" ^ Symbol.instance_Show_Show_Symbol_sym_dict.show_method sym ^ ">") *)

@@ -275,7 +275,7 @@ let pp_file (core_file: ('a, 'b) generic_file) =
   pp_to_stdout (Pp_core.Basic.pp_file core_file)
 
 let pp_ctype (ctype: Ctype.ctype) =
-  pp_to_string (Pp_core_ctype.pp_ctype ctype)
+  pp_to_string (Pp_ail.pp_ctype_core ctype)
 
 let pp_value value =
   pp_to_string (Pp_core.Basic.pp_value value)

@@ -224,7 +224,7 @@ let pp_binop = function
 
 
 let pp_ctype ty =
-  P.squotes (Pp_core_ctype.pp_ctype ty)
+  P.squotes (Pp_ail.pp_ctype_core ty)
 
 
 let add_polarity = function
@@ -300,7 +300,7 @@ and pp_loaded_value = function
   | LVspecified oval ->
       pp_datactor "Specified" ^^ P.parens (pp_object_value oval)
   | LVunspecified ty ->
-      pp_datactor "Unspecified" ^^ P.parens (P.squotes (Pp_core_ctype.pp_ctype ty))
+      pp_datactor "Unspecified" ^^ P.parens (P.squotes (Pp_ail.pp_ctype_core ty))
 
 
 let rec pp_value = function
@@ -315,7 +315,7 @@ let rec pp_value = function
   | Vtuple cvals ->
       P.parens (comma_list pp_value cvals)
   | Vctype ty ->
-      P.squotes (Cerb_colour.without_colour (Pp_ail.pp_ctype Ctype.no_qualifiers) ty)
+      P.squotes (Pp_ail.pp_ctype_core ty)
   | Vobject oval ->
       pp_object_value oval
   | Vloaded lval ->

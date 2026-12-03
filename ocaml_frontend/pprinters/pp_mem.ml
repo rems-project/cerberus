@@ -73,7 +73,7 @@ let pp_memop = function
       !^ "Copy_alloc_id"
   | CHERI_intrinsic (str, (ret_ty, tys)) ->
       let fun_ty = Ctype.(Ctype ([], Function (ret_ty, List.map (fun ty -> (no_qualifiers, ty, false)) tys, false))) in
-      !^ ("cheri_" ^ str) ^^ P.brackets (P.squotes (Pp_core_ctype.pp_ctype fun_ty))
+      !^ ("cheri_" ^ str) ^^ P.brackets (P.squotes (Pp_ail.pp_ctype_core fun_ty))
 
 
 (* let pp_pointer_shift = Impl.pp_pointer_shift *)

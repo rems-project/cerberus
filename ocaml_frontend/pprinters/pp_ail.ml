@@ -354,6 +354,12 @@ let pp_ctype_aux ~is_human ?(atomic_qualifier=false) pp_ident_opt qs cty =
 let pp_ctype ?(is_human=false) ?(atomic_qualifier=false) qs ty =
   pp_ctype_aux ~is_human ~atomic_qualifier None qs ty
 
+(* How C types are printed in Core programs (and in memory values, traces, ...): as an
+ * unqualified C type name (STD §6.7.7), without colours, the atomic types being printed
+ * with the qualifier form. *)
+let pp_ctype_core ty =
+  Cerb_colour.without_colour (pp_ctype ~atomic_qualifier:true no_qualifiers) ty
+
 let pp_ctype_declaration pp_ident qs ty =
   pp_ctype_aux ~is_human:false (Some pp_ident) qs ty
 
