@@ -387,7 +387,7 @@ type generic_memop 'sym =
   | PtrWellAligned (* (ctype, address) -> eff boolean *)
   
   | PtrArrayShift (* address -> ctype -> integer -> eff address *)
-  | PtrMemberShift of 'sym * Symbol.identifier (* address -> eff address *)
+  | PtrMemberShift of 'sym * Ctype.member_designator (* address -> eff address *)
 
   | Memcpy
   | Memcmp

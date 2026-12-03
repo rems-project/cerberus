@@ -278,6 +278,28 @@ citests=(
   0413-offsetof_incomplete_type.undef.c
   0414-offsetof_non_constant_index.undef.c
   0415-offsetof_pointer_member_subscript.undef.c
+  0416-anonymous_recursive.c
+  0417-anonymous_std_example1.c
+  0418-anonymous_std_example1_invalid.error.c
+  0419-anonymous_rvalue.c
+  0420-anonymous_tagged_no_declarator.error.c
+  0421-anonymous_typedef_no_declarator.error.c
+  0422-anonymous_tagless_with_declarator.error.c
+  0423-anonymous_const_qualified.c
+  0424-anonymous_atomic_qualifier.c
+  0425-anonymous_atomic_specifier.error.c
+  0426-anonymous_named_only_via_anonymous.c
+  0427-anonymous_std_example3_flexible.c
+  0428-anonymous_flexible_in_anonymous.error.c
+  0429-anonymous_const_outer.error.c
+  0430-anonymous_const_member_not_modifiable.error.c
+  0431-anonymous_layout.c
+  0432-anonymous_offsetof_constant.c
+  0433-anonymous_offsetof_not_a_member.undef.c
+  0434-anonymous_init_positional.c
+  0435-anonymous_init_designated_then_next.c
+  0436-anonymous_init_union_first_named.c
+  0437-anonymous_init_partial.c
 )
 
 # TESTS THAT ARE KNOW TO FAIL (for example .error test for which we need to improve the message)

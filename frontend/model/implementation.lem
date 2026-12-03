@@ -51,7 +51,7 @@ val offsetof_member:
   implementation ->
   Ctype.tag_definitions ->
   Symbol.sym ->
-  Symbol.identifier ->
+  Ctype.member_designator ->
   maybe integer
 declare ocaml target_rep function offsetof_member = `Ocaml_implementation.offsetof`
 

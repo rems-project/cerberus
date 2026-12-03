@@ -8,8 +8,8 @@ import AilTypesAux Constraint
 
 type init_cursor_kind =
   | Init_array of integer(* current index*) * maybe integer(* size (nothing if we are dealing with a top-level unknown sized array) *)
-  | Init_struct of Symbol.sym * list (Symbol.identifier * ctype) * Symbol.identifier * list (Symbol.identifier * ctype)
-  | Init_union of Symbol.sym * Symbol.identifier
+  | Init_struct of Symbol.sym * list (member_designator * ctype) * member_designator * list (member_designator * ctype)
+  | Init_union of Symbol.sym * member_designator
 
 type init_cursor_elem = <|
   is_block: bool; (* indicates whether an Init_list was entered *)
@@ -50,25 +50,45 @@ let cursor_overflowing = function
 end
 
 let lookup_struct_members tagDefs tag_sym =
-  let aux (ident, (_, _, _, ty)) = (ident, ty) in
+  let aux = function
+    | Member_designated memb (_, _, _, ty) ->
+        (memb, ty)
+    | Member_bitfield _ _ _ ->
+        (* NOTE: an unnamed bit-field does not participate in initialization
+           (STD §6.7.9#9) *)
+        Utils.error "TODO(bit-fields): Desugaring_init.lookup_struct_members"
+  end in
   match Map.lookup tag_sym tagDefs with
-    | Just (_, _, Ctype.StructDef (x::xs) flex_opt) ->
-        let x = named_member_TODO x in
-        let xs = named_members_TODO xs in
-        (aux x, List.map aux xs, flex_opt)
+    | Just (_, _, Ctype.StructDef membrs flex_opt) ->
+        match member_classes membrs with
+          | x :: xs ->
+              (aux x, List.map aux xs, flex_opt)
+          | [] ->
+              Utils.error "Desugaring_init.lookup_struct_members: empty Struct definition"
+        end
     | _ ->
-        Utils.error "Desugaring_init.lookup_struct_members: Nothing or empty Struct definition"
+        Utils.error "Desugaring_init.lookup_struct_members: Nothing or Union definition"
   end
 
 let lookup_union_members tagDefs tag_sym =
-  let aux (ident, (_, _, _, ty)) = (ident, ty) in
+  let aux = function
+    | Member_designated memb (_, _, _, ty) ->
+        (memb, ty)
+    | Member_bitfield _ _ _ ->
+        (* NOTE: an unnamed bit-field does not participate in initialization
+           (STD §6.7.9#9) *)
+        Utils.error "TODO(bit-fields): Desugaring_init.lookup_union_members"
+  end in
   match Map.lookup tag_sym tagDefs with
-    | Just (_, _, Ctype.UnionDef (x::xs)) ->
-        let x = named_member_TODO x in
-        let xs = named_members_TODO xs in
-        (aux x, List.map aux xs)
+    | Just (_, _, Ctype.UnionDef membrs) ->
+        match member_classes membrs with
+          | x :: xs ->
+              (aux x, List.map aux xs)
+          | [] ->
+              Utils.error "Desugaring_init.lookup_union_members: empty Union definition"
+        end
     | _ ->
-        Utils.error "Desugaring_init.lookup_union_members: Nothing or empty Union definition"
+        Utils.error "Desugaring_init.lookup_union_members: Nothing or Struct definition"
   end
 
 type desug_init_error 'a =
@@ -256,9 +276,9 @@ let do_next_in_same_level tagDefs pos =
         DInit_internal_error "TODO: do_next_in_same_level _"
   end
 
-let find_struct_member tagDefs ident tag_sym =
+let find_struct_member tagDefs memb tag_sym =
   let (x, xs, flex_opt) = lookup_struct_members tagDefs tag_sym in
-  match List.findIndex (fun x -> fst x = ident) (x::xs) with
+  match List.findIndex (fun x -> fst x = memb) (x::xs) with
     | Just i ->
         match List.splitAt i (x::xs) with
           | (prev, (_, ty) :: next) ->
@@ -270,16 +290,63 @@ let find_struct_member tagDefs ident tag_sym =
         let is_flexible_array_member =
           match flex_opt with
             | Just (Ctype.FlexibleArrayMember _ flex_ident _ _) ->
-                ident = flex_ident
+                memb = Member_named flex_ident
             | Nothing ->
                 false
           end in
         Left is_flexible_array_member
   end
 
-let find_union_member tagDefs ident tag_sym =
+let find_union_member tagDefs memb tag_sym =
   let (x, xs) = lookup_union_members tagDefs tag_sym in
-  List.lookup ident (x::xs)
+  List.lookup memb (x::xs)
+
+(* STD §6.7.2.1#13: the members of an anonymous structure or union member are considered
+   to be members of the containing structure or union, so a member designator
+   (STD §6.7.9#7) can name one of them.
+   
+   This function returns the member designators leading from the struct/union [tag_sym]
+   to the member [ident] (starting with the members of the type itself). *)
+val member_path:
+  Ctype.tag_definitions ->
+  Symbol.sym ->
+  Symbol.identifier ->
+  maybe (list member_designator)
+let rec member_path tagDefs tag_sym ident =
+  let membrs = match Map.lookup tag_sym tagDefs with
+    | Just (_, _, Ctype.StructDef xs _) -> xs
+    | Just (_, _, Ctype.UnionDef xs) -> xs
+    | _ -> []
+  end in
+  match lookup_member_class (Member_named ident) membrs with
+    | Just (Member_designated _ _) ->
+        Just [Member_named ident]
+    | Just (Member_bitfield _ _ _) ->
+        Utils.error "TODO(bit-fields): Desugaring_init.member_path"
+    | Nothing ->
+        member_path_anonymous tagDefs ident (member_classes membrs)
+  end
+
+and member_path_anonymous tagDefs ident = function
+  | [] ->
+      Nothing
+  | Member_designated (Member_anonymous n) (_, _, _, anon_ty) :: xs ->
+      (* NOTE: an anonymous structure or union can be atomic (with the _Atomic
+         qualifier) *)
+      let anon_tag_opt = match unatomic anon_ty with
+        | Ctype _ (Struct anon_tag) -> Just anon_tag
+        | Ctype _ (Union anon_tag) -> Just anon_tag
+        | _ -> Nothing
+      end in
+      match
+        Maybe.bind anon_tag_opt (fun anon_tag -> member_path tagDefs anon_tag ident)
+      with
+        | Just path -> Just (Member_anonymous n :: path)
+        | Nothing -> member_path_anonymous tagDefs ident xs
+      end
+  | _ :: xs ->
+      member_path_anonymous tagDefs ident xs
+end
 
 import AilSyntax
 
@@ -351,21 +418,23 @@ let rec moveTo_aux tagDefs funcs is_top (ty_acc, cursor_acc) desigs =
         let loc = Loc.locOf ident in
         match unatomic ty_acc with
           | Ctype _ (Struct tag_sym) ->
-            match find_struct_member tagDefs ident tag_sym with
-              | Right (new_ty, prev, next) ->
-                  let elem' = <| is_block= is_top; is_overflowing= false; kind= Init_struct tag_sym prev ident next |> in
-                  moveTo_aux (new_ty, elem' :: cursor_acc) desigs'
-              | Left is_flexible_array_member ->
-                  if is_flexible_array_member then
-                    E.constraint_violation loc (Constraint.IllegalMemberDesignatorFlexibleArrayMember ident)
-                  else
-                    E.constraint_violation loc (Constraint.IllegalMemberDesignator ident ty_acc)
+            match member_path tagDefs tag_sym ident with
+              | Just path ->
+                  move_to_members tagDefs is_top (ty_acc, cursor_acc) path >>= fun acc ->
+                  moveTo_aux acc desigs'
+              | Nothing ->
+                  match find_struct_member tagDefs (Member_named ident) tag_sym with
+                    | Left true ->
+                        E.constraint_violation loc (Constraint.IllegalMemberDesignatorFlexibleArrayMember ident)
+                    | _ ->
+                        E.constraint_violation loc (Constraint.IllegalMemberDesignator ident ty_acc)
+                  end
             end
           | Ctype _ (Union tag_sym) ->
-              match find_union_member tagDefs ident tag_sym with
-                | Just new_ty ->
-                    let elem' = <| is_block= is_top; is_overflowing= false; kind= Init_union tag_sym ident |> in
-                    moveTo_aux (new_ty, elem' :: cursor_acc) desigs'
+              match member_path tagDefs tag_sym ident with
+                | Just path ->
+                    move_to_members tagDefs is_top (ty_acc, cursor_acc) path >>= fun acc ->
+                    moveTo_aux acc desigs'
                 | Nothing ->
                     E.constraint_violation loc (Constraint.IllegalMemberDesignator ident ty_acc)
               end
@@ -373,6 +442,33 @@ let rec moveTo_aux tagDefs funcs is_top (ty_acc, cursor_acc) desigs =
               E.constraint_violation loc Constraint.IllegalMemberDesignatorUsage
         end
   end
+
+(* moves the cursor to the member reached through [path] (from member_path) *)
+and move_to_members tagDefs is_top (ty_acc, cursor_acc) = function
+  | [] ->
+      E.return (ty_acc, cursor_acc)
+  | memb :: path ->
+      match unatomic ty_acc with
+        | Ctype _ (Struct tag_sym) ->
+            match find_struct_member tagDefs memb tag_sym with
+              | Right (new_ty, prev, next) ->
+                  let elem' = <| is_block= is_top; is_overflowing= false; kind= Init_struct tag_sym prev memb next |> in
+                  move_to_members tagDefs false (new_ty, elem' :: cursor_acc) path
+              | Left _ ->
+                  internal_error "Desugaring_init.move_to_members: struct member not found"
+            end
+        | Ctype _ (Union tag_sym) ->
+            match find_union_member tagDefs memb tag_sym with
+              | Just new_ty ->
+                  let elem' = <| is_block= is_top; is_overflowing= false; kind= Init_union tag_sym memb |> in
+                  move_to_members tagDefs false (new_ty, elem' :: cursor_acc) path
+              | Nothing ->
+                  internal_error "Desugaring_init.move_to_members: union member not found"
+            end
+        | _ ->
+            internal_error "Desugaring_init.move_to_members: not a struct or union"
+      end
+end
 
 let moveTo tagDefs funcs pos = function
   | Nothing ->
@@ -398,15 +494,15 @@ end
 
 type init_element =
   | Elem_array of integer
-  | Elem_member of Symbol.identifier
+  | Elem_member of member_designator
   | Elem_union
 type init_path = list init_element
 
 let stringFromInit_element = function
   | Elem_array n ->
       "[" ^ show n ^ "]"
-  | Elem_member ident ->
-      "." ^ show ident
+  | Elem_member memb ->
+      "." ^ show memb
   | Elem_union ->
       ".UNION"
 end
@@ -417,16 +513,20 @@ instance (SetType init_element)
     let ord = function
       | Elem_array _ ->
           (0 : nat)
-      | Elem_member _ ->
+      | Elem_member (Member_named _) ->
           1
-      | Elem_union ->
+      | Elem_member (Member_anonymous _) ->
           2
+      | Elem_union ->
+          3
     end in
     match (elem1, elem2) with
       | (Elem_array n1, Elem_array n2) ->
           setElemCompare n1 n2
-      | (Elem_member ident1, Elem_member ident2) ->
+      | (Elem_member (Member_named ident1), Elem_member (Member_named ident2)) ->
           setElemCompare ident1 ident2
+      | (Elem_member (Member_anonymous n1), Elem_member (Member_anonymous n2)) ->
+          setElemCompare n1 n2
       | _ ->
           setElemCompare (ord elem1) (ord elem2)
     end
@@ -572,27 +672,34 @@ let rec constructValue_aux tagDefs path init_map (Ctype.Ctype _ ty as cty) =
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
           | Just (_, _, Ctype.StructDef xs _) ->
-              let xs = named_members_TODO xs in
-              let membrs = List.map (fun (memb_ident, (_, _, _, memb_ty)) ->
-                (* TODO: this is only correct if the first member was the one initialised *)
-                (memb_ident, Just (constructValue_aux tagDefs (path ++ [Elem_member memb_ident]) init_map memb_ty))
-              ) xs in
+              let membrs = List.map (function
+                | Member_designated memb (_, _, _, memb_ty) ->
+                    (* TODO: this is only correct if the first member was the one initialised *)
+                    (memb, Just (constructValue_aux tagDefs (path ++ [Elem_member memb]) init_map memb_ty))
+                | Member_bitfield _ _ _ ->
+                    Utils.error "TODO(bit-fields): Desugaring_init.constructValue_aux, Struct"
+              end) (member_classes xs) in
               wrap_expr (AilSyntax.AilEstruct tag_sym membrs)
           | _ ->
               Utils.error "constructValue_aux, Struct"
         end
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.UnionDef (first_membr_TODO :: _)) ->
-              let (first_memb_ident, (_, _, _, first_memb_ty)) =
-                named_member_TODO first_membr_TODO in
-              let () = Debug.print_debug 0 [] (fun () ->
-                "constructValue_aux: is WRONG for union ==> always assigning the first member"
-              ) in
-              wrap_expr begin
-                AilSyntax.AilEunion tag_sym first_memb_ident
-                  (Just (constructValue_aux tagDefs (path ++ [Elem_union]) init_map first_memb_ty))
-              end
+          | Just (_, _, Ctype.UnionDef xs) ->
+            match member_classes xs with
+              | Member_bitfield _ _ _ :: _ ->
+                  Utils.error "TODO(bit-fields): Desugaring_init.constructValue_aux, Union"
+              | Member_designated first_memb (_, _, _, first_memb_ty) :: _ ->
+               let () = Debug.print_debug 0 [] (fun () ->
+                 "constructValue_aux: is WRONG for union ==> always assigning the first member"
+               ) in
+               wrap_expr begin
+                 AilSyntax.AilEunion tag_sym first_memb
+                   (Just (constructValue_aux tagDefs (path ++ [Elem_union]) init_map first_memb_ty))
+               end
+              | [] ->
+                  Utils.error "constructValue_aux, empty Union"
+            end
           | _ ->
               Utils.error "constructValue_aux, Union"
         end

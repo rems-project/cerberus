@@ -367,29 +367,50 @@ let mk_named_member ident (attrs, align_opt, qs, ty) = <|
   memb_ty= ty;
 |>
 
-(* TODO(anonymous members, bit-fields): the members of a member list as they were before
- * the introduction of [member_kind], for the code which does not deal yet with
- * anonymous structures/unions and bit-fields.
- * The desugaring does not produce these kinds of members yet, so the two error cases
- * can't be reached. Every use of this function is to be replaced. *)
-val named_member_TODO:
-  struct_union_member ->
-  Symbol.identifier * (Annot.attributes * maybe alignment * qualifiers * ctype)
-let named_member_TODO membr =
+val mk_anonymous_member:
+  (Annot.attributes * maybe alignment * qualifiers * ctype) -> struct_union_member
+let mk_anonymous_member (attrs, align_opt, qs, ty) = <|
+  memb_kind= Anonymous_member align_opt;
+  memb_attrs= attrs;
+  memb_qs= qs;
+  memb_ty= ty;
+|>
+
+(* The class of a member, to be used when going through the members of a structure
+ * or union, or looking for the member designated by a member designator:
+ *   - an ordinary member or an anonymous structure/union, with its designator;
+ *   - a bit-field (with its identifier if it has one, and its width). *)
+type member_class =
+  | Member_designated
+      of member_designator
+      *  (Annot.attributes * maybe alignment * qualifiers * ctype)
+  | Member_bitfield of maybe Symbol.identifier * integer * struct_union_member
+
+(* NOTE: [n] is the position of the given member in the member list *)
+val member_class: nat -> struct_union_member -> member_class
+let member_class n membr =
   match membr.memb_kind with
     | Named_member ident align_opt ->
-        (ident, (membr.memb_attrs, align_opt, membr.memb_qs, membr.memb_ty))
-    | Anonymous_member _ ->
-        Utils.error "TODO(anonymous members): anonymous structure or union member"
-    | Bitfield_member _ _ ->
-        Utils.error "TODO(bit-fields): bit-field member"
+        Member_designated (Member_named ident)
+          (membr.memb_attrs, align_opt, membr.memb_qs, membr.memb_ty)
+    | Anonymous_member align_opt ->
+        Member_designated (Member_anonymous n)
+          (membr.memb_attrs, align_opt, membr.memb_qs, membr.memb_ty)
+    | Bitfield_member ident_opt width ->
+        Member_bitfield ident_opt width membr
   end
 
-val named_members_TODO:
-  list struct_union_member ->
-  list (Symbol.identifier * (Annot.attributes * maybe alignment * qualifiers * ctype))
-let named_members_TODO membrs =
-  List.map named_member_TODO membrs
+val member_classes: list struct_union_member -> list member_class
+let member_classes membrs =
+  List.mapi member_class membrs
+
+(* NOTE: a bit-field is found by its name (an unnamed bit-field can't be designated) *)
+val lookup_member_class:
+  member_designator -> list struct_union_member -> maybe member_class
+let lookup_member_class memb membrs =
+  List.lookup (Just memb)
+    (List.mapi (fun n (memb_opt, membr) -> (memb_opt, member_class n membr))
+      (member_designators membrs))
 
 
 (* Some constructors *)

@@ -1374,6 +1374,15 @@ cabs_id:
   { Symbol.Identifier (Cerb_location.(region (snd n) NoCursor), fst n) }
 ;
 
+(* a member of a struct/union: its name, or for an anonymous structure or union member (which
+   has no name) its position in the member list, between brackets *)
+member_designator:
+| cid= cabs_id
+  { Ctype.Member_named cid }
+| n= delimited(LBRACK, INT_CONST, RBRACK)
+  { Ctype.Member_anonymous (Z.to_int n) }
+;
+
 memory_order:
 | SEQ_CST { Cmm.Seq_cst }
 | RELAXED { Cmm.Relaxed }
@@ -1493,8 +1502,8 @@ list_pexpr:
       mk_list_pe (ensure_list_core_base_type loc bTy) _pes }
 
 member:
-| DOT cid=cabs_id EQ _pe=pexpr
-    { (cid, _pe) }
+| DOT memb=member_designator EQ _pe=pexpr
+    { (memb, _pe) }
 ;
 
 pexpr:
@@ -1521,10 +1530,10 @@ pexpr:
     { Pexpr ([Aloc (region ($startpos, $endpos) (pointCursor($startpos($1))))], (), PEcase (_pe, _pat_pes)) }
 | ARRAY_SHIFT LPAREN _pe1= pexpr COMMA ty= core_ctype COMMA _pe2= pexpr RPAREN
     { Pexpr ([Aloc (region ($startpos, $endpos) NoCursor)], (), PEarray_shift (_pe1, ty, _pe2)) }
-| MEMBER_SHIFT LPAREN _pe1= pexpr COMMA _sym= SYM COMMA DOT cid= cabs_id RPAREN
-    { Pexpr ([Aloc (region ($startpos, $endpos) NoCursor)], (), PEmember_shift (_pe1, _sym, cid)) }
-| IVOFFSETOF LPAREN ty= core_ctype COMMA DOT cid= cabs_id RPAREN
-    { Pexpr ([Aloc (region ($startpos, $endpos) NoCursor)], (), PEctor (Civoffsetof (ty, cid), [])) }
+| MEMBER_SHIFT LPAREN _pe1= pexpr COMMA _sym= SYM COMMA DOT memb= member_designator RPAREN
+    { Pexpr ([Aloc (region ($startpos, $endpos) NoCursor)], (), PEmember_shift (_pe1, _sym, memb)) }
+| IVOFFSETOF LPAREN ty= core_ctype COMMA DOT memb= member_designator RPAREN
+    { Pexpr ([Aloc (region ($startpos, $endpos) NoCursor)], (), PEctor (Civoffsetof (ty, memb), [])) }
 | NOT _pe= delimited(LPAREN, pexpr, RPAREN)
     { Pexpr ([Aloc (region ($startpos, $endpos) (pointCursor $startpos($1)))], (), PEnot _pe) }
 | MINUS _pe= pexpr
@@ -1567,7 +1576,7 @@ pexpr:
 memop_op:
 | memop= MEMOP_OP
     { memop }
-| PTRMEMBERSHIFT _sym_cid= delimited(LBRACK, separated_pair(SYM, COMMA, preceded(DOT, cabs_id)), RBRACK)
+| PTRMEMBERSHIFT _sym_cid= delimited(LBRACK, separated_pair(SYM, COMMA, preceded(DOT, member_designator)), RBRACK)
     { let (_sym, cid) = _sym_cid in
       Mem_common.PtrMemberShift (_sym, cid) }
 

@@ -123,7 +123,7 @@ end
 
 type init_element =
   | Elem_array of integer
-  | Elem_member of Symbol.identifier
+  | Elem_member of Ctype.member_designator
 (*   | Elem_union of Symbol.identifier *)
 
 type init_path = list init_element
@@ -205,33 +205,41 @@ let rec wip tagDefs acc path_prefix (outer_path, outer_ty) (Ctype.Ctype _ cty) =
         wip tagDefs acc path_prefix (outer_path, outer_ty) atom_ty
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.StructDef (first_membr_TODO :: xs) _) ->
-              let (first_memb_ident, (_, _, _, first_memb_ty)) =
-                Ctype.named_member_TODO first_membr_TODO in
-              let xs = Ctype.named_members_TODO xs in
-              List.foldl (fun acc (memb_ident, (_, _, _, memb_ty)) ->
-                wip tagDefs acc
-                  (Elem_member memb_ident :: path_prefix)
-                  (Elem_member memb_ident :: path_prefix, memb_ty)
-                  memb_ty
-              ) (wip tagDefs acc
-                   (Elem_member first_memb_ident :: path_prefix)
-                   (outer_path, outer_ty) 
-                   first_memb_ty)
-                xs
+          | Just (_, _, Ctype.StructDef ((first_membr :: _) as membrs) _) ->
+              match Ctype.member_class 0 first_membr with
+                | Ctype.Member_bitfield _ _ _ ->
+                    Utils.error "TODO(bit-fields): Cabs_to_ail.wip"
+                | Ctype.Member_designated first_memb_ident (_, _, _, first_memb_ty) ->
+                    List.foldl (fun acc membr -> match membr with
+                      | Ctype.Member_bitfield _ _ _ ->
+                          Utils.error "TODO(bit-fields): Cabs_to_ail.wip"
+                      | Ctype.Member_designated memb_ident (_, _, _, memb_ty) ->
+                          wip tagDefs acc
+                            (Elem_member memb_ident :: path_prefix)
+                            (Elem_member memb_ident :: path_prefix, memb_ty)
+                            memb_ty
+                    end) (wip tagDefs acc
+                         (Elem_member first_memb_ident :: path_prefix)
+                         (outer_path, outer_ty) 
+                         first_memb_ty)
+                      (List_extra.tail (Ctype.member_classes membrs))
+              end
           | _ ->
               Utils.error "elemPathFromCtype_aux3, Struct"
         end
     | Ctype.Union tag_sym ->
         (* TODO: check *)
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.UnionDef (first_membr_TODO :: _)) ->
-              let (first_memb_ident, (_, _, _, first_memb_ty)) =
-                Ctype.named_member_TODO first_membr_TODO in
-              (wip tagDefs acc
-                 (Elem_member first_memb_ident :: path_prefix)
-                 (outer_path, outer_ty) 
-                 first_memb_ty)
+          | Just (_, _, Ctype.UnionDef (first_membr :: _)) ->
+              match Ctype.member_class 0 first_membr with
+                | Ctype.Member_bitfield _ _ _ ->
+                    Utils.error "TODO(bit-fields): Cabs_to_ail.wip"
+                | Ctype.Member_designated first_memb_ident (_, _, _, first_memb_ty) ->
+                    (wip tagDefs acc
+                       (Elem_member first_memb_ident :: path_prefix)
+                       (outer_path, outer_ty) 
+                       first_memb_ty)
+              end
           | _ ->
               Utils.error "elemPathFromCtype_aux3, Union"
         end
@@ -250,20 +258,26 @@ let elemPathFromCtype3 is_unknown_size tagDefs (Ctype.Ctype _ entity_ty as entit
               ([Elem_array 0], if is_unknown_size then entity_cty else elem_ty)
           | Ctype.Struct tag_sym ->
               match Map.lookup tag_sym tagDefs with
-                | Just (_, _, Ctype.StructDef (first_membr_TODO :: _) _) ->
-                    let (first_memb_ident, (_, _, _, first_memb_ty)) =
-                      Ctype.named_member_TODO first_membr_TODO in
-                    ([Elem_member first_memb_ident], if is_unknown_size then entity_cty else first_memb_ty)
+                | Just (_, _, Ctype.StructDef (first_membr :: _) _) ->
+                    match Ctype.member_class 0 first_membr with
+                      | Ctype.Member_bitfield _ _ _ ->
+                          Utils.error "TODO(bit-fields): Cabs_to_ail.elemPathFromCtype3"
+                      | Ctype.Member_designated first_memb_ident (_, _, _, first_memb_ty) ->
+                          ([Elem_member first_memb_ident], if is_unknown_size then entity_cty else first_memb_ty)
+                    end
                 | _ ->
                     Utils.error "elemPathFromCtype3, Struct"
               end
           | Ctype.Union tag_sym ->
               (* TODO: check *)
               match Map.lookup tag_sym tagDefs with
-                | Just (_, _, Ctype.UnionDef (first_membr_TODO :: _)) ->
-                    let (first_memb_ident, (_, _, _, first_memb_ty)) =
-                      Ctype.named_member_TODO first_membr_TODO in
-                    ([Elem_member first_memb_ident], if is_unknown_size then entity_cty else first_memb_ty)
+                | Just (_, _, Ctype.UnionDef (first_membr :: _)) ->
+                    match Ctype.member_class 0 first_membr with
+                      | Ctype.Member_bitfield _ _ _ ->
+                          Utils.error "TODO(bit-fields): Cabs_to_ail.elemPathFromCtype3"
+                      | Ctype.Member_designated first_memb_ident (_, _, _, first_memb_ty) ->
+                          ([Elem_member first_memb_ident], if is_unknown_size then entity_cty else first_memb_ty)
+                    end
                 | _ ->
                     Utils.error "elemPathFromCtype3, Union"
               end
@@ -387,10 +401,12 @@ let rec cardinalityOfCtype tagDefs (Ctype.Ctype _ ty) =
         match Map.lookup tag_sym tagDefs with
 
           | Just (_, _, Ctype.StructDef xs _) ->
-              let xs = Ctype.named_members_TODO xs in
-              List.foldl (fun acc (_, (_, _, _, memb_ty)) ->
-                cardinalityOfCtype tagDefs memb_ty + acc
-              ) 0 xs
+              List.foldl (fun acc membr -> match membr with
+                | Ctype.Member_bitfield _ _ _ ->
+                    Utils.error "TODO(bit-fields): Cabs_to_ail.cardinalityOfCtype"
+                | Ctype.Member_designated _ (_, _, _, memb_ty) ->
+                    cardinalityOfCtype tagDefs memb_ty + acc
+              end) 0 (Ctype.member_classes xs)
           |  _ ->
               Utils.error "cardinalityOfCtype: Struct"
         end
@@ -427,11 +443,12 @@ let rec _UNUSED_ctypeAtPath tagDefs (Ctype.Ctype _ ty as cty) path =
     | (Ctype.Struct tag_sym, Elem_member memb_ident :: path') ->
         match Map.lookup tag_sym tagDefs with
           | Just (_, _, Ctype.StructDef xs _) ->
-              let xs = Ctype.named_members_TODO xs in
-              match List.lookup memb_ident xs with
+              match Ctype.lookup_member_class memb_ident xs with
                 | Nothing ->
                     Utils.error "ctypeAtPath: Struct, invalid member"
-                | Just (_, _, _, memb_ty) ->
+                | Just (Ctype.Member_bitfield _ _ _) ->
+                    Utils.error "TODO(bit-fields): Cabs_to_ail.ctypeAtPath"
+                | Just (Ctype.Member_designated _ (_, _, _, memb_ty)) ->
                     _UNUSED_ctypeAtPath tagDefs memb_ty path'
               end
           | _ ->
@@ -464,18 +481,26 @@ let rec innerCtype tagDefs (Ctype.Ctype _ ty as cty) =
         innerCtype tagDefs atom_ty
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.StructDef (first_membr_TODO :: _) _) ->
-              let (_, (_, _, _, memb_ty)) = Ctype.named_member_TODO first_membr_TODO in
-              innerCtype tagDefs memb_ty
+          | Just (_, _, Ctype.StructDef (first_membr :: _) _) ->
+              match Ctype.member_class 0 first_membr with
+                | Ctype.Member_bitfield _ _ _ ->
+                    Utils.error "TODO(bit-fields): Cabs_to_ail.innerCtype"
+                | Ctype.Member_designated _ (_, _, _, memb_ty) ->
+                    innerCtype tagDefs memb_ty
+              end
           | _ ->
               Utils.error "innerCtype: Struct"
         end
     | Ctype.Union tag_sym ->
         (* TODO: this may be wrong when called in a Desig context ... *)
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.UnionDef (first_membr_TODO :: _)) ->
-              let (_, (_, _, _, memb_ty)) = Ctype.named_member_TODO first_membr_TODO in
-              innerCtype tagDefs memb_ty
+          | Just (_, _, Ctype.UnionDef (first_membr :: _)) ->
+              match Ctype.member_class 0 first_membr with
+                | Ctype.Member_bitfield _ _ _ ->
+                    Utils.error "TODO(bit-fields): Cabs_to_ail.innerCtype"
+                | Ctype.Member_designated _ (_, _, _, memb_ty) ->
+                    innerCtype tagDefs memb_ty
+              end
           | _ ->
               Utils.error "innerCtype: Union"
         end
@@ -506,18 +531,21 @@ let rec outerValidPath_aux tagDefs (Ctype.Ctype _ ty) path acc =
           List.reverse acc
     | (Ctype.Struct tag_sym, Elem_member memb_ident :: path') ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.StructDef (first_membr_TODO :: _) _) ->
-              let (first_memb_ident, (_, _, _, memb_ty)) =
-                Ctype.named_member_TODO first_membr_TODO in
-              if first_memb_ident = memb_ident then
-                match path' with
-                  | [] ->
-                      List.reverse (Elem_member memb_ident :: acc)
-                  | _ ->
-                      outerValidPath_aux tagDefs memb_ty path' (Elem_member memb_ident :: acc)
-                end
-              else
-                List.reverse acc
+          | Just (_, _, Ctype.StructDef (first_membr :: _) _) ->
+              match Ctype.member_class 0 first_membr with
+                | Ctype.Member_bitfield _ _ _ ->
+                    Utils.error "TODO(bit-fields): Cabs_to_ail.outerValidPath_aux"
+                | Ctype.Member_designated first_memb_ident (_, _, _, memb_ty) ->
+                    if first_memb_ident = memb_ident then
+                      match path' with
+                        | [] ->
+                            List.reverse (Elem_member memb_ident :: acc)
+                        | _ ->
+                            outerValidPath_aux tagDefs memb_ty path' (Elem_member memb_ident :: acc)
+                      end
+                    else
+                      List.reverse acc
+              end
           | _ ->
               Utils.error "outerValidPath: Struct"
         end
@@ -561,10 +589,12 @@ let rec constructValue_aux tagDefs path elems (Ctype.Ctype _ ty as cty) =
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
           | Just (_, _, Ctype.StructDef xs _) ->
-              let xs = Ctype.named_members_TODO xs in
-              let membrs = List.map (fun (memb_ident, (_, _, _, memb_ty)) ->
-                (memb_ident, Just (constructValue_aux tagDefs (path ++ [Elem_member memb_ident]) elems memb_ty))
-              ) xs in
+              let membrs = List.map (function
+                | Ctype.Member_bitfield _ _ _ ->
+                    Utils.error "TODO(bit-fields): Cabs_to_ail.constructValue_aux"
+                | Ctype.Member_designated memb_ident (_, _, _, memb_ty) ->
+                    (memb_ident, Just (constructValue_aux tagDefs (path ++ [Elem_member memb_ident]) elems memb_ty))
+              end) (Ctype.member_classes xs) in
               AnnotatedExpression () [] (Loc.other "Cabs_to_ail.constructValue") begin
                 AilEstruct tag_sym membrs
               end
@@ -573,13 +603,16 @@ let rec constructValue_aux tagDefs path elems (Ctype.Ctype _ ty as cty) =
         end
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.UnionDef (first_membr_TODO :: _)) ->
-              let (first_memb_ident, (_, _, _, first_memb_ty)) =
-                Ctype.named_member_TODO first_membr_TODO in
-              (* TODO: this is only correct if the first member was the one initialised *)
-              AnnotatedExpression () [] (Loc.other "Cabs_to_ail.constructValue") begin
-                AilEunion tag_sym first_memb_ident
-                  (Just (constructValue_aux tagDefs (path ++ [Elem_member first_memb_ident]) elems first_memb_ty))
+          | Just (_, _, Ctype.UnionDef (first_membr :: _)) ->
+              match Ctype.member_class 0 first_membr with
+                | Ctype.Member_bitfield _ _ _ ->
+                    Utils.error "TODO(bit-fields): Cabs_to_ail.constructValue_aux"
+                | Ctype.Member_designated first_memb_ident (_, _, _, first_memb_ty) ->
+                    (* TODO: this is only correct if the first member was the one initialised *)
+                    AnnotatedExpression () [] (Loc.other "Cabs_to_ail.constructValue") begin
+                      AilEunion tag_sym first_memb_ident
+                        (Just (constructValue_aux tagDefs (path ++ [Elem_member first_memb_ident]) elems first_memb_ty))
+                    end
               end
           | _ ->
               Utils.error "constructValue_aux, Union"
@@ -1151,7 +1184,7 @@ let unqualified_return_type conf ret_qs ret_ty =
 
 
 val desugar_struct_declaration:
-  struct_declaration -> E.desugM (list (Symbol.identifier * (Annot.attributes * maybe Ctype.alignment * Ctype.qualifiers * Ctype.ctype)))
+  struct_declaration -> E.desugM (list (maybe Symbol.identifier * (Annot.attributes * maybe Ctype.alignment * Ctype.qualifiers * Ctype.ctype)))
 
 val desugar_struct_declarator:
   bool(* has_alignment *) -> struct_declarator -> E.desugM ((Annot.attributes * Symbol.identifier) * qs_ctype_builder)
@@ -1705,16 +1738,61 @@ end
 
 (* STD §6.7.2.1#3, except for the flexible array part *)
 let check_members membrDefs =
-  E.mapM_ (fun (ident, (_, _, qs, ty)) ->
-    if AilTypesAux.is_function ty then
-      E.constraint_violation (Loc.locOf ident) (StructMemberFunctionType ident)
-    else
-      E.is_incomplete ty >>= function
-        | true ->
-            E.constraint_violation (Loc.locOf ident) (StructMemberIncompleteType qs ty)
-        | false ->
-            E.return ()
-      end
+  E.mapM_ (fun (ident_opt, (_, _, qs, ty)) ->
+    (* NOTE: an anonymous structure or union member has a complete struct/union type *)
+    match ident_opt with
+      | Nothing ->
+          E.return ()
+      | Just ident ->
+          if AilTypesAux.is_function ty then
+            E.constraint_violation (Loc.locOf ident) (StructMemberFunctionType ident)
+          else
+            E.is_incomplete ty >>= function
+              | true ->
+                  E.constraint_violation (Loc.locOf ident) (StructMemberIncompleteType qs ty)
+              | false ->
+                  E.return ()
+            end
+    end
+  ) membrDefs
+
+(* STD §6.7.2.1#13: the names of the members of a member list, including (recursively) the
+   members of its anonymous structure or union members, which are considered to be members
+   of the containing structure or union *)
+val visible_member_names:
+  list Ctype.struct_union_member -> E.desugM (list Symbol.identifier)
+let rec visible_member_names membrDefs =
+  List.concat <$> E.mapM (fun membr ->
+    match membr.Ctype.memb_kind with
+      | Ctype.Named_member ident _ ->
+          E.return [ident]
+      | Ctype.Anonymous_member _ ->
+          E.get_struct_or_union_members membr.Ctype.memb_ty >>= function
+            | Just (membrs, _) ->
+                visible_member_names membrs
+            | Nothing ->
+                E.return []
+          end
+      | Ctype.Bitfield_member (Just ident) _ ->
+          E.return [ident]
+      | Ctype.Bitfield_member Nothing _ ->
+          E.return []
+    end
+  ) membrDefs
+
+(* TODO(bit-fields): the members built by desugar_struct_declaration are ordinary members
+ * (with an identifier) or anonymous structures/unions (without) *)
+val mk_members:
+  list (maybe Symbol.identifier * (Annot.attributes * maybe Ctype.alignment * Ctype.qualifiers * Ctype.ctype)) ->
+  list Ctype.struct_union_member
+let mk_members membrDefs =
+  List.map (fun (ident_opt, membr) ->
+    match ident_opt with
+      | Just ident ->
+          Ctype.mk_named_member ident membr
+      | Nothing ->
+          Ctype.mk_anonymous_member membr
+    end
   ) membrDefs
 
 type struct_or_union =
@@ -1809,10 +1887,10 @@ let check_asm is_file_scope loc asm =
 let designates_bitfield_member tagDefs (AnnotatedExpression _ _ _ desc) =
   match desc with
     | AilEmemberof _ membr ->
-        (* TODO(bitfield) *)
+        (* TODO(bit-fields) *)
         (* membr is bit-field member *)false
     | AilEmemberofptr _ membr ->
-        (* TODO(bitfield) *)
+        (* TODO(bit-fields) *)
         (* membr is bit-field member *)false
     | _ ->
         false
@@ -1845,16 +1923,22 @@ let rec desugar_type_specifiers specs =
           (* TODO: check that is indeed the UB I'm thinking of... *)
           List.concat <$> E.mapM desugar_struct_declaration sdecls >>= fun all_membDefs ->
           
-          (* Checks whether a member identifier is duplicated *)
-          E.foldlM (fun acc (ident, _) ->
+          (* Checks whether a member identifier is duplicated (including the members of
+             the anonymous structure or union members, STD §6.7.2.1#13) *)
+          visible_member_names (mk_members all_membDefs) >>= fun memb_names ->
+          E.foldlM (fun acc ident ->
             if List.elem ident acc then
               E.fail (Loc.locOf ident) (Errors.Desugar_TODO ("duplicate member: " ^ show ident))
             else
               E.return (ident :: acc)
-          ) [] all_membDefs >>= fun _ ->
+          ) [] memb_names >>= fun _ ->
           
           begin
-            if List.length all_membDefs = 0 && struct_or_union = UNION then
+            (* STD §6.7.2.1#8, sentence 3: no named members, either directly or via an
+               anonymous structure or anonymous union *)
+            if List.null memb_names then
+              E.undef loc Undefined.UB061_no_named_members
+            else if List.length all_membDefs = 0 && struct_or_union = UNION then
               (* STD §6.7.2.1#8, sentence 3 *)
               E.undef loc Undefined.UB061_no_named_members
             else if List.length all_membDefs = 1 || struct_or_union = UNION then
@@ -1865,7 +1949,11 @@ let rec desugar_type_specifiers specs =
                   (* xs was an empty list *)
                   (* STD §6.7.2.1#8, sentence 3 *)
                   E.undef loc Undefined.UB061_no_named_members
-              | Just ((last_ident, (lastMemb_attrs, _, lastMemb_qs, lastMemb_ty)), membDefs) ->
+              | Just ((Nothing, _), _) ->
+                  (* the last member is an anonymous structure or union *)
+                  check_members all_membDefs >>= fun _ ->
+                  E.return Nothing
+              | Just ((Just last_ident, (lastMemb_attrs, _, lastMemb_qs, lastMemb_ty)), membDefs) ->
                   (* STD §6.7.2.1#3 *)
                   check_members membDefs >>
                   if AilTypesAux.is_function lastMemb_ty then
@@ -1877,7 +1965,9 @@ let rec desugar_type_specifiers specs =
                             match lastMemb_ty with
                               | Ctype.Ctype _ (Ctype.Array elem_ty Nothing) ->
                                   (* if we have an array with unknown size *)
-                                  if List.length all_membDefs = 1 then
+                                  (* "a structure with more than one named member" (counting the
+                                     members of anonymous structure or union members) *)
+                                  if List.length memb_names = 1 then
                                     E.constraint_violation (Loc.locOf last_ident) (IllegalFlexibleArrayMember last_ident)
                                   else
                                     E.return (Just (membDefs, Ctype.FlexibleArrayMember lastMemb_attrs last_ident lastMemb_qs elem_ty))
@@ -1897,23 +1987,15 @@ let rec desugar_type_specifiers specs =
             | Just tag_ident ->
                 Loc.with_cursor_from loc (Loc.locOf tag_ident)
           end in
-          let desug_data = <|
-            E.tag_is_anonymous= isNothing tag_ident_opt;
-          |> in
-          (* TODO(anonymous members, bit-fields): all the members are ordinary members
-           * for now (see desugar_struct_declaration) *)
-          let mk_named_members =
-            List.map (fun (ident, membr) -> Ctype.mk_named_member ident membr) in
           E.register_tag_definition loc attrs tag_sym
-            ( desug_data
-            , match (struct_or_union, flexible_opt) with
-                | (UNION, _) ->
-                    Ctype.UnionDef (mk_named_members all_membDefs)
-                | (STRUCT, Nothing) ->
-                    Ctype.StructDef (mk_named_members all_membDefs) Nothing
-                | (STRUCT, Just (membDefs', flexible)) ->
-                    Ctype.StructDef (mk_named_members membDefs') (Just flexible)
-              end ) >>= fun () ->
+            match (struct_or_union, flexible_opt) with
+              | (UNION, _) ->
+                  Ctype.UnionDef (mk_members all_membDefs)
+              | (STRUCT, Nothing) ->
+                  Ctype.StructDef (mk_members all_membDefs) Nothing
+              | (STRUCT, Just (membDefs', flexible)) ->
+                  Ctype.StructDef (mk_members membDefs') (Just flexible)
+            end >>= fun () ->
           E.return (Ctype.no_qualifiers, type_ctor tag_sym) in
         match specs with
             (* NOTE: The parser does not generate a declaration without a type specifier *)
@@ -3135,15 +3217,40 @@ and desugar_struct_declaration struct_decl =
         desugar_type_specifiers specs >>= fun (specs_qs, base_ty) ->
         let (isAtomic, tquals_qs) = translate_type_qualifiers tquals in
         if List.null sdecltors then
-          E.get_anonymous_struct_or_union base_ty >>= function
-            | Just membrs ->
-                (* STD §6.7.2.1#13 *)
-                (* this is an unammed anonymous structure or union *)
-                E.return membrs
-            | Nothing ->
-                (* STD §6.7.2.1#2 *)
-                E.constraint_violation (Loc.locOf base_ty) StructDeclarationLacksDeclaratorList
-          end
+          (* STD §6.7.2.1#13: "An unnamed member whose type specifier is a structure
+             specifier with no tag is called an anonymous structure; an unnamed member
+             whose type specifier is a union specifier with no tag is called an anonymous
+             union."
+             This is a property of the syntax of the member declaration (a typedef name
+             for a structure with no tag does not declare an anonymous structure). *)
+          let is_anonymous_struct_or_union =
+            match specs with
+              | [TSpec _ (TSpec_struct _ Nothing (Just _))] -> true
+              | [TSpec _ (TSpec_union  _ Nothing (Just _))] -> true
+              | _ -> false
+            end in
+          if not is_anonymous_struct_or_union then
+            (* STD §6.7.2.1#2 *)
+            E.constraint_violation (Loc.locOf base_ty)
+              StructDeclarationLacksDeclaratorList
+          else
+            E.get_struct_or_union_members base_ty >>= function
+              | Just (_, Just _) ->
+                  E.constraint_violation (Loc.locOf base_ty) StructMemberFlexibleArray
+              | _ ->
+                  (* the anonymous structure or union is an unnamed member (its members
+                     are considered to be members of the containing structure or union,
+                     see GenTyping.lookup_member_path) *)
+                  desugar_alignment_specifiers (Loc.locOf base_ty) base_ty align_specs
+                    >>= fun align_opt ->
+                  E.read_config >>= fun conf ->
+                  let ty = if isAtomic then wrap_atomic conf base_ty else base_ty in
+                  E.return
+                    [ ( Nothing
+                      , ( outer_attrs
+                        , align_opt
+                        , Ctype.combine_qualifiers tquals_qs specs_qs, ty ) ) ]
+            end
         else
           E.mapM (fun sdecltor ->
             desugar_struct_declarator (align_specs <> []) sdecltor >>= fun ((attrs, ident), mk_qs_ctype) ->
@@ -3153,7 +3260,7 @@ and desugar_struct_declaration struct_decl =
               >>= fun (qs, ty) ->
             desugar_alignment_specifiers (Loc.locOf ident) ty align_specs >>= fun align_opt ->
             E.read_config >>= fun conf ->
-            E.return (ident, (Annot.combine_attributes outer_attrs attrs, align_opt, qs, if isAtomic then wrap_atomic conf ty else ty))
+            E.return (Just ident, (Annot.combine_attributes outer_attrs attrs, align_opt, qs, if isAtomic then wrap_atomic conf ty else ty))
           ) sdecltors
     
     | Struct_assert sa_decl ->
@@ -3407,12 +3514,14 @@ and _UNUSED_static_thread_implicit_initializer tagDefs (Ctype.Ctype _ ty as cty)
     | Ctype.Struct tag_sym ->
         match Map.lookup tag_sym tagDefs with
           | Just (_, _, Ctype.StructDef xs Nothing) ->
-              let xs = Ctype.named_members_TODO xs in
               ConstantStruct tag_sym $
-                List.map (fun (ident, (_, _, _, ty)) ->
-                  (* we ignore the qualifiers, initialisers don't care about them *)
-                  (ident, _UNUSED_static_thread_implicit_initializer tagDefs ty)
-                ) xs
+                List.map (function
+                  | Ctype.Member_bitfield _ _ _ ->
+                      Utils.error "TODO(bit-fields): Cabs_to_ail.static_thread_implicit_initializer"
+                  | Ctype.Member_designated memb (_, _, _, ty) ->
+                      (* we ignore the qualifiers, initialisers don't care about them *)
+                      (memb, _UNUSED_static_thread_implicit_initializer tagDefs ty)
+                end) (Ctype.member_classes xs)
           | Just (_, _, Ctype.StructDef _ (Just _)) ->
               Utils.error "TODO: Cabs_to_ail.static_thread_implicit_initializer => flexible array member"
           | _ ->
@@ -3422,13 +3531,14 @@ and _UNUSED_static_thread_implicit_initializer tagDefs (Ctype.Ctype _ ty as cty)
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
           | Just (_, _, Ctype.UnionDef xs) ->
-              let xs = Ctype.named_members_TODO xs in
-              let (ident, (_, _, _, ty)) = match xs with
+              let (ident, ty) = match Ctype.member_classes xs with
                 | [] ->
-                    (* NOTE: I don't the parser can produce an empty Union_definition *)
+                    (* NOTE: I don't think the parser can produce an empty Union_definition *)
                     Utils.error "Cabs_to_ail.static_thread_implicit, Union, empty definition"
-                | z :: _ ->
-                    z
+                | Ctype.Member_bitfield _ _ _ :: _ ->
+                    Utils.error "TODO(bit-fields): Cabs_to_ail.static_thread_implicit_initializer"
+                | Ctype.Member_designated memb (_, _, _, ty) :: _ ->
+                    (memb, ty)
               end in
               (* we ignore the qualifiers, initialisers don't care about them *)
               ConstantUnion tag_sym ident (_UNUSED_static_thread_implicit_initializer tagDefs ty)
@@ -3484,7 +3594,7 @@ and pathFromDesigs_aux acc = function
               pathFromDesigs_aux (Elem_array n :: acc) xs
       end
   | Cabs.Desig_member memb_ident :: xs ->
-      pathFromDesigs_aux (Elem_member memb_ident :: acc) xs
+      pathFromDesigs_aux (Elem_member (Ctype.Member_named memb_ident) :: acc) xs
 end
 and pathFromDesigs desigs =
   pathFromDesigs_aux [] desigs
@@ -3624,17 +3734,24 @@ and foo_aux
                               E.get_tag_definitions >>= fun tagDefs ->
                               match Map.lookup tag_sym tagDefs with
                                 | Just (_, _, Ctype.StructDef membrs _) ->
-                                    let membrs = Ctype.named_members_TODO membrs in
                                     let (elems1, elems2) = List.splitAt (List.length membrs) elems in
                                     E.print_debugM 2 (fun () ->
                                       stringFromList (fun (a,b,_) ->
                                         stringFromInit_path a ^ ", " ^ stringFromInit_path b
                                       ) elems1
                                     ) >>= fun () ->
-                                    let acc' = List.foldl (fun acc ((path, _, _), (memb_ident, _)) ->
+                                    let acc' = List.foldl (fun acc ((path, _, _), membr) ->
                                       (path, AnnotatedExpression () []
-                                               (Loc.other "init with struct expr") (AilEmemberof d_e memb_ident)) :: acc
-                                    ) acc (List.zip elems1 membrs) in
+                                               (Loc.other "init with struct expr")
+                                               (match membr with
+                                                  | Ctype.Member_designated (Ctype.Member_named ident) _ ->
+                                                      AilEmemberof d_e ident
+                                                  | Ctype.Member_designated (Ctype.Member_anonymous n) _ ->
+                                                      AilEanonymous_memberof d_e n
+                                                  | Ctype.Member_bitfield _ _ _ ->
+                                                      Utils.error "TODO(bit-fields): Cabs_to_ail.foo_aux"
+                                                end)) :: acc
+                                    ) acc (List.zip elems1 (Ctype.member_classes membrs)) in
                                     foo_aux acc' elems2 unknown_array xs'
                                 | _ ->
                                     Utils.error "INTERNAL ERROR(foo_aux): Init_expr, is_struct"
@@ -3662,8 +3779,7 @@ and foo_aux
                                 elem_ty
                             | Ctype.Ctype _ (Ctype.Struct tag_sym) ->
                                 let (xs, _) = desug_get_structDefs tagDefs tag_sym in
-                                let (_, (_, _, _, first_memb_ty)) = List_extra.head xs in
-                                first_memb_ty
+                                (List_extra.head xs).Ctype.memb_ty
                             | _ ->
                                 ty
                           end in

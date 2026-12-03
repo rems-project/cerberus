@@ -26,6 +26,7 @@ val pp_basicType: basicType -> PPrint.document
 
 val pp_integer: Z.t -> PPrint.document
 
+val destruct_member_kind: member_kind -> Symbol.identifier option * alignment option * Z.t option
 val pp_tag_definition: union_tag * (Cerb_location.t * Annot.attributes * tag_definition) -> PPrint.document
 (*
 val pp_integerBaseType_raw: integerBaseType -> PPrint.document

@@ -26,10 +26,8 @@ let print_tags tags =
     P.parens (print_raw_symbol s) ^^ P.comma ^^^
     begin match tag with
       | Tags.StructDef xs ->
-        let xs = Ctype.named_members_TODO xs in
         !^"Tags.StructDef" ^^ print_list id (List.map print_id_pair xs)
       | Tags.UnionDef xs ->
-        let xs = Ctype.named_members_TODO xs in
         !^"Tags.UnionDef" ^^ print_list id (List.map print_id_pair xs)
     end
   in

@@ -9,7 +9,7 @@ import Core_typing Core_typing_effect Core_typing_aux
 module Caux = Core_aux
 
 type explodeM 'a =
-  State.stateM 'a (map Symbol.sym (list (Symbol.identifier * Symbol.sym)))
+  State.stateM 'a (map Symbol.sym (list (member_designator * Symbol.sym)))
 
 
 let insupported str =
@@ -19,7 +19,7 @@ let insupported str =
 val extract_ctype_pe:
   Ctype.tag_definitions ->
   typed_pexpr ->
-  maybe (either ctype (Symbol.sym * list (Symbol.identifier * (Annot.attributes * maybe alignment * qualifiers * ctype))))
+  maybe (either ctype (Symbol.sym * list (member_designator * (Annot.attributes * maybe alignment * qualifiers * ctype))))
 let extract_ctype_pe tagDefs (Pexpr _ _ pexpr_) =
   match pexpr_ with
     | PEval (Vctype (Ctype _ ty as cty)) ->
@@ -30,7 +30,12 @@ let extract_ctype_pe tagDefs (Pexpr _ _ pexpr_) =
               insupported "atomic union"
           | Struct tag_sym ->
               (* TODO(check) ignoring flexible array members *)
-              Right (tag_sym, fst (get_structDef tagDefs tag_sym))
+              Right (tag_sym, List.map (function
+                | Member_designated memb membr ->
+                    (memb, membr)
+                | Member_bitfield _ _ _ ->
+                    Utils.error "TODO(bit-fields): Core_unstruct"
+              end) (member_classes (fst (get_structDef tagDefs tag_sym))))
           | Union tag_sym ->
               (*let xs = get_unionDef tag_sym in*)
               insupported "(non atomic) union"
@@ -80,12 +85,12 @@ end
 
 
 type explode_env =
-  map Symbol.sym (list (Symbol.identifier * Symbol.sym))
+  map Symbol.sym (list (member_designator * Symbol.sym))
 
 
 
 (* If the given expression is a pointer to a struct, explode it to pointers to the members *)
-val explode_ptr_pexpr: explode_env -> typed_pexpr -> maybe (list (Symbol.identifier * typed_pexpr))
+val explode_ptr_pexpr: explode_env -> typed_pexpr -> maybe (list (member_designator * typed_pexpr))
 let explode_ptr_pexpr env (Pexpr annot bTy pexpr_) =
   match pexpr_ with
     | PEsym ptr_sym ->

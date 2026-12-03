@@ -75,7 +75,7 @@ let pp_trace_event = function
 
   | ME_eff_member_shift_ptrval (tag_sym, membr_ident, ptrval, res_ptrval) ->
     !^ "member_shift" ^^^ P.parens (pp_symbol tag_sym)
-                      ^^^ P.parens (Pp_symbol.pp_identifier membr_ident)
+                      ^^^ P.parens (!^ (Ctype.string_of_member_designator membr_ident))
                       ^^^ P.parens (pp_pointer_value ptrval)
                       ^^^ P.parens (pp_pointer_value res_ptrval)
 

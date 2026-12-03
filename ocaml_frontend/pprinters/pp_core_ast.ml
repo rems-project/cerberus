@@ -11,6 +11,7 @@ module P = PPrint
 let pp_symbol  a = !^ (ansi_format [Blue] (Pp_symbol.to_string_pretty a))
 
 let pp_ident id = Pp_symbol.pp_identifier id
+let pp_member memb = !^ (Ctype.string_of_member_designator memb)
 
 let pp_keyword w =
   !^ (ansi_format [Green] w)
@@ -183,14 +184,14 @@ let dtree_of_pexpr pexpr =
                 , List.map self (List.map snd xs) )
       | PEunion (tag_sym, memb_ident, pe) ->
           Dnode ( pp_ctor "PEunion" ^^^
-                        P.squotes ((pp_symbol tag_sym) ^^ P.colon ^^ (pp_ident memb_ident))
+                        P.squotes ((pp_symbol tag_sym) ^^ P.colon ^^ (pp_member memb_ident))
                 , [self pe] )
       | PEcfunction pe ->
           Dnode ( pp_ctor "PEcfunction"
                 , [self pe] )
       | PEmemberof (tag_sym, memb_ident, pe) ->
           Dnode ( pp_ctor "PEstruct" ^^^
-                        P.squotes ((pp_symbol tag_sym) ^^ P.colon ^^ (pp_ident memb_ident))
+                        P.squotes ((pp_symbol tag_sym) ^^ P.colon ^^ (pp_member memb_ident))
                 , [self pe] )
       | PEcall (nm, pes) ->
           Dnode (pp_ctor "PEcall" ^^^ pp_name nm,

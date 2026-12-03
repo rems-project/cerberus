@@ -65,7 +65,7 @@ type trace_event =
 
   | ME_eff_member_shift_ptrval of
       Symbol.sym
-       * Symbol.identifier
+       * Ctype.member_designator
        * pointer_value
        * pointer_value
 

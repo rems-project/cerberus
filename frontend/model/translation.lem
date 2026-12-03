@@ -4,7 +4,7 @@ import Utils
 import Config State Undefined Translation_effect Loc List_extra
 open import Translation_aux
 import AilSyntax AilSyntaxAux Ctype AilTypesAux
-import Ctype GenTypes
+import Ctype GenTypes GenTyping
 import Core Core_aux Core_typing Core_linking
 
 import Builtins Annot Decode
@@ -1772,7 +1772,7 @@ let translate_conditional loc ctx translate_expr usual_arithmetic_conversion
 
 (* The member designator of an offsetof() resolved against the type it applies to *)
 type offsetof_step 'a =
-  | Offsetof_member of Ctype.ctype * Symbol.identifier
+  | Offsetof_member of Ctype.ctype * Ctype.member_designator
       (* a member of the given structure or union type *)
   | Offsetof_index of Ctype.ctype * A.expression 'a
       (* an element of an array with the given element type *)
@@ -1787,42 +1787,26 @@ let rec resolve_offsetof_designator tagDefs (Ctype.Ctype _ cur_ty_) = function
   | [] ->
       Just []
   | A.Desig_member memb_ident :: path' ->
-      let aux memb_ty =
-        Maybe.map (fun steps ->
-          Offsetof_member (Ctype.Ctype [] cur_ty_) memb_ident :: steps
-        ) (resolve_offsetof_designator tagDefs memb_ty path') in
+      (* NOTE: the member may be a member of an anonymous structure or union member
+       * (STD §6.7.2.1#13): there is then one step for each anonymous member on the
+       * way (see GenTyping.lookup_member_path) *)
+      let aux tag_sym =
+        match GenTyping.lookup_member_path tagDefs tag_sym (Ctype.Member_named memb_ident) with
+          | Just memb_path ->
+              let (rev_steps, memb_ty) =
+                List.foldl (fun (acc, containing_ty) (memb, _, memb_ty) ->
+                  (Offsetof_member containing_ty memb :: acc, memb_ty)
+                ) ([], Ctype.Ctype [] cur_ty_) memb_path in
+              Maybe.map (fun steps -> List.reverse rev_steps ++ steps)
+                (resolve_offsetof_designator tagDefs memb_ty path')
+          | Nothing ->
+              Nothing
+        end in
       match cur_ty_ with
         | Ctype.Struct tag_sym ->
-            match Map.lookup tag_sym tagDefs with
-              | Just (_, _, Ctype.StructDef membrs flexible_opt) ->
-                  let membrs = Ctype.named_members_TODO membrs in
-                  match (List.lookup memb_ident membrs, flexible_opt) with
-                    | (Just (_, _, _, memb_ty), _) ->
-                        aux memb_ty
-                    | (Nothing, Just (Ctype.FlexibleArrayMember _ flex_ident _ flex_elem_ty)) ->
-                        if memb_ident = flex_ident then
-                          aux (Ctype.Ctype [] (Ctype.Array flex_elem_ty Nothing))
-                        else
-                          Nothing
-                    | (Nothing, Nothing) ->
-                        Nothing
-                  end
-              | _ ->
-                  Nothing
-            end
+            aux tag_sym
         | Ctype.Union tag_sym ->
-            match Map.lookup tag_sym tagDefs with
-              | Just (_, _, Ctype.UnionDef membrs) ->
-                  let membrs = Ctype.named_members_TODO membrs in
-                  match List.lookup memb_ident membrs with
-                    | Just (_, _, _, memb_ty) ->
-                        aux memb_ty
-                    | Nothing ->
-                        Nothing
-                  end
-              | _ ->
-                  Nothing
-            end
+            aux tag_sym
         | _ ->
             Nothing
       end
@@ -1916,6 +1900,102 @@ let rec translate_expression translate_block_opt is_used ctx variadic_env stdlib
       | Nothing ->
           E.return std_annots
     end >>= fun std_annots ->
+    let translate_memberof e ident =
+      (* STD §6.5.2.3 *)
+      let (tag_sym, oTy) = match ctype_of e with
+        | Ctype.Ctype _ (Ctype.Struct tag_sym) ->
+            (tag_sym, C.OTy_struct tag_sym)
+        | Ctype.Ctype _ (Ctype.Atomic (Ctype.Ctype _ (Ctype.Struct tag_sym))) ->
+            (tag_sym, C.OTy_struct tag_sym)
+        | Ctype.Ctype _ (Ctype.Union tag_sym) ->
+            (tag_sym, C.OTy_union tag_sym)
+        | Ctype.Ctype _ (Ctype.Atomic (Ctype.Ctype _ (Ctype.Union tag_sym))) ->
+            (tag_sym, C.OTy_union tag_sym)
+        | (*BISECT-IGNORE*) _ ->
+            illTypedAil loc "AilEmemberof"
+      end in
+      let bTy = if is_lvalue then C.BTy_object C.OTy_pointer else C.BTy_loaded oTy in
+      E.wrapped_fresh_symbol bTy >>= fun e_wrp  ->
+      self e                     >>= fun core_e ->
+      
+      if not is_lvalue then
+          E.wrapped_fresh_symbol (C.BTy_object oTy) >>= fun obj_wrp ->
+          E.return begin
+            Caux.mk_wseq_e e_wrp.E.sym_pat core_e begin
+              Caux.mk_pure_e begin
+                Caux.mk_case_pe e_wrp.E.sym_pe
+                  [ ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
+                    , Caux.mk_undef_pe loc (Undefined.UB_CERB004_unspecified Undefined.UB_unspec_rvalue_memberof) )
+                  ; ( Caux.mk_specified_pat obj_wrp.E.sym_pat
+                    , Caux.mk_memberof_pe tag_sym ident obj_wrp.E.sym_pe ) ]
+              end
+            end
+          end
+      else
+        E.return begin
+          C.Expr [Annot.Astd "§6.5.2.3#3, sentence 2"] (
+            C.Ewseq e_wrp.E.sym_pat core_e (
+begin if conf.Config.is_CHERI then
+              (Caux.mk_memop_e (Mem_common.PtrMemberShift tag_sym ident) [e_wrp.E.sym_pe])
+else
+              Caux.mk_pure_e (Caux.mk_member_shift_pe e_wrp.E.sym_pe tag_sym ident)
+end
+            )
+          )
+        end in
+    let translate_memberofptr e ident =
+      (* STD §6.5.2.3 *)
+      let (ref_ty, tag_sym) = match ctype_of e with
+        | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.Struct tag_sym) as ref_ty)) ->
+            (ref_ty, tag_sym)
+        | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.Atomic (Ctype.Ctype _ (Ctype.Struct tag_sym))) as ref_ty)) ->
+            (ref_ty, tag_sym)
+        | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.Union tag_sym) as ref_ty))  ->
+            (ref_ty, tag_sym)
+        | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.Atomic (Ctype.Ctype _ (Ctype.Union tag_sym))) as ref_ty)) ->
+            (ref_ty, tag_sym)
+        | (*BISECT-IGNORE*) _ -> illTypedAil loc "AilEmemberofptr"
+      end in
+      E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_pointer) >>= fun e_wrp    ->
+      E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun obj_wrp  ->
+      E.wrapped_fresh_symbol C.BTy_boolean                >>= fun test_wrp ->
+      E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun res_wrp  ->
+      self e                                              >>= fun core_e   ->
+      E.return begin
+        Caux.add_std "§6.5.2.3#4, sentence 2" begin
+          Caux.mk_wseq_e e_wrp.E.sym_pat core_e begin
+            Caux.mk_case_e e_wrp.E.sym_pe
+              [ ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
+                , Caux.mk_pure_e (Caux.mk_undef_pe loc (Undefined.UB_CERB004_unspecified Undefined.UB_unspec_memberofptr)) )
+              ; ( Caux.mk_specified_pat obj_wrp.E.sym_pat
+                , if conf.Config.strict_pointer_arith || conf.Config.is_CHERI then
+                    Caux.mk_wseq_e test_wrp.E.sym_pat
+                      (Caux.mk_memop_e Mem_common.PtrValidForDeref [Caux.mk_ail_ctype_pe ref_ty; obj_wrp.E.sym_pe])
+                  begin if conf.Config.is_CHERI then
+                    Caux.mk_if_e test_wrp.E.sym_pe
+                      begin
+                        Caux.mk_wseq_e res_wrp.E.sym_pat
+                          (Caux.mk_memop_e (Mem_common.PtrMemberShift tag_sym ident) [obj_wrp.E.sym_pe])
+                          (Caux.mk_pure_e res_wrp.E.sym_pe)
+                      end
+                      (* TODO: make a new UB for this particular case *)
+                      (Caux.mk_pure_e (Caux.mk_std_undef_pe loc "§6.5.3.3#4, sentence 4" Undefined.UB043_indirection_invalid_value))
+                      
+                  else
+                      begin
+                        Caux.mk_pure_e begin
+                          Caux.mk_if_pe test_wrp.E.sym_pe
+                            (Caux.mk_member_shift_pe obj_wrp.E.sym_pe tag_sym ident)
+                            (Caux.mk_std_undef_pe loc "§6.5.2.3#4, sentence 4" Undefined.UB043_indirection_invalid_value)
+                        end
+                      end
+                  end
+                  else
+                    (* NON-ISO: allowing member_shift on "invalid pointer values" *)
+                    Caux.mk_pure_e (Caux.mk_member_shift_pe obj_wrp.E.sym_pe tag_sym ident) ) ]
+          end
+        end
+      end in
     (comb (comb (Caux.add_loc loc) Caux.add_expr)
           (if is_lvalue then (fun z -> z) else Caux.maybe_annotate_integer_type result_ty)) <$>
       match expr with
@@ -3198,22 +3278,30 @@ end
       | A.AilEstruct tag_sym ident_e_opts ->
           let ident_tys = match Map.lookup tag_sym tagDefs with
             | Just (_, _, Cty.StructDef z _) ->
-                let z = Ctype.named_members_TODO z in
                 z
             | (*BISECT-IGNORE*) _ ->
                 illTypedAil loc "AilEstruct"
           end in
+          let member_type memb =
+            match Ctype.lookup_member_class memb ident_tys with
+              | Just (Ctype.Member_designated _ (_, _, _, memb_ty)) ->
+                  memb_ty
+              | Just (Ctype.Member_bitfield _ _ _) ->
+                  Utils.error "TODO(bit-fields): Translation.translate_expression, AilEstruct"
+              | (*BISECT-IGNORE*) Nothing ->
+                  illTypedAil loc "AilEstruct: invalid member"
+            end in
           E.foldlM (fun (acc, (pat_acc, core_e_acc)) (ident, e_opt) ->
             match e_opt with
               | Just e ->
-                  let (_, _, _, memb_ty) = Utils.fromJust "Translation.translate_expression, AilEstruct 2" (List.lookup ident ident_tys) in
+                  let memb_ty = member_type ident in
                   translate_assignment_conversion self stdlib memb_ty e >>= fun (conv_oTy, core_e, mk_conv_pe) ->
                   E.wrapped_fresh_symbol (C.BTy_loaded conv_oTy)       >>= fun e_wrp                          ->
                   E.return
                     ( (ident, mk_conv_pe e_wrp.E.sym_pe) :: acc
                     , (e_wrp.E.sym_pat :: pat_acc, core_e :: core_e_acc) )
               | Nothing ->
-                  let (_, _, _, ty) = Utils.fromJust "Translation.translate_expression, AilEstruct 3" (List.lookup ident ident_tys) in
+                  let ty = member_type ident in
                   E.return
                     ( (ident, Caux.mk_unspecified_pe ty) :: acc
                     , (pat_acc, core_e_acc) )
@@ -3242,11 +3330,12 @@ end
             | (*BISECT-IGNORE*) Just (_, _, Cty.StructDef _ _) ->
                 illTypedAil loc "AilEunion: found a struct definition"
             | Just (_, _, Cty.UnionDef ident_tys) ->
-                let ident_tys = Ctype.named_members_TODO ident_tys in
-                match List.lookup memb_ident ident_tys with
+                match Ctype.lookup_member_class memb_ident ident_tys with
                   | (*BISECT-IGNORE*) Nothing ->
                       illTypedAil loc "AilEunion: couldn't find a union definition"
-                  | Just (_, _, _, memb_ty) ->
+                  | Just (Ctype.Member_bitfield _ _ _) ->
+                      Utils.error "TODO(bit-fields): Translation.translate_expression, AilEunion"
+                  | Just (Ctype.Member_designated _ (_, _, _, memb_ty)) ->
                       match e_opt with
                         | Just e ->
                             translate_assignment_conversion self stdlib memb_ty e >>= fun (conv_oTy, core_e, mk_conv_pe) ->
@@ -3281,102 +3370,14 @@ end
           end
       
       | A.AilEmemberof e ident ->
-          (* STD §6.5.2.3 *)
-          let (tag_sym, oTy) = match ctype_of e with
-            | Ctype.Ctype _ (Ctype.Struct tag_sym) ->
-                (tag_sym, C.OTy_struct tag_sym)
-            | Ctype.Ctype _ (Ctype.Atomic (Ctype.Ctype _ (Ctype.Struct tag_sym))) ->
-                (tag_sym, C.OTy_struct tag_sym)
-            | Ctype.Ctype _ (Ctype.Union tag_sym) ->
-                (tag_sym, C.OTy_union tag_sym)
-            | Ctype.Ctype _ (Ctype.Atomic (Ctype.Ctype _ (Ctype.Union tag_sym))) ->
-                (tag_sym, C.OTy_union tag_sym)
-            | (*BISECT-IGNORE*) _ ->
-                illTypedAil loc "AilEmemberof"
-          end in
-          let bTy = if is_lvalue then C.BTy_object C.OTy_pointer else C.BTy_loaded oTy in
-          E.wrapped_fresh_symbol bTy >>= fun e_wrp  ->
-          self e                     >>= fun core_e ->
-          
-          if not is_lvalue then
-             E.wrapped_fresh_symbol (C.BTy_object oTy) >>= fun obj_wrp ->
-             E.return begin
-               Caux.mk_wseq_e e_wrp.E.sym_pat core_e begin
-                 Caux.mk_pure_e begin
-                   Caux.mk_case_pe e_wrp.E.sym_pe
-                     [ ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
-                       , Caux.mk_undef_pe loc (Undefined.UB_CERB004_unspecified Undefined.UB_unspec_rvalue_memberof) )
-                     ; ( Caux.mk_specified_pat obj_wrp.E.sym_pat
-                       , Caux.mk_memberof_pe tag_sym ident obj_wrp.E.sym_pe ) ]
-                 end
-               end
-             end
-          else
-            E.return begin
-              C.Expr [Annot.Astd "§6.5.2.3#3, sentence 2"] (
-                C.Ewseq e_wrp.E.sym_pat core_e (
-begin if conf.Config.is_CHERI then
-                  (Caux.mk_memop_e (Mem_common.PtrMemberShift tag_sym ident) [e_wrp.E.sym_pe])
-else
-                  Caux.mk_pure_e (Caux.mk_member_shift_pe e_wrp.E.sym_pe tag_sym ident)
-end
-                )
-              )
-            end
+          translate_memberof e (Ctype.Member_named ident)
+      | A.AilEanonymous_memberof e n ->
+          translate_memberof e (Ctype.Member_anonymous n)
       
       | A.AilEmemberofptr e ident ->
-          (* STD §6.5.2.3 *)
-          let (ref_ty, tag_sym) = match ctype_of e with
-            | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.Struct tag_sym) as ref_ty)) ->
-                (ref_ty, tag_sym)
-            | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.Atomic (Ctype.Ctype _ (Ctype.Struct tag_sym))) as ref_ty)) ->
-                (ref_ty, tag_sym)
-            | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.Union tag_sym) as ref_ty))  ->
-                (ref_ty, tag_sym)
-            | Ctype.Ctype _ (Ctype.Pointer _ (Ctype.Ctype _ (Ctype.Atomic (Ctype.Ctype _ (Ctype.Union tag_sym))) as ref_ty)) ->
-                (ref_ty, tag_sym)
-            | (*BISECT-IGNORE*) _ -> illTypedAil loc "AilEmemberofptr"
-          end in
-          E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_pointer) >>= fun e_wrp    ->
-          E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun obj_wrp  ->
-          E.wrapped_fresh_symbol C.BTy_boolean                >>= fun test_wrp ->
-          E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun res_wrp  ->
-          self e                                              >>= fun core_e   ->
-          E.return begin
-            Caux.add_std "§6.5.2.3#4, sentence 2" begin
-              Caux.mk_wseq_e e_wrp.E.sym_pat core_e begin
-                Caux.mk_case_e e_wrp.E.sym_pe
-                  [ ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
-                    , Caux.mk_pure_e (Caux.mk_undef_pe loc (Undefined.UB_CERB004_unspecified Undefined.UB_unspec_memberofptr)) )
-                  ; ( Caux.mk_specified_pat obj_wrp.E.sym_pat
-                    , if conf.Config.strict_pointer_arith || conf.Config.is_CHERI then
-                        Caux.mk_wseq_e test_wrp.E.sym_pat
-                          (Caux.mk_memop_e Mem_common.PtrValidForDeref [Caux.mk_ail_ctype_pe ref_ty; obj_wrp.E.sym_pe])
-                      begin if conf.Config.is_CHERI then
-                        Caux.mk_if_e test_wrp.E.sym_pe
-                          begin
-                            Caux.mk_wseq_e res_wrp.E.sym_pat
-                              (Caux.mk_memop_e (Mem_common.PtrMemberShift tag_sym ident) [obj_wrp.E.sym_pe])
-                              (Caux.mk_pure_e res_wrp.E.sym_pe)
-                          end
-                          (* TODO: make a new UB for this particular case *)
-                          (Caux.mk_pure_e (Caux.mk_std_undef_pe loc "§6.5.3.3#4, sentence 4" Undefined.UB043_indirection_invalid_value))
-                          
-                      else
-                          begin
-                            Caux.mk_pure_e begin
-                              Caux.mk_if_pe test_wrp.E.sym_pe
-                                (Caux.mk_member_shift_pe obj_wrp.E.sym_pe tag_sym ident)
-                                (Caux.mk_std_undef_pe loc "§6.5.2.3#4, sentence 4" Undefined.UB043_indirection_invalid_value)
-                            end
-                          end
-                      end
-                      else
-                        (* NON-ISO: allowing member_shift on "invalid pointer values" *)
-                        Caux.mk_pure_e (Caux.mk_member_shift_pe obj_wrp.E.sym_pe tag_sym ident) ) ]
-              end
-            end
-          end
+          translate_memberofptr e (Ctype.Member_named ident)
+      | A.AilEanonymous_memberofptr e n ->
+          translate_memberofptr e (Ctype.Member_anonymous n)
       
       | A.AilEconst cst ->
           E.return (Caux.mk_pure_e (translate_constant impl cst))

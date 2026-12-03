@@ -97,7 +97,13 @@ let rec ctype_to_bmcz3sort (Ctype (_, ty) as cty)
   | Struct sym ->
       begin match Pmap.lookup sym file.tagDefs with
       | Some (_, _, StructDef (memlist, _)) ->
-          let memlist = Ctype.named_members_TODO memlist in
+          let memlist =
+            List.map (function
+              | Ctype.Member_designated (memb, membr) ->
+                  (memb, membr)
+              | Ctype.Member_bitfield _ ->
+                  Cerb_diagnostic.internal_error "TODO(bit-fields): Bmc_common.ctype_to_bmcz3sort"
+            ) (Ctype.member_classes memlist) in
           CaseSortList (List.map (fun (_, (_, _, _, ty)) -> ctype_to_bmcz3sort ty file)
                                  memlist)
       | _ -> assert false
@@ -111,7 +117,6 @@ and
 struct_to_sort (sym, memlist_def) file  =
   match memlist_def with
   | StructDef  memlist ->
-    let memlist = Ctype.named_members_TODO memlist in
     let sortlist =
         List.map (fun (_, mem_ty) -> ctype_to_z3_sort mem_ty file) memlist in
       (* TODO: Does Z3 allow tuples to contain tuples? *)

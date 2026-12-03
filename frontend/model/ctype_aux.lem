@@ -14,12 +14,10 @@ let get_membersDefs tagDefs tag_sym =
 val get_structDef:
   Ctype.tag_definitions ->
   Symbol.sym ->
-  list (Symbol.identifier * (Annot.attributes * maybe alignment * qualifiers * ctype)) *
-    maybe Ctype.flexible_array_member
+  list Ctype.struct_union_member * maybe Ctype.flexible_array_member
 let get_structDef tagDefs tag_sym =
   match Map.lookup tag_sym tagDefs with
     | Just (_, _, StructDef xs flexible_opt) ->
-        let xs = named_members_TODO xs in
         (xs, flexible_opt)
     | Just _ ->
         Utils.error (
@@ -36,8 +34,7 @@ let get_structDef tagDefs tag_sym =
 val get_unionDef:
   Ctype.tag_definitions ->
   Symbol.sym ->
-  (Symbol.identifier * (Annot.attributes * maybe alignment * qualifiers * ctype)) *
-    list (Symbol.identifier * (Annot.attributes * maybe alignment * qualifiers * ctype))
+  Ctype.struct_union_member * list Ctype.struct_union_member
 let get_unionDef tagDefs tag_sym =
   match Map.lookup tag_sym tagDefs with
     | Just (_, _, UnionDef []) ->
@@ -46,7 +43,7 @@ let get_unionDef tagDefs tag_sym =
           "): found an empty union definition"
         )
     | Just (_, _, UnionDef (x::xs)) ->
-        (named_member_TODO x, named_members_TODO xs)
+        (x, xs)
     | Just _ ->
         Utils.error (
           "Core_type.aux.get_unionDef (" ^ show tag_sym ^
@@ -60,14 +57,14 @@ let get_unionDef tagDefs tag_sym =
   end
 
 
-let is_memberof tagDefs tag_sym membr_ident =
-  let is_found xs = isJust (List.lookup membr_ident xs) in
+let is_memberof tagDefs tag_sym memb =
+  let is_found xs = isJust (lookup_member memb xs) in
   match Map.lookup tag_sym tagDefs with
   | Nothing -> false
-  | Just (_, _, StructDef xs Nothing) -> is_found (named_members_TODO xs)
+  | Just (_, _, StructDef xs Nothing) -> is_found xs
   | Just (_, _, StructDef xs (Just (FlexibleArrayMember _ flex_ident _ _))) ->
-      is_found (named_members_TODO xs) || membr_ident = flex_ident
-  | Just (_, _, UnionDef xs) -> is_found (named_members_TODO xs)
+      is_found xs || memb = Member_named flex_ident
+  | Just (_, _, UnionDef xs) -> is_found xs
   end
 
 
@@ -124,14 +121,18 @@ let rec are_compatible_aux impl ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1)
               | (Nothing, Just _) ->
                   true
               | (Just (_, _, StructDef xs1 flexible_opt1), Just (_, _, StructDef xs2 flexible_opt2)) ->
-                  let xs1 = named_members_TODO xs1 in
-                  let xs2 = named_members_TODO xs2 in
                   if List.length xs1 <> List.length xs2 then
                     false
                   else
-                    List.all (fun ((ident1, (_, _(*TODO alignment*), qs1, ty1)), (ident2, (_, _(*TODO alignment*), qs2, ty2))) ->
-                      ident1 = ident2 && are_compatible_aux (qs1, ty1) (qs2, ty2)
-                    ) (List.zip xs1 xs2) &&
+                    List.all (function
+                      | (Member_designated memb1 (_, _(*TODO alignment*), qs1, ty1), Member_designated memb2 (_, _(*TODO alignment*), qs2, ty2)) ->
+                          memb1 = memb2 && are_compatible_aux (qs1, ty1) (qs2, ty2)
+                      | (Member_bitfield _ _ _, _) ->
+                          (* STD §6.2.7#1: "corresponding bit-fields shall have the same widths" *)
+                          Utils.error "TODO(bit-fields): Ctype_aux.are_compatible_aux"
+                      | (_, Member_bitfield _ _ _) ->
+                          Utils.error "TODO(bit-fields): Ctype_aux.are_compatible_aux"
+                    end) (List.zip (member_classes xs1) (member_classes xs2)) &&
                     match (flexible_opt1, flexible_opt2) with
                       | (Nothing, Nothing) ->
                           true
@@ -168,14 +169,18 @@ let rec are_compatible_aux impl ((tagDefs1, tagDefs2) as env) (qs1, Ctype _ ty1)
               | (Nothing, Just _) ->
                   true
               | (Just (_, _, UnionDef xs1), Just (_, _, UnionDef xs2)) ->
-                  let xs1 = named_members_TODO xs1 in
-                  let xs2 = named_members_TODO xs2 in
                   if List.length xs1 <> List.length xs2 then
                     false
                   else
-                    List.all (fun ((ident1, (_, _(*TODO alignment*), qs1, ty1)), (ident2, (_, _(*TODO alignment*), qs2, ty2))) ->
-                      ident1 = ident2 && are_compatible_aux (qs1, ty1) (qs2, ty2)
-                    ) (List.zip xs1 xs2)
+                    List.all (function
+                      | (Member_designated memb1 (_, _(*TODO alignment*), qs1, ty1), Member_designated memb2 (_, _(*TODO alignment*), qs2, ty2)) ->
+                          memb1 = memb2 && are_compatible_aux (qs1, ty1) (qs2, ty2)
+                      | (Member_bitfield _ _ _, _) ->
+                          (* STD §6.2.7#1: "corresponding bit-fields shall have the same widths" *)
+                          Utils.error "TODO(bit-fields): Ctype_aux.are_compatible_aux"
+                      | (_, Member_bitfield _ _ _) ->
+                          Utils.error "TODO(bit-fields): Ctype_aux.are_compatible_aux"
+                    end) (List.zip (member_classes xs1) (member_classes xs2))
               | _ ->
                   Utils.error "Ctype_aux.are_compatible_aux: failed to lookup a union definition"
             end

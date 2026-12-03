@@ -170,6 +170,11 @@ let pp_symbol a = pp_ansi_format [Blue] (fun () -> !^ (Pp_symbol.to_string_prett
 (* NOTE: Used to distinguish struct/unions globally *)
 let pp_raw_symbol a = pp_ansi_format [Blue] (fun () -> !^ (Pp_symbol.to_string_pretty a))
 let pp_type n = pp_ansi_format [Cyan] (fun () -> !^ n)
+(* a member of a struct/union (see member_designator in the Core parser) *)
+let pp_member = function
+  | Ctype.Member_named (Symbol.Identifier (_, str)) -> !^ str
+  | Ctype.Member_anonymous n -> P.brackets (!^ (string_of_int n))
+
 let pp_impl i = P.angles (pp_ansi_format [Yellow] (fun () -> !^ (Implementation.string_of_implementation_constant i)))
 
 
@@ -286,14 +291,14 @@ let rec pp_object_value = function
   | OVstruct (tag_sym, xs) ->
       P.parens (pp_datactor "struct" ^^^ pp_raw_symbol tag_sym) ^^
       P.braces (
-        comma_list (fun (Symbol.Identifier (_, ident), _, mval) ->
-          P.dot ^^ !^ ident ^^ P.equals ^^^ Impl_mem.pp_mem_value mval
+        comma_list (fun (memb, _, mval) ->
+          P.dot ^^ pp_member memb ^^ P.equals ^^^ Impl_mem.pp_mem_value mval
         ) xs
       )
-  | OVunion (tag_sym, Symbol.Identifier (_, ident), mval) ->
+  | OVunion (tag_sym, memb, mval) ->
       P.parens (pp_datactor "union" ^^^ pp_raw_symbol tag_sym) ^^
       P.braces (
-        P.dot ^^ !^ ident ^^ P.equals ^^^ Impl_mem.pp_mem_value mval
+        P.dot ^^ pp_member memb ^^ P.equals ^^^ Impl_mem.pp_mem_value mval
       )
 
 and pp_loaded_value = function
@@ -338,9 +343,9 @@ let pp_ctor = function
       pp_datactor "Ivsizeof"
   | Civalignof ->
       pp_datactor "Ivalignof"
-  | Civoffsetof (ty, Symbol.Identifier (_, memb_ident)) ->
+  | Civoffsetof (ty, memb) ->
       (* same syntax for the member as member_shift() *)
-      pp_datactor "Ivoffsetof" ^^ P.parens (pp_ctype ty ^^ P.comma ^^^ P.dot ^^ !^ memb_ident)
+      pp_datactor "Ivoffsetof" ^^ P.parens (pp_ctype ty ^^ P.comma ^^^ P.dot ^^ pp_member memb)
   | CivCOMPL ->
       pp_datactor "IvCOMPL"
   | CivAND ->
@@ -489,9 +494,9 @@ let pp_pexpr pe =
           pp_keyword "array_shift" ^^ P.parens (
             pp pe1 ^^ P.comma ^^^ pp_ctype ty ^^ P.comma ^^^ pp pe2
           )
-      | PEmember_shift (pe, tag_sym, (Symbol.Identifier (_, memb_ident))) ->
+      | PEmember_shift (pe, tag_sym, memb) ->
           pp_keyword "member_shift" ^^ P.parens (
-            pp pe ^^ P.comma ^^^ pp_raw_symbol tag_sym ^^ P.comma ^^^ P.dot ^^ !^ memb_ident
+            pp pe ^^ P.comma ^^^ pp_raw_symbol tag_sym ^^ P.comma ^^^ P.dot ^^ pp_member memb
           )
       | PEmemop (pure_memop, pes) ->
           pp_keyword "memop" ^^ P.parens (Pp_mem.pp_pure_memop pure_memop ^^ P.comma ^^^ comma_list pp pes)
@@ -506,19 +511,19 @@ let pp_pexpr pe =
       | PEstruct (tag_sym, xs) ->
           P.parens (pp_datactor "struct" ^^^ pp_raw_symbol tag_sym) ^^
           P.braces (
-            comma_list (fun (Symbol.Identifier (_, ident), pe) ->
-              P.dot ^^ !^ ident ^^ P.equals ^^^ pp pe
+            comma_list (fun (memb, pe) ->
+              P.dot ^^ pp_member memb ^^ P.equals ^^^ pp pe
             ) xs
           )
-      | PEunion (tag_sym, Symbol.Identifier (_, ident), pe) ->
+      | PEunion (tag_sym, memb, pe) ->
           P.parens (pp_datactor "union" ^^^ pp_raw_symbol tag_sym) ^^
           P.braces (
-            P.dot ^^ !^ ident ^^ P.equals ^^^ pp pe
+            P.dot ^^ pp_member memb ^^ P.equals ^^^ pp pe
           )
       | PEmemberof (tag_sym, memb_ident, pe) ->
           pp_keyword "memberof" ^^ P.parens (
             pp_symbol tag_sym ^^ P.comma ^^^
-            Pp_symbol.pp_identifier memb_ident ^^ P.comma ^^^
+            pp_member memb_ident ^^ P.comma ^^^
             pp pe
           )
       | PEcfunction pe ->

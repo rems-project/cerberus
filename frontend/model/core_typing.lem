@@ -519,13 +519,14 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
           | (_, _, Cty.UnionDef _) ->
               E.fail loc (InvalidTag tag_sym)
           | (_, _, Cty.StructDef xs _) ->
-              let xs = Ctype.named_members_TODO xs in
               E.mapM (fun (ident, pe) ->
-                match List.lookup ident xs with
+                match Ctype.lookup_member_class ident xs with
                   | Nothing ->
                       (* TODO(check) ignoring the potential flexible array member, because it shouldn't be visible in a struct as value *)
                       E.fail loc (InvalidMember tag_sym ident)
-                  | Just (_, _, _, ty) ->
+                  | Just (Ctype.Member_bitfield _ _ _) ->
+                      Utils.error "TODO(bit-fields): Core_typing, member of a struct or union value"
+                  | Just (Ctype.Member_designated _ (_, _, _, ty)) ->
                       match core_object_type_of_ctype ty with
                         | Nothing ->
                             E.fail loc (CoreTyping_TODO ("in PEstruct, failed to convert '" ^
@@ -546,11 +547,12 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
           | (_, _, Cty.StructDef _ _) ->
               E.fail loc (InvalidTag tag_sym)
           | (_, _, Cty.UnionDef xs) ->
-              let xs = Ctype.named_members_TODO xs in
-              match List.lookup ident xs with
+              match Ctype.lookup_member_class ident xs with
                 | Nothing ->
                     E.fail loc (InvalidMember tag_sym ident)
-                | Just (_, _, _, ty) ->
+                | Just (Ctype.Member_bitfield _ _ _) ->
+                    Utils.error "TODO(bit-fields): Core_typing, member of a struct or union value"
+                | Just (Ctype.Member_designated _ (_, _, _, ty)) ->
                     match core_object_type_of_ctype ty with
                       | Nothing ->
                           E.fail loc (CoreTyping_TODO ("in PEunion, failed to convert '" ^
@@ -569,18 +571,18 @@ let rec infer_pexpr tagDefs env ((Pexpr annot _ pexpr_ as pexpr) : generic_pexpr
     | PEmemberof tag_sym memb_ident pe ->
         let (oty_ctor, xs) = match Utils.fromJust "Core_typing.infer_pexpr, PEmemberof" (Map.lookup tag_sym tagDefs) with
           | (_, _, Cty.StructDef xs Nothing) ->
-              let xs = Ctype.named_members_TODO xs in
               (OTy_struct, xs)
           | (_, _, Cty.StructDef xs (Just _)) ->
                 Utils.error "TODO: Core_typing, PEmemberof => struct with flexible array member"
           | (_, _, Cty.UnionDef xs) ->
-              let xs = Ctype.named_members_TODO xs in
               (OTy_union, xs)
         end in
-        match List.lookup memb_ident xs with
+        match Ctype.lookup_member_class memb_ident xs with
           | Nothing ->
               E.fail loc (InvalidMember tag_sym memb_ident)
-          | Just (_, _, _, ty) ->
+          | Just (Ctype.Member_bitfield _ _ _) ->
+              Utils.error "TODO(bit-fields): Core_typing, member of a struct or union value"
+          | Just (Ctype.Member_designated _ (_, _, _, ty)) ->
               match core_object_type_of_ctype ty with
                 | Nothing ->
                     E.fail loc (CoreTyping_TODO ("in PEmemberof, failed to convert '" ^
@@ -922,13 +924,14 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
           | (_, _, Cty.UnionDef _) ->
               E.fail loc (InvalidTag tag_sym)
           | (_, _, Cty.StructDef xs flexible_opt) ->
-              let xs = Ctype.named_members_TODO xs in
               E.mapM (fun (ident, pe) ->
-                match List.lookup ident xs with
+                match Ctype.lookup_member_class ident xs with
                   | Nothing ->
                       (* TODO(check) we ignore the potential flexible array member, because they should not exist in structs as value *)
                       E.fail loc (InvalidMember tag_sym ident)
-                  | Just (_, _, _, ty) ->
+                  | Just (Ctype.Member_bitfield _ _ _) ->
+                      Utils.error "TODO(bit-fields): Core_typing, member of a struct or union value"
+                  | Just (Ctype.Member_designated _ (_, _, _, ty)) ->
                       match core_object_type_of_ctype ty with
                         | Nothing ->
                             E.fail loc (CoreTyping_TODO ("in PEstruct, failed to convert '" ^
@@ -947,11 +950,12 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
           | (_, _, Cty.StructDef _ _) ->
               E.fail loc (InvalidTag tag_sym)
           | (_, _, Cty.UnionDef xs) ->
-              let xs = Ctype.named_members_TODO xs in
-              match List.lookup ident xs with
+              match Ctype.lookup_member_class ident xs with
                 | Nothing ->
                     E.fail loc (InvalidMember tag_sym ident)
-                | Just (_, _, _, ty) ->
+                | Just (Ctype.Member_bitfield _ _ _) ->
+                    Utils.error "TODO(bit-fields): Core_typing, member of a struct or union value"
+                | Just (Ctype.Member_designated _ (_, _, _, ty)) ->
                     match core_object_type_of_ctype ty with
                       | Nothing ->
                           E.fail loc (CoreTyping_TODO ("in PEunion, failed to convert '" ^
@@ -968,18 +972,18 @@ and typecheck_pexpr tagDefs (env: typing_env) (bTy: core_base_type) (Pexpr annot
     | PEmemberof tag_sym memb_ident pe ->
         let (oty_ctor, xs) = match Utils.fromJust "Core_typing.typecheck_pexpr, PEmemberof" (Map.lookup tag_sym tagDefs) with
           | (_, _, Cty.StructDef xs Nothing) ->
-              let xs = Ctype.named_members_TODO xs in
               (OTy_struct, xs)
           | (_, _, Cty.StructDef xs (Just _)) ->
               Utils.error "TODO: Core_typing, PEmemberof => struct with flexible array member"
           | (_, _, Cty.UnionDef xs) ->
-              let xs = Ctype.named_members_TODO xs in
               (OTy_union, xs)
         end in
-        match List.lookup memb_ident xs with
+        match Ctype.lookup_member_class memb_ident xs with
           | Nothing ->
               E.fail loc (InvalidMember tag_sym memb_ident)
-          | Just (_, _, _, ty) ->
+          | Just (Ctype.Member_bitfield _ _ _) ->
+              Utils.error "TODO(bit-fields): Core_typing, member of a struct or union value"
+          | Just (Ctype.Member_designated _ (_, _, _, ty)) ->
               match core_object_type_of_ctype ty with
                 | Nothing ->
                     E.fail loc (CoreTyping_TODO ("in PEmemberof, failed to convert '" ^

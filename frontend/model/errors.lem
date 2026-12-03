@@ -50,7 +50,7 @@ type core_typing_cause =
   (* NOTE: I cannot fire these errors *)
   | HeterogenousList of core_base_type (* expected *) * core_base_type (* found *)
   | InvalidTag of Symbol.sym
-  | InvalidMember of Symbol.sym * Symbol.identifier
+  | InvalidMember of Symbol.sym * Ctype.member_designator
 
 type core_linking_cause =
   | DuplicateExternalName of Symbol.identifier
@@ -62,7 +62,7 @@ type core_run_cause =
   | Illformed_program of string
   | Invalid_struct_tag of Symbol.sym
   | Invalid_union_tag of Symbol.sym
-  | Invalid_member of Symbol.sym * Symbol.identifier
+  | Invalid_member of Symbol.sym * Ctype.member_designator
     (* used to signal a bug in the dynamics implementation *)
   | Internal_error_core_run of string
   | Unknown_impl

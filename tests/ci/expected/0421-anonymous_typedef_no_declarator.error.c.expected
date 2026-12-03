@@ -1,0 +1,6 @@
+ci/0421-anonymous_typedef_no_declarator.error.c:3:12: error: constraint violation: non-anonymous struct/union must contain a declarator list
+struct s { T; int b; };
+           ^
+§6.7.2.1#2: 
+2   A struct-declaration that does not declare an anonymous structure or anonymous union
+    shall contain a struct-declarator-list.

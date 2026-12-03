@@ -307,7 +307,7 @@ val mk_alignof_pe: pexpr -> pexpr
 let mk_alignof_pe pe =
   Pexpr [] () (PEctor Civalignof [pe])
 
-val mk_offsetof_pe: Ctype.ctype -> Symbol.identifier -> pexpr
+val mk_offsetof_pe: Ctype.ctype -> Ctype.member_designator -> pexpr
 let mk_offsetof_pe ty memb_ident =
   Pexpr [] () (PEctor (Civoffsetof ty memb_ident) [])
 
@@ -360,7 +360,7 @@ val mk_array_shift: pexpr -> ctype -> pexpr -> pexpr
 let mk_array_shift pe1 ty pe2 =
   Pexpr [] () (PEarray_shift pe1 ty pe2)
 
-val mk_member_shift_pe: pexpr -> Symbol.sym -> Symbol.identifier -> pexpr
+val mk_member_shift_pe: pexpr -> Symbol.sym -> Ctype.member_designator -> pexpr
 let mk_member_shift_pe pe1 tag_sym member_ident =
   Pexpr [] () (PEmember_shift pe1 tag_sym member_ident)
 
@@ -380,15 +380,15 @@ val mk_neg_pe: integerType -> pexpr -> pexpr
 let mk_neg_pe ity pe =
   Pexpr [] () (PEop OpSub (annotate_integer_type_pexpr ity (mk_integer_pe 0)) pe)
 
-val mk_struct_pe: Symbol.sym -> list (Symbol.identifier * pexpr) -> pexpr
+val mk_struct_pe: Symbol.sym -> list (Ctype.member_designator * pexpr) -> pexpr
 let mk_struct_pe tag_sym xs =
   Pexpr [] () (PEstruct tag_sym xs)
 
-val mk_union_pe: Symbol.sym -> Symbol.identifier -> pexpr -> pexpr
+val mk_union_pe: Symbol.sym -> Ctype.member_designator -> pexpr -> pexpr
 let mk_union_pe tag_sym memb_ident pe =
   Pexpr [] () (PEunion tag_sym memb_ident pe)
 
-val mk_memberof_pe: Symbol.sym -> Symbol.identifier -> pexpr -> pexpr
+val mk_memberof_pe: Symbol.sym -> Ctype.member_designator -> pexpr -> pexpr
 let mk_memberof_pe tag_sym memb_ident pe =
   Pexpr [] () (PEmemberof tag_sym memb_ident pe)
 

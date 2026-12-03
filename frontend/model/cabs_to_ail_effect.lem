@@ -220,10 +220,6 @@ type switch_info = <|
   promoted_ty: Ctype.ctype; (* the promoted type of the controlling expression *)
 |>
 
-type tag_desug_data = <|
-  tag_is_anonymous: bool;
-|>
-
 type state = <|
   (* Counter used to generate fresh cabs label names (see the desugaring of do-while statements) *)
   aux_supply: nat;
@@ -239,7 +235,6 @@ type state = <|
 *)
   
   tag_definitions: Ctype.tag_definitions;
-  tag_desug_data: map Symbol.sym tag_desug_data;
   enum_types: map Symbol.sym Ctype.integerType;
   (* the implementation where enum_types is update whenever an
    * enumerated type is registered *)
@@ -578,7 +573,6 @@ let initial_state conf impl core_eval_stuff cn_eval_stuff = <|
     registered_identifiers=      Scope_table.empty;
     
     tag_definitions= Map.empty;
-    tag_desug_data= Map.empty;
     enum_types= Map.empty;
     (* NOTE: for hygiene we reset the enum_types map. This will go away once the OCaml
      * reference for the implementation is fully gone *)
@@ -1720,8 +1714,8 @@ let get_enum_types =
   read_inner (fun st -> st.enum_types)
 
 val register_tag_definition:
-  Loc.t -> Annot.attributes -> Symbol.sym -> tag_desug_data * Ctype.tag_definition -> desugM unit
-let register_tag_definition loc attrs tag_sym (desug_data, tag_decl) =
+  Loc.t -> Annot.attributes -> Symbol.sym -> Ctype.tag_definition -> desugM unit
+let register_tag_definition loc attrs tag_sym tag_decl =
   let () = Debug.print_debug 5 [Debug.DB_desugaring] (fun () -> "REGISTERING TAG DEFINITION: " ^ show tag_sym) in
   read_inner (fun st ->
     Map.member tag_sym st.tag_definitions
@@ -1733,8 +1727,7 @@ let register_tag_definition loc attrs tag_sym (desug_data, tag_decl) =
   end >>
   update_inner (fun st ->
     <| st with
-      tag_definitions= Map.insert tag_sym (loc, attrs, tag_decl) st.tag_definitions;
-      tag_desug_data= Map.insert tag_sym desug_data st.tag_desug_data |>
+      tag_definitions= Map.insert tag_sym (loc, attrs, tag_decl) st.tag_definitions |>
   )
 
 val register_enum_definition: Loc.t -> Symbol.sym -> list integer -> desugM unit
@@ -1758,25 +1751,6 @@ let register_enum_definition loc tag_sym ns =
   )
 
 
-val resolve_tag_definition: Symbol.sym -> desugM (maybe tag_desug_data)
-let resolve_tag_definition tag_sym =
-  read_inner (fun st ->
-    Map.lookup tag_sym st.tag_desug_data
-  ) 
-(*
->>= function
-    | Just tag_decl ->
-        return tag_decl
-    | Nothing ->
-        (* TODO: I think this can only happen when seeing a tentative struct/union
-           with a member (or recursive...) whose type is the struct/union itself.
-           If this is indeed the case, we should give a better error message *)
-        fail Loc.unknown (Constraint.Desugar_OtherViolation ("unregistered tag: " ^ show tag_sym ^
-          " (this may be from a violation of (§6.7.2.1#3, 1st sentence)"))
-  end
-*)
-
-
 val get_tag_definitions: desugM Ctype.tag_definitions
 let get_tag_definitions =
   read_inner (fun st ->
@@ -1785,43 +1759,42 @@ let get_tag_definitions =
 
 
 
-val get_anonymous_struct_or_union:
-  Ctype.ctype -> desugM (maybe (list (Symbol.identifier * (Annot.attributes * maybe Ctype.alignment * Ctype.qualifiers * Ctype.ctype))))
-let get_anonymous_struct_or_union ty =
-  (* TODO: the unatomic is commented because clang doesn't consider an atomic
-     struct/union an anonymous (regardless of the absence of tag). So we do
-     the same for now, but need to check further the STD... *)
-  let is_anonymous tag_sym desug_data_map =
-    match Map.lookup tag_sym desug_data_map with
-      | Just desug_data -> desug_data.tag_is_anonymous
-      | Nothing         -> false
-    end in
-  read_inner (fun st -> (st.tag_definitions, st.tag_desug_data)) >>= fun (tagDefs, desug_data_map) ->
-  match (* Ctype.unatomic_ *) ty with
+(* The members of a (possibly atomic) structure or union type whose definition is
+ * complete, or returns [Nothing] for any other type.
+ *
+ * NOTE: whether a member is an anonymous structure or union (STD §6.7.2.1#13) is decided
+ * from the syntax of its declaration (see Cabs_to_ail.desugar_struct_declaration); in a
+ * tag definition these are exactly the members of kind [Anonymous_member].
+ *
+ * An anonymous structure or union can be atomic: in `_Atomic struct { ... };` the
+ * type specifier is a structure specifier with no tag (_Atomic is a type qualifier, STD
+ * §6.7.3#1), so its members are members of the containing structure or union.
+ *
+ * However, with the atomic type specifier, e.g. `_Atomic(struct { ... });`, the type
+ * specifier is not a structure specifier (STD §6.7.2.4#4): this is not an anonymous
+ * struct/union member. *)
+val get_struct_or_union_members:
+  Ctype.ctype ->
+  desugM (maybe (list Ctype.struct_union_member * maybe Ctype.flexible_array_member))
+let get_struct_or_union_members ty =
+  get_tag_definitions >>= fun tagDefs ->
+  return match Ctype.unatomic ty with
     | Ctype.Ctype _ (Ctype.Struct tag_sym) ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.StructDef _ (Just _)) ->
-              fail (Loc.unknown) (Errors.Desugar_ConstraintViolation Constraint.StructMemberFlexibleArray)
-          | Just (_, _, Ctype.StructDef membrs Nothing) ->
-              let membrs = Ctype.named_members_TODO membrs in
-              return begin
-                if is_anonymous tag_sym desug_data_map then Just membrs else Nothing
-              end
+          | Just (_, _, Ctype.StructDef membrs flexible_opt) ->
+              Just (membrs, flexible_opt)
           | _ ->
-              Utils.error "Cabs_to_ail_effect.is_anonymous_struct_or_union, Struct -- Union_definition"
+              Nothing
         end
     | Ctype.Ctype _ (Ctype.Union tag_sym) ->
         match Map.lookup tag_sym tagDefs with
           | Just (_, _, Ctype.UnionDef membrs) ->
-              let membrs = Ctype.named_members_TODO membrs in
-              return begin
-                if is_anonymous tag_sym desug_data_map then Just membrs else Nothing
-              end
+              Just (membrs, Nothing)
           | _ ->
-              Utils.error "Cabs_to_ail_effect.is_anonymous_struct_or_union, Union -- Struct_definition"
+              Nothing
         end
     | _ ->
-        return Nothing
+        Nothing
   end
 
 

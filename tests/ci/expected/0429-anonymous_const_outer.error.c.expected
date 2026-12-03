@@ -1,0 +1,5 @@
+ci/0429-anonymous_const_outer.error.c:6:3: error: constraint violation: expression is not assignable
+  x.a = 2;
+  ~~~ ^
+§6.5.16#2: 
+2   An assignment operator shall have a modifiable lvalue as its left operand.

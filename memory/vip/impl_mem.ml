@@ -89,8 +89,8 @@ type mem_value =
   | MVfloating of floatingType * floating_value
   | MVpointer of ctype * pointer_value
   | MVarray of mem_value list
-  | MVstruct of Symbol.sym (*struct/union tag*) * (Symbol.identifier (*member*) * ctype * mem_value) list
-  | MVunion of Symbol.sym (*struct/union tag*) * Symbol.identifier (*member*) * mem_value
+  | MVstruct of Symbol.sym (*struct/union tag*) * (Ctype.member_designator (*member*) * ctype * mem_value) list
+  | MVunion of Symbol.sym (*struct/union tag*) * Ctype.member_designator (*member*) * mem_value
 
 type footprint =
   FOOTPRINT
@@ -1185,12 +1185,12 @@ let rec pp_mem_value = function
   | MVstruct (tag_sym, xs) ->
       parens (!^ "struct" ^^^ !^ (Pp_symbol.to_string_pretty tag_sym)) ^^ braces (
         comma_list (fun (ident, _, mval) ->
-          dot ^^ Pp_symbol.pp_identifier ident ^^ equals ^^^ pp_mem_value mval
+          dot ^^ !^ (Ctype.string_of_member_designator ident) ^^ equals ^^^ pp_mem_value mval
         ) xs
       )
   | MVunion (tag_sym, membr_ident, mval) ->
       parens (!^ "union" ^^^ !^ (Pp_symbol.to_string_pretty tag_sym)) ^^ braces (
-        dot ^^ Pp_symbol.pp_identifier membr_ident ^^ equals ^^^
+        dot ^^ !^ (Ctype.string_of_member_designator membr_ident) ^^ equals ^^^
         pp_mem_value mval
       )
 
@@ -1375,7 +1375,8 @@ let rec mk_ui_values st bs ty mval : ui_value list =
         let size = Z.to_int (Common.sizeof ~tagDefs:st.tagDefs ty) in
         let (bs1, bs2) = L.split_at size bs in
             let (rev_rowss, _, bs') = List.fold_left begin
-            fun (acc_rowss, previous_offset, acc_bs) (Symbol.Identifier (_, memb), memb_ty, memb_offset) ->
+            fun (acc_rowss, previous_offset, acc_bs) (memb_designator, memb_ty, memb_offset) ->
+              let memb = Ctype.string_of_member_designator memb_designator in
               let pad = to_int (sub memb_offset previous_offset) in
               let acc_bs' = L.drop pad acc_bs in
               let (mval, acc_bs'') = abst ~impl ~tagDefs:st.tagDefs memb_ty acc_bs' in
@@ -1386,7 +1387,8 @@ let rec mk_ui_values st bs ty mval : ui_value list =
               (rows''::acc_rowss, Z.add memb_offset (Common.sizeof ~tagDefs:st.tagDefs memb_ty), acc_bs'')
           end ([], Z.zero, bs1) (fst (Common.offsetsof st.tagDefs tag_sym))
         in List.concat (List.rev rev_rowss)
-    | MVunion (tag_sym, Symbol.Identifier (_, memb), mval) ->
+    | MVunion (tag_sym, memb_designator, mval) ->
+        let memb = Ctype.string_of_member_designator memb_designator in
         List.map (add_path memb) (mk_ui_values bs ty mval) (* FIXME: THE TYPE IS WRONG *)
 
 let mk_ui_alloc st id (alloc: allocation) : ui_alloc =

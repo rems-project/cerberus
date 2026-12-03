@@ -1,0 +1,6 @@
+ci/0418-anonymous_std_example1_invalid.error.c:11:3: error: constraint violation: no member named 'k' in 'struct v'
+  v1.k = 3;
+  ~~ ^
+§6.5.2.3#1: 
+1    The first operand of the . operator shall have an atomic, qualified, or unqualified
+     structure or union type, and the second operand shall name a member of that type.

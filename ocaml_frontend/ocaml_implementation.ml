@@ -485,12 +485,19 @@ let alignof_ity impl = impl.alignof_ity
 let alignof_fty impl = impl.alignof_fty
 
 (* TODO: memoise this, it's stupid to recompute this every time... *)
-(* NOTE: returns ([(memb_ident, type, offset)], last_offset) *)
+(* NOTE: returns ([(member, type, offset)], last_offset) *)
 let rec offsetsof ?(ignore_flexible=false) impl tagDefs tag_sym =
   let open Z in
   match Pmap.find tag_sym tagDefs with
   | _, _, StructDef (membrs_, flexible_opt) ->
-      let membrs_ = Ctype.named_members_TODO membrs_ in
+      let membrs_ =
+        List.map (function
+          | Ctype.Member_designated (memb, membr) ->
+              (memb, membr)
+          | Ctype.Member_bitfield _ ->
+              Cerb_diagnostic.internal_error
+                "TODO(bit-fields): Ocaml_implementation.offsetsof"
+        ) (Ctype.member_classes membrs_) in
       (* NOTE: the offset of a flexible array member is just like
           that of any other member *)
       let membrs = match flexible_opt with
@@ -499,7 +506,7 @@ let rec offsetsof ?(ignore_flexible=false) impl tagDefs tag_sym =
           if ignore_flexible then
             membrs_
           else
-            membrs_ @ [(ident, (attrs, None, qs, ty))] in
+            membrs_ @ [(Ctype.Member_named ident, (attrs, None, qs, ty))] in
       let (xs, maxoffset) =
         List.fold_left (fun (xs, last_offset) (membr, (_, align_opt, _, ty)) ->
           let size = sizeof impl tagDefs ty in
@@ -514,8 +521,13 @@ let rec offsetsof ?(ignore_flexible=false) impl tagDefs tag_sym =
         ) ([], zero) membrs in
       (List.rev xs, maxoffset)
   | _, _, UnionDef membrs ->
-      let membrs = Ctype.named_members_TODO membrs in
-      (List.map (fun (ident, (_, _, _, ty)) -> (ident, ty, zero)) membrs, zero)
+      (List.map (function
+         | Ctype.Member_designated (memb, (_, _, _, ty)) ->
+             (memb, ty, zero)
+         | Ctype.Member_bitfield _ ->
+             Cerb_diagnostic.internal_error
+              "TODO(bit-fields): Ocaml_implementation.offsetsof"
+       ) (Ctype.member_classes membrs), zero)
 
 
 and sizeof impl tagDefs (Ctype (_, ty) as cty) : Z.t =
@@ -556,7 +568,14 @@ and sizeof impl tagDefs (Ctype (_, ty) as cty) : Z.t =
       begin match Pmap.find tag_sym tagDefs with
       | _, _, StructDef _ -> assert false
       | _, _, UnionDef membrs ->
-          let membrs = Ctype.named_members_TODO membrs in
+          let membrs =
+            List.map (function
+              | Ctype.Member_designated (memb, membr) ->
+                  (memb, membr)
+              | Ctype.Member_bitfield _ ->
+                  Cerb_diagnostic.internal_error
+                    "TODO(bit-fields): Ocaml_implementation.sizeof"
+            ) (Ctype.member_classes membrs) in
           let (max_size, max_align) =
             List.fold_left (fun (acc_size, acc_align) (_, (_, align_opt, _, ty)) ->
               let align =
@@ -600,7 +619,14 @@ and alignof impl tagDefs (Ctype (_, ty)) : Z.t =
       begin match Pmap.find tag_sym tagDefs with
       | _, _, UnionDef _ -> assert false
       | _, _, StructDef (membrs, flexible_opt)  ->
-          let membrs = Ctype.named_members_TODO membrs in
+          let membrs =
+            List.map (function
+              | Ctype.Member_designated (memb, membr) ->
+                  (memb, membr)
+              | Ctype.Member_bitfield _ ->
+                  Cerb_diagnostic.internal_error
+                    "TODO(bit-fields): Ocaml_implementation.alignof"
+            ) (Ctype.member_classes membrs) in
           (* NOTE: we take into account the potential flexible array member by tweaking
               the accumulator init of the fold. *)
           let init = match flexible_opt with
@@ -622,7 +648,14 @@ and alignof impl tagDefs (Ctype (_, ty)) : Z.t =
       begin match Pmap.find tag_sym tagDefs with
       | _, _, StructDef _ -> assert false
       | _, _, UnionDef membrs ->
-          let membrs = Ctype.named_members_TODO membrs in
+          let membrs =
+            List.map (function
+              | Ctype.Member_designated (memb, membr) ->
+                  (memb, membr)
+              | Ctype.Member_bitfield _ ->
+                  Cerb_diagnostic.internal_error
+                    "TODO(bit-fields): Ocaml_implementation.alignof"
+            ) (Ctype.member_classes membrs) in
           (* NOTE: Structs (and unions) alignment is that of the maximum alignment
               of any of their components. *)
           List.fold_left (fun acc (_, (_, align_opt, _, ty)) ->
@@ -708,12 +741,11 @@ let max_of_ity impl ity =
   | None ->
       raise @@ Missing_implementation_detail "sizeof an ITY"
 
-let offsetof impl tagDefs tag_sym memb_ident =
+let offsetof impl tagDefs tag_sym memb =
   match offsetsof impl tagDefs tag_sym with
   | (xs, _) ->
-      let pred (ident, _, _) =
-        Symbol.instance_Basic_classes_Eq_Symbol_identifier_dict.isEqual_method
-          ident memb_ident in
+      let pred (memb', _, _) =
+        Ctype.member_designatorEqual memb' memb in
       begin match List.find_opt pred xs with
       | Some (_, _, offset) -> Some offset
       | None -> None

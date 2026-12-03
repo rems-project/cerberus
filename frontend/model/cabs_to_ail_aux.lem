@@ -89,11 +89,10 @@ let string_of_storageDuration = function
       "automatic"
 end
 
-val desug_get_structDefs: Ctype.tag_definitions -> Symbol.sym -> list (Symbol.identifier * (Annot.attributes * maybe Ctype.alignment * Ctype.qualifiers * Ctype.ctype)) * maybe Ctype.flexible_array_member
+val desug_get_structDefs: Ctype.tag_definitions -> Symbol.sym -> list Ctype.struct_union_member * maybe Ctype.flexible_array_member
 let desug_get_structDefs tagDefs tag_sym =
   match Map.lookup tag_sym tagDefs with
     | Just (_, _, Ctype.StructDef xs flex_opt) ->
-        let xs = Ctype.named_members_TODO xs in
         (xs, flex_opt)
     | Just _ ->
         Utils.error (
@@ -138,21 +137,27 @@ let rec mk_zeroInit_aux tagDefs (Ctype.Ctype _ ty) =
         A.ConstantStruct tag_sym
           match Map.lookup tag_sym tagDefs with
             | Just (_, _, Ctype.StructDef xs _) ->
-                let xs = Ctype.named_members_TODO xs in
                 (* NOTE: the potential flexible array member is NOT initialised
                          (there won't even be space allocated for it) *)
-                List.map (fun (memb_ident, (_, _, _, memb_ty)) ->
-                  (memb_ident, mk_zeroInit_aux tagDefs memb_ty)
-                ) xs
+                List.map (function
+                  | Ctype.Member_designated memb (_, _, _, memb_ty) ->
+                      (memb, mk_zeroInit_aux tagDefs memb_ty)
+                  | Ctype.Member_bitfield _ _ _ ->
+                      Utils.error "TODO(bit-fields): Cabs_to_ail_aux.mk_zeroInit_aux"
+                end) (Ctype.member_classes xs)
             | _ ->
                 Utils.error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Struct"
           end
     | Ctype.Union tag_sym ->
         match Map.lookup tag_sym tagDefs with
-          | Just (_, _, Ctype.UnionDef (first_membr_TODO :: _)) ->
-              let (memb_ident, (_, _, _, memb_ty)) =
-                Ctype.named_member_TODO first_membr_TODO in
-              A.ConstantUnion tag_sym memb_ident (mk_zeroInit_aux tagDefs memb_ty)
+          | Just (_, _, Ctype.UnionDef (first_membr :: _)) ->
+              (* the first member (STD §6.7.9#10, fourth bullet) *)
+              match Ctype.member_class 0 first_membr with
+                | Ctype.Member_designated memb (_, _, _, memb_ty) ->
+                    A.ConstantUnion tag_sym memb (mk_zeroInit_aux tagDefs memb_ty)
+                | Ctype.Member_bitfield _ _ _ ->
+                    Utils.error "TODO(bit-fields): Cabs_to_ail_aux.mk_zeroInit_aux"
+              end
           | _ ->
               Utils.error "[Cabs_to_ail.mk_zeroInit_aux] - internal ERROR: Union"
         end

@@ -2,6 +2,8 @@
    we might want to put in a common module *)
 open Ctype
 
+let member_equal = Ctype.member_designatorEqual
+
 let offsetsof ?ignore_flexible tagDefs tag_sym =
   Ocaml_implementation.offsetsof ?ignore_flexible (Ocaml_implementation.get ()) tagDefs tag_sym
 (* TODO(state-removal) *)

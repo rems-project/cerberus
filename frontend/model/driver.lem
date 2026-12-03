@@ -300,7 +300,7 @@ let drive_fs_step tid th_st dr_st fs_oper =
     let dirent_cty = Ctype.Ctype [] (Ctype.Struct sym) in
     let update_mem dir_name =
       Mem.bind (Mem.allocate_object tid (Symbol.PrefOther "dirent") (alignof_ival dirent_cty) dirent_cty Nothing Nothing) (fun dirent_ptr ->
-        let d_name_ptr = Mem.member_shift_ptrval tagDefs dirent_ptr sym (Symbol.Identifier loc "d_name") in
+        let d_name_ptr = Mem.member_shift_ptrval tagDefs dirent_ptr sym (Ctype.Member_named (Symbol.Identifier loc "d_name")) in
         Mem.bind (Formatted.store_chars_in_array dr_st.impl true d_name_ptr dir_name)
           (fun _ -> Mem.return dirent_ptr))
     in
@@ -320,7 +320,7 @@ let drive_fs_step tid th_st dr_st fs_oper =
     let update_mem stat =
       let loc = Loc.other "store struct stat" in
       let store iTy memb f =
-        let ptr = Mem.member_shift_ptrval tagDefs stat_ptr sym (Symbol.Identifier loc memb) in
+        let ptr = Mem.member_shift_ptrval tagDefs stat_ptr sym (Ctype.Member_named (Symbol.Identifier loc memb)) in
         let mval = Mem.integer_value_mval iTy (Mem.integer_ival (f stat)) in
         Mem.store loc (Ctype.Ctype [] (Ctype.Basic (Ctype.Integer iTy))) false
                   ptr mval

@@ -19,7 +19,6 @@ module ND = Nondeterminism
 let fetch_structdef loc tagDefs tag_sym =
   match Map.lookup tag_sym tagDefs with
     | Just (loc, _, Ctype.StructDef membrs flexible_opt) ->
-        let membrs = Ctype.named_members_TODO membrs in
         EU.return (loc, membrs, flexible_opt)
     | _ ->
         EU.fail (loc, Invalid_struct_tag tag_sym)
@@ -28,15 +27,16 @@ let fetch_structdef loc tagDefs tag_sym =
 let fetch_uniondef loc tagDefs tag_sym =
   match Map.lookup tag_sym tagDefs with
     | Just (loc, _, Ctype.UnionDef membrs) ->
-        let membrs = Ctype.named_members_TODO membrs in
         EU.return (loc, membrs)
     | _ ->
         EU.fail (loc, Invalid_union_tag tag_sym)
   end
 
 let fetch_member_type loc tag_sym membr_ident membrs =
-  match List.lookup membr_ident membrs with
-    | Just (_, _, _, memb_ty) ->
+  match Ctype.lookup_member_class membr_ident membrs with
+    | Just (Ctype.Member_bitfield _ _ _) ->
+        Utils.error "TODO(bit-fields): Core_eval.fetch_member_type"
+    | Just (Ctype.Member_designated _ (_, _, _, memb_ty)) ->
         EU.return memb_ty
     | Nothing ->
         EU.fail (loc, Invalid_member tag_sym membr_ident)

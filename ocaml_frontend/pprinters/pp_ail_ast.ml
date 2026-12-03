@@ -222,12 +222,12 @@ let rec pp_constant = function
  | ConstantStruct (tag_sym, xs) ->
      P.parens (!^ "struct" ^^^ Pp_ail.pp_id ~is_human:true tag_sym) ^^ P.braces (
        comma_list (fun (memb_ident, cst) ->
-         P.dot ^^ Pp_symbol.pp_identifier memb_ident ^^ P.equals ^^^ pp_constant cst
+         P.dot ^^ !^ (Ctype.string_of_member_designator memb_ident) ^^ P.equals ^^^ pp_constant cst
        ) xs
      )
  | ConstantUnion (tag_sym, memb_ident, cst) ->
    P.parens (!^ "union" ^^^ Pp_ail.pp_id ~is_human:true tag_sym)
-   ^^ P.braces (P.dot ^^ Pp_symbol.pp_identifier memb_ident ^^ P.equals ^^^ pp_constant cst)
+   ^^ P.braces (P.dot ^^ !^ (Ctype.string_of_member_designator memb_ident) ^^ P.equals ^^^ pp_constant cst)
 | ConstantPredefined PConstantFalse ->
     pp_keyword "false"
 | ConstantPredefined PConstantTrue ->
@@ -287,10 +287,11 @@ let rec dtree_of_expression pp_annot expr =
         Cerb_location.pp_location ~clever:true loc ^^^ pp_annot annot in
 
     let pp_cabs_id = Pp_symbol.pp_identifier in
+    let pp_member memb = !^ (Ctype.string_of_member_designator memb) in
     let dtree_of_field (cid, e_opt) =
       match e_opt with
-      | Some e -> Dnode (pp_cabs_id cid, [self e])
-      | None   -> Dleaf (pp_cabs_id cid)
+      | Some e -> Dnode (pp_member cid, [self e])
+      | None   -> Dleaf (pp_member cid)
     in
     begin match expr_ with
       | AilEunary (uop, e) ->
@@ -371,6 +372,14 @@ let rec dtree_of_expression pp_annot expr =
       | AilEmemberofptr (e, ident) ->
           let d_ctor = pp_expr_ctor "AilEmemberofptr" in
           Dnode ( d_ctor ^^^ pp_cabs_id ident
+                , (*add_std_annot*) [self e] )
+      | AilEanonymous_memberof (e, n) ->
+          let d_ctor = pp_expr_ctor "AilEanonymous_memberof" in
+          Dnode ( d_ctor ^^^ !^ (string_of_int n)
+                , (*add_std_annot*) [self e] )
+      | AilEanonymous_memberofptr (e, n) ->
+          let d_ctor = pp_expr_ctor "AilEanonymous_memberofptr" in
+          Dnode ( d_ctor ^^^ !^ (string_of_int n)
                 , (*add_std_annot*) [self e] )
       | AilEbuiltin b ->
           (*add_std_to_leaf*)Dleaf ( pp_expr_ctor "AilEbuiltin" ^^^ Pp_ail.pp_ail_builtin b )
@@ -595,26 +604,33 @@ let dtree_of_declaration (i, (_, decl_attrs, decl)) =
 
 
 let dtree_of_tag_definition (i, (tagdef_loc, def_attrs, tag)) =
-  let dleaf_of_field (i, (attrs, align_opt, qs, ty)) =
-    with_attributes attrs begin
-      Dleaf (Pp_symbol.pp_identifier i ^^^ P.squotes (pp_ctype qs ty) ^^
-             P.optional (fun z -> P.space ^^ P.brackets (pp_alignment z)) align_opt)
+  let dleaf_of_field membr =
+    let (ident_opt, align_opt, width_opt) =
+      Pp_ail.destruct_member_kind membr.Ctype.memb_kind in
+    let ident_opt_str = match ident_opt with
+      | Some ident -> Pp_symbol.pp_identifier ident
+      | None -> !^ "<anonymous>" in
+    with_attributes membr.Ctype.memb_attrs begin
+      Dleaf (
+        ident_opt_str ^^^
+        P.squotes (pp_ctype membr.Ctype.memb_qs membr.Ctype.memb_ty) ^^
+        P.optional (fun z -> P.space ^^ P.brackets (pp_alignment z)) align_opt ^^
+        P.optional (fun n -> P.space ^^ P.colon ^^^ Pp_ail.pp_integer n) width_opt
+      )
     end
   in with_attributes def_attrs begin match tag with
     | StructDef (fs_, flexible_opt) ->
-        let fs_ = Ctype.named_members_TODO fs_ in
         let fs = match flexible_opt with
           | None ->
               fs_
           | Some (FlexibleArrayMember (attrs, ident, qs, elem_ty)) ->
-              fs_ @ [(ident, (attrs, None, qs, Ctype ([], Array (elem_ty, None))))] in
+              fs_ @ [Ctype.mk_named_member ident (attrs, None, qs, Ctype ([], Array (elem_ty, None)))] in
         Dnode ( pp_ctor "StructDef" ^^^ Cerb_location.pp_location ~clever:false tagdef_loc ^^^
                 Pp_ail.pp_id ~is_human:true i
               , List.map dleaf_of_field fs)
 
 
     | UnionDef fs ->
-        let fs = Ctype.named_members_TODO fs in
         Dnode ( pp_ctor "UnionDef" ^^^ Cerb_location.pp_location ~clever:false tagdef_loc ^^^
                 Pp_ail.pp_id ~is_human:true i
               , List.map dleaf_of_field fs)

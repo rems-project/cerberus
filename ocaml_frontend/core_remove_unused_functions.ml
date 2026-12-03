@@ -169,6 +169,10 @@ type ('a,'bty,'sym) name_collector =
 let deps_of fn_or_impl : ('a,'bty,'sym) name_collector = 
 
   let record_dep = record_dep fn_or_impl in
+  (* an anonymous member has no name to keep *)
+  let record_member_dep = function
+    | Ctype.Member_named (Identifier (_, id)) -> record_dep (Id id)
+    | Ctype.Member_anonymous _ -> return () in
 
   let rec names_in_pointer_value pv : unit m = 
     Impl_mem.case_ptrval pv
@@ -192,15 +196,15 @@ let deps_of fn_or_impl : ('a,'bty,'sym) name_collector =
 
   and names_in_struct (sym : Symbol.sym) fields : unit m =
     record_dep (Sym sym) >>
-    iterate fields (fun (Identifier (_,id), ctype, mv) ->
-        record_dep (Id id) >>
+    iterate fields (fun (memb, ctype, mv) ->
+        record_member_dep memb >>
         names_in_ctype ctype >>
         names_in_memory_value mv
       )
 
-  and names_in_union sym (Identifier (_,id)) mv : unit m = 
+  and names_in_union sym memb mv : unit m = 
     record_dep (Sym sym) >>
-    record_dep (Id id) >>
+    record_member_dep memb >>
     names_in_memory_value mv
 
   and names_in_object_value ov : unit m =
@@ -307,14 +311,14 @@ let deps_of fn_or_impl : ('a,'bty,'sym) name_collector =
           | PEstruct (sym,fields) ->
              let a () = 
                record_dep (Sym sym) >>
-               iterate fields (fun (Identifier (_,id),_) -> 
-                   record_dep (Id id))
+               iterate fields (fun (memb,_) -> 
+                   record_member_dep memb)
              in
              PostTraverseAction a
-          | PEmember_shift (_,sym,Identifier (_,id))
-          | PEunion (sym,Identifier (_,id),_)
-          | PEmemberof (sym,Identifier (_,id),_) ->
-             let a () = record_dep (Sym sym) >> record_dep (Id id) in
+          | PEmember_shift (_,sym,memb)
+          | PEunion (sym,memb,_)
+          | PEmemberof (sym,memb,_) ->
+             let a () = record_dep (Sym sym) >> record_member_dep memb in
              PostTraverseAction a
           | PEcall (name,_) ->
              let a () = names_in_name name in
@@ -452,9 +456,18 @@ let do_tagDefs tagDefs =
     let name_collector = deps_of (Sym sym) in
     match tagDef with
     | Ctype.StructDef (fields, flexible_opt) ->
-       let fields = Ctype.named_members_TODO fields in
-       iterate fields (fun (Identifier (_,id), (_,_,_,ct)) -> 
-           record_dep (Sym sym) (Id id) >>
+       let fields =
+         List.map (function
+           | Ctype.Member_designated (memb, membr) ->
+               (memb, membr)
+           | Ctype.Member_bitfield _ ->
+               Cerb_diagnostic.internal_error "TODO(bit-fields): Core_remove_unused_functions.do_tagDefs"
+         ) (Ctype.member_classes fields) in
+       iterate fields (fun (memb, (_,_,_,ct)) -> 
+           begin match memb with
+             | Ctype.Member_named (Identifier (_,id)) -> record_dep (Sym sym) (Id id)
+             | Ctype.Member_anonymous _ -> return ()
+           end >>
            name_collector.names_in_ctype ct) >>
        begin match flexible_opt with
          | None ->
@@ -463,9 +476,18 @@ let do_tagDefs tagDefs =
              name_collector.names_in_ctype (Ctype ([], Array (elem_ty, None)))
        end
     | Ctype.UnionDef d ->
-       let d = Ctype.named_members_TODO d in
-       iterate d (fun (Identifier (_,id), (_,_,_,ct)) -> 
-           record_dep (Sym sym) (Id id) >>
+       let d =
+         List.map (function
+           | Ctype.Member_designated (memb, membr) ->
+               (memb, membr)
+           | Ctype.Member_bitfield _ ->
+               Cerb_diagnostic.internal_error "TODO(bit-fields): Core_remove_unused_functions.do_tagDefs"
+         ) (Ctype.member_classes d) in
+       iterate d (fun (memb, (_,_,_,ct)) -> 
+           begin match memb with
+             | Ctype.Member_named (Identifier (_,id)) -> record_dep (Sym sym) (Id id)
+             | Ctype.Member_anonymous _ -> return ()
+           end >>
            name_collector.names_in_ctype ct)
     ) tagDefs
 

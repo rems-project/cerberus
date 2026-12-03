@@ -17,6 +17,8 @@ module L = struct
   include Lem_list
 end
 
+let member_equal = Ctype.member_designatorEqual
+
 let ctype_mem_compatible ty1 ty2 =
   let rec unqualify_and_unatomic (Ctype (_, ty)) =
     match ty with
@@ -117,7 +119,7 @@ module Concrete : Memory = struct
   type pointer_value_base =
     | PVnull of ctype
     | PVfunction of Symbol.sym
-    | PVconcrete of Symbol.identifier option(* set if pointing to member of a union *) * Z.t
+    | PVconcrete of Ctype.member_designator option(* set if pointing to member of a union *) * Z.t
   
   type pointer_value =
     | PV of provenance * pointer_value_base
@@ -135,8 +137,8 @@ module Concrete : Memory = struct
     | MVfloating of floatingType * floating_value
     | MVpointer of ctype * pointer_value
     | MVarray of mem_value list
-    | MVstruct of Symbol.sym (*struct/union tag*) * (Symbol.identifier (*member*) * ctype * mem_value) list
-    | MVunion of Symbol.sym (*struct/union tag*) * Symbol.identifier (*member*) * mem_value
+    | MVstruct of Symbol.sym (*struct/union tag*) * (Ctype.member_designator (*member*) * ctype * mem_value) list
+    | MVunion of Symbol.sym (*struct/union tag*) * Ctype.member_designator (*member*) * mem_value
   
   open Eff
   
@@ -268,7 +270,7 @@ module Concrete : Memory = struct
     next_varargs_id: Z.t;
     bytemap: AbsByte.t IntMap.t;
 
-    last_used_union_members: Symbol.identifier IntMap.t;
+    last_used_union_members: Ctype.member_designator IntMap.t;
     
     dead_allocations: storage_instance_id list;
     dynamic_addrs: address list;
@@ -387,13 +389,13 @@ module Concrete : Memory = struct
         )
     | MVstruct (tag_sym, xs) ->
         parens (!^ "struct" ^^^ !^ (Pp_symbol.to_string_pretty tag_sym)) ^^ braces (
-          comma_list (fun (ident, _, mval) ->
-            dot ^^ Pp_symbol.pp_identifier ident ^^ equals ^^^ pp_mem_value mval
+          comma_list (fun (memb, _, mval) ->
+            dot ^^ !^ (Ctype.string_of_member_designator memb) ^^ equals ^^^ pp_mem_value mval
           ) xs
         )
     | MVunion (tag_sym, membr_ident, mval) ->
         parens (!^ "union" ^^^ !^ (Pp_symbol.to_string_pretty tag_sym)) ^^ braces (
-          dot ^^ Pp_symbol.pp_identifier membr_ident ^^ equals ^^^
+          dot ^^ !^ (Ctype.string_of_member_designator membr_ident) ^^ equals ^^^
           pp_mem_value mval
         )
   
@@ -864,15 +866,21 @@ module Concrete : Memory = struct
             (* TODO: hack to prevent pointer zap from crashing if a union is in the memory *)
             ( `NoTaint, MVunspecified cty, bs2)
           else (match Pmap.find tag_sym tagDefs with
-            | _, _, UnionDef ((_ :: _) as membrs) ->
-                let membrs = Ctype.named_members_TODO membrs in
+            | _, _, UnionDef ((_ :: _) as membrs_) ->
+                let membrs =
+                  List.map (function
+                    | Ctype.Member_designated (memb, membr) ->
+                        (memb, membr)
+                    | Ctype.Member_bitfield _ ->
+                        Cerb_diagnostic.internal_error "TODO(bit-fields): Impl_mem (concrete), union value"
+                  ) (Ctype.member_classes membrs_) in
                 let first_membr_def = List.hd membrs in
                 let (membr_ident, (_, _, _, membr_ty)) =
                   match IntMap.find_opt addr unionmap with
                     | None ->
                         first_membr_def
                     | Some membr ->
-                        match List.find_opt (fun z -> Symbol.instance_Basic_classes_Eq_Symbol_identifier_dict.isEqual_method (fst z) membr) membrs with
+                        match List.find_opt (fun z -> member_equal (fst z) membr) membrs with
                           | None ->
                               assert false
                           | Some membr_def ->
@@ -1174,9 +1182,9 @@ module Concrete : Memory = struct
           let rec find = function
             | [] ->
               None
-            | (Symbol.Identifier (_, memb), _, off) :: offs ->
+            | (memb, _, off) :: offs ->
               if Z.equal offset off then
-                Some (string_of_prefix alloc.prefix ^ "." ^ memb)
+                Some (string_of_prefix alloc.prefix ^ "." ^ Ctype.string_of_member_designator memb)
               else
                 find offs
           in find offs
@@ -2331,7 +2339,7 @@ let eff_member_shift_ptrval _ tag_sym membr_ident ptrval =
 Concrete: type pointer_value_base =
     | PVnull of ctype
     | PVfunction of Symbol.sym
-    | PVconcrete of Symbol.identifier option(* set if pointing to member of a union *) * Z.t
+    | PVconcrete of Ctype.member_designator option(* set if pointing to member of a union *) * Z.t
 
 
 VIP:type pointer_value =
@@ -2648,7 +2656,8 @@ VIP:type pointer_value =
       (* TODO: the Z.to_int on the sizeof() will raise Overflow on huge structs *)
       let (bs1, bs2) = L.split_at (to_int (sizeof ~tagDefs:st.tagDefs ty)) bs in
           let (rev_rowss, _, bs') = List.fold_left begin
-          fun (acc_rowss, previous_offset, acc_bs) (Symbol.Identifier (_, memb), memb_ty, memb_offset) ->
+          fun (acc_rowss, previous_offset, acc_bs) (memb_designator, memb_ty, memb_offset) ->
+            let memb = Ctype.string_of_member_designator memb_designator in
             let pad = to_int (sub memb_offset previous_offset) in
             let acc_bs' = L.drop pad acc_bs in
             let (_, mval, acc_bs'') = abst ~impl ~tagDefs:st.tagDefs (find_overlaping st) ~addr:Z.zero(*TODO!!!!*) st.last_used_union_members st.funptrmap memb_ty acc_bs' in
@@ -2659,7 +2668,8 @@ VIP:type pointer_value =
             (rows''::acc_rowss, Z.add memb_offset (sizeof ~tagDefs:st.tagDefs memb_ty), acc_bs'')
         end ([], Z.zero, bs1) (fst (offsetsof st.tagDefs tag_sym))
       in List.concat (List.rev rev_rowss)
-    | MVunion (tag_sym, Symbol.Identifier (_, memb), mval) ->
+    | MVunion (tag_sym, memb_designator, mval) ->
+      let memb = Ctype.string_of_member_designator memb_designator in
       List.map (add_path memb) (mk_ui_values bs ty mval) (* FIXME: THE TYPE IS WRONG *)
 
   let mk_ui_alloc st id alloc : ui_alloc =

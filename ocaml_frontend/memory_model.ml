@@ -112,10 +112,10 @@ module type Memory = sig
     pointer_value Undefined.t0
   val member_shift_ptrval:
     Ctype.tag_definitions ->
-    pointer_value -> Symbol.sym -> Symbol.identifier -> pointer_value
+    pointer_value -> Symbol.sym -> Ctype.member_designator -> pointer_value
   
   val eff_array_shift_ptrval: Cerb_location.t -> pointer_value -> Ctype.ctype -> integer_value -> pointer_value memM
-  val eff_member_shift_ptrval: Cerb_location.t -> pointer_value -> Symbol.sym -> Symbol.identifier -> pointer_value memM
+  val eff_member_shift_ptrval: Cerb_location.t -> pointer_value -> Symbol.sym -> Ctype.member_designator -> pointer_value memM
   
   val memcpy: Cerb_location.t -> pointer_value -> pointer_value -> integer_value -> pointer_value memM
   val memcmp: Cerb_location.t -> pointer_value -> pointer_value -> integer_value -> integer_value memM
@@ -176,8 +176,8 @@ module type Memory = sig
   val floating_value_mval: Ctype.floatingType -> floating_value -> mem_value
   val pointer_mval: Ctype.ctype -> pointer_value -> mem_value
   val array_mval: mem_value list -> mem_value
-  val struct_mval: Symbol.sym -> (Symbol.identifier * Ctype.ctype * mem_value) list -> mem_value
-  val union_mval: Symbol.sym -> Symbol.identifier -> mem_value -> mem_value
+  val struct_mval: Symbol.sym -> (Ctype.member_designator * Ctype.ctype * mem_value) list -> mem_value
+  val union_mval: Symbol.sym -> Ctype.member_designator -> mem_value -> mem_value
   
   (* Memory value destructor *)
   val case_mem_value:
@@ -187,8 +187,8 @@ module type Memory = sig
     (Ctype.floatingType -> floating_value -> 'a) ->
     (Ctype.ctype -> pointer_value -> 'a) ->
     (mem_value list -> 'a) ->
-    (Symbol.sym -> (Symbol.identifier * Ctype.ctype * mem_value) list -> 'a) ->
-    (Symbol.sym -> Symbol.identifier -> mem_value -> 'a) ->
+    (Symbol.sym -> (Ctype.member_designator * Ctype.ctype * mem_value) list -> 'a) ->
+    (Symbol.sym -> Ctype.member_designator -> mem_value -> 'a) ->
     'a
   
   
@@ -219,7 +219,7 @@ module type Memory = sig
     (Ctype.integerType -> PPrint.document) ->
     (Ctype.floatingType -> PPrint.document) ->
     (Ctype.ctype -> PPrint.document) ->
-    (Symbol.identifier -> PPrint.document) ->
+    (Ctype.member_designator -> PPrint.document) ->
     mem_value -> PPrint.document
     
   val pp_floating_value_for_coq: floating_value -> PPrint.document

@@ -545,8 +545,8 @@ let string_of_core_typing_cause = function
       String_core.string_of_core_base_type found_bTy ^ ")"
   | InvalidTag tag_sym ->
       "InvalidTag(" ^ Pp_symbol.to_string tag_sym ^ ")"
-  | InvalidMember (tag_sym, Symbol.Identifier (_, memb_str)) ->
-      "InvalidMember(" ^ Pp_symbol.to_string tag_sym ^ ", " ^ memb_str ^ ")"
+  | InvalidMember (tag_sym, memb) ->
+      "InvalidMember(" ^ Pp_symbol.to_string tag_sym ^ ", " ^ Ctype.string_of_member_designator memb ^ ")"
   | CoreTyping_TODO str ->
       "CoreTyping_TODO(" ^ str ^ ")"
 
@@ -567,7 +567,7 @@ let string_of_core_run_cause = function
     | Invalid_union_tag tag_sym ->
         "invalid union tag: " ^ string_of_sym tag_sym
     | Invalid_member (tag_sym, membr_ident) ->
-        "invalid member '" ^ string_of_cid membr_ident ^ "' for tag '" ^
+        "invalid member '" ^ Ctype.string_of_member_designator membr_ident ^ "' for tag '" ^
         string_of_sym tag_sym ^ "'"
   | Internal_error_core_run str ->
       "internal error in the Core dynamics: `" ^ str ^ "'"

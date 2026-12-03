@@ -97,6 +97,19 @@ module CerbTagDefs = struct
   let toCoq_Symbol_identifier: Symbol.identifier -> CoqSymbol.identifier = function
     | Identifier (l,s) -> Identifier (toCoq_location l, s)
 
+  (* The Coq model names every member of a structure or union. An anonymous structure or
+     union member (STD §6.7.2.1#13), which has no name, is given the (reserved) name
+     [anonymous_member_prefix ^ N], where N is its position in the member list. *)
+  let anonymous_member_prefix = "__cerb_anonymous_member_"
+
+  let toCoq_member: Ctype.member_designator -> CoqSymbol.identifier = function
+    | Member_named ident ->
+        toCoq_Symbol_identifier ident
+    | Member_anonymous n ->
+        Identifier
+          ( toCoq_location Cerb_location.unknown
+          , anonymous_member_prefix ^ string_of_int n )
+
 
   let toCoq_annot: Annot.bmc_annot -> CoqAnnot.bmc_annot  = function
     | Abmc_id ba -> Z.of_int ba
@@ -221,26 +234,23 @@ module CerbTagDefs = struct
     | AlignInteger n -> AlignInteger n
     | AlignType cty -> AlignType (toCoq_ctype cty)
 
+  (* NOTE: CoqCtype.tag_definition only has ordinary members (an anonymous member is
+     given a name, see toCoq_member) *)
+  let toCoq_member_definition = function
+    | Ctype.Member_designated (memb, (attr, align_opt, q, cty)) ->
+        (toCoq_member memb,
+         (((toCoq_attributes attr, Option.map toCoq_alignment align_opt),
+           toCoq_qualifiers q),
+          toCoq_ctype cty))
+    | Ctype.Member_bitfield _ ->
+        Cerb_diagnostic.internal_error "TODO(bit-fields): CHERI glue, toCoq_tag_definition"
+
   let toCoq_tag_definition: Ctype.tag_definition -> CoqCtype.tag_definition = function
     | StructDef (l, f)
-      -> (* TODO(anonymous members, bit-fields): CoqCtype.tag_definition only has
-            ordinary members *)
-         let l = Ctype.named_members_TODO l in
-         StructDef (List.map (fun (sym,(attr,align_opt,q,cty)) ->
-                        (toCoq_Symbol_identifier sym,
-                         (((toCoq_attributes attr, Option.map toCoq_alignment align_opt),
-                           toCoq_qualifiers q),
-                          toCoq_ctype cty))) l,
+      -> StructDef (List.map toCoq_member_definition (Ctype.member_classes l),
                     Option.map toCoq_flexible_array_member f)
     | UnionDef l ->
-       let l = Ctype.named_members_TODO l in
-       UnionDef
-         (List.map (fun (s,(attr,align_opt,q,cty)) ->
-              (toCoq_Symbol_identifier s,
-               ( ((toCoq_attributes attr, Option.map toCoq_alignment align_opt),
-                  toCoq_qualifiers q),
-                 toCoq_ctype cty))
-            ) l)
+       UnionDef (List.map toCoq_member_definition (Ctype.member_classes l))
 
   (* very inefficient! *)
   let toCoq_SymMap (m:(Symbol.sym, Cerb_location.t * Annot.attributes * Ctype.tag_definition) Pmap.map) : CoqCtype.tag_definition CoqSymbol.SymMap.t =
@@ -645,6 +655,17 @@ module CHERIMorello : Memory = struct
   let fromCoq_Symbol_identifier: CoqSymbol.identifier -> Symbol.identifier = function
     | Identifier (l,s) -> Identifier (fromCoq_location l, s)
 
+  (* inverse of toCoq_member *)
+  (* TODO: do better, this is not elegant at all *)
+  let fromCoq_member: CoqSymbol.identifier -> Ctype.member_designator = function
+    | Identifier (l,s) ->
+        let open CerbTagDefs in
+        let n = String.length anonymous_member_prefix in
+        if String.length s > n && String.sub s 0 n = anonymous_member_prefix then
+          Member_anonymous (int_of_string (String.sub s n (String.length s - n)))
+        else
+          Member_named (Identifier (fromCoq_location l, s))
+
   let fromCoq_integerBaseType: CoqIntegerType.integerBaseType -> integerBaseType = function
     | Ichar           -> Ichar
     | Short           -> Short
@@ -902,13 +923,13 @@ module CHERIMorello : Memory = struct
        parens (!^ "struct" ^^^ !^ (Pp_symbol.to_string_pretty (fromCoq_Symbol_sym tag_sym))) ^^
          braces (
              comma_list (fun (ident, _, mval) ->
-                 dot ^^ (Pp_symbol.pp_identifier (fromCoq_Symbol_identifier ident)) ^^ equals ^^^ pp_mem_value mval
+                 dot ^^ !^ (Ctype.string_of_member_designator (fromCoq_member ident)) ^^ equals ^^^ pp_mem_value mval
                ) (List.map (fun ((a,b),c) -> (a,b,c)) xs)
            )
     | MVunion (tag_sym, membr_ident, mval) ->
        parens (!^ "union" ^^^ !^ (Pp_symbol.to_string_pretty (fromCoq_Symbol_sym tag_sym))) ^^
          braces (
-             dot ^^ Pp_symbol.pp_identifier (fromCoq_Symbol_identifier membr_ident) ^^ equals ^^^
+             dot ^^ !^ (Ctype.string_of_member_designator (fromCoq_member membr_ident)) ^^ equals ^^^
                pp_mem_value mval
            )
 
@@ -1141,13 +1162,13 @@ module CHERIMorello : Memory = struct
       | Some (Ctype (_, Struct tag_sym)) -> (* TODO: nested structs *)
          let offset = Z.sub addr alloc.base in
          let (offs, _) = lift_coq_serr (MM.offsetsof MM.coq_DEFAULT_FUEL (toCoq_SymMap tagDefs) (toCoq_Symbol_sym tag_sym)) in
-         let offs = List.map (fun ((id,ty),n) ->(fromCoq_Symbol_identifier id,ty,n)) offs in
+         let offs = List.map (fun ((id,ty),n) ->(fromCoq_member id,ty,n)) offs in
          let rec find = function
            | [] ->
               None
-           | (Symbol.Identifier (_, memb), _, off) :: offs ->
+           | (memb, _, off) :: offs ->
               if offset = off
-              then Some (string_of_prefix (fromCoq_Symbol_prefix alloc.prefix) ^ "." ^ memb)
+              then Some (string_of_prefix (fromCoq_Symbol_prefix alloc.prefix) ^ "." ^ Ctype.string_of_member_designator memb)
               else find offs
          in find offs
       | Some (Ctype (_, Array (ty, _))) ->
@@ -1211,11 +1232,11 @@ module CHERIMorello : Memory = struct
   (* Pointer shifting constructors *)
   let array_shift_ptrval tagDefs loc p ty iv = Undefined.return (lift_coq_serr @@ MM.array_shift_ptrval (toCoq_SymMap tagDefs) (toCoq_location loc) p (toCoq_ctype ty) iv)
   let member_shift_ptrval tagDefs p tag_sym memb_ident =
-    lift_coq_serr (MM.member_shift_ptrval (toCoq_SymMap tagDefs) p (toCoq_Symbol_sym tag_sym) (toCoq_Symbol_identifier memb_ident))
+    lift_coq_serr (MM.member_shift_ptrval (toCoq_SymMap tagDefs) p (toCoq_Symbol_sym tag_sym) (toCoq_member memb_ident))
   let eff_array_shift_ptrval loc ptrval ty iv =
     lift_coq_memM "eff_array_shift_ptrval" (MM.eff_array_shift_ptrval (toCoq_location loc) ptrval (toCoq_ctype ty) iv)
   let eff_member_shift_ptrval loc ptrval tag_sym memb_ident =
-    lift_coq_memM "eff_member_shift_ptrval" (MM.eff_member_shift_ptrval (toCoq_location loc) ptrval (toCoq_Symbol_sym tag_sym) (toCoq_Symbol_identifier memb_ident))
+    lift_coq_memM "eff_member_shift_ptrval" (MM.eff_member_shift_ptrval (toCoq_location loc) ptrval (toCoq_Symbol_sym tag_sym) (toCoq_member memb_ident))
 
   let memcpy loc ptrval1 ptrval2 size_int =
     lift_coq_memM "memcpy" (MM.memcpy (toCoq_location loc) ptrval1 ptrval2 size_int)
@@ -1321,10 +1342,10 @@ module CHERIMorello : Memory = struct
   let struct_mval tag_sym xs =
     MM.struct_mval
       (toCoq_Symbol_sym tag_sym)
-      (List.map (fun (i,ty,v) -> ((toCoq_Symbol_identifier i, toCoq_ctype ty),v) ) xs)
+      (List.map (fun (i,ty,v) -> ((toCoq_member i, toCoq_ctype ty),v) ) xs)
 
   let union_mval tag_sym memb_ident mval =
-    MM.union_mval (toCoq_Symbol_sym tag_sym) (toCoq_Symbol_identifier memb_ident) mval
+    MM.union_mval (toCoq_Symbol_sym tag_sym) (toCoq_member memb_ident) mval
 
   (* Memory value destructor *)
   (* We have this one implemented in Coq but it looks like
@@ -1336,8 +1357,8 @@ module CHERIMorello : Memory = struct
         (f_fval:floatingType -> floating_value -> 'a)
         (f_ptr:ctype -> pointer_value -> 'a)
         (f_array:mem_value list -> 'a)
-        (f_struct: Symbol.sym -> (Symbol.identifier * Ctype.ctype * mem_value) list -> 'a)
-        (f_union:Symbol.sym -> Symbol.identifier -> mem_value -> 'a): 'a
+        (f_struct: Symbol.sym -> (Ctype.member_designator * Ctype.ctype * mem_value) list -> 'a)
+        (f_union:Symbol.sym -> Ctype.member_designator -> mem_value -> 'a): 'a
     =
     match mval with
     | MVunspecified ty ->
@@ -1353,11 +1374,11 @@ module CHERIMorello : Memory = struct
     | MVstruct (tag_sym, xs) ->
        f_struct
          (fromCoq_Symbol_sym tag_sym)
-         (List.map (fun ((i,ty),v) -> (fromCoq_Symbol_identifier i, fromCoq_ctype ty,v) ) xs)
+         (List.map (fun ((i,ty),v) -> (fromCoq_member i, fromCoq_ctype ty,v) ) xs)
     | MVunion (tag_sym, memb_ident, mval') ->
        f_union
          (fromCoq_Symbol_sym tag_sym)
-         (fromCoq_Symbol_identifier memb_ident)
+         (fromCoq_member memb_ident)
          mval'
 
 

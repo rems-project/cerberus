@@ -33,7 +33,9 @@ let precedence = function
   | AilEunary (PostfixDecr, _)
   | AilEcall _
   | AilEmemberof _
-  | AilEmemberofptr _ -> Some 1
+  | AilEmemberofptr _
+  | AilEanonymous_memberof _
+  | AilEanonymous_memberofptr _ -> Some 1
 
   | AilEunary (Plus, _)
   | AilEunary (Minus, _)
@@ -519,11 +521,11 @@ let rec pp_constant = function
  | ConstantStruct (tag_sym, xs) ->
      P.parens (!^ "struct" ^^^ pp_id tag_sym) ^^ P.braces (
        comma_list (fun (memb_ident, cst) ->
-         P.dot ^^ Pp_symbol.pp_identifier memb_ident ^^ P.equals ^^^ pp_constant cst
+         P.dot ^^ !^ (Ctype.string_of_member_designator memb_ident) ^^ P.equals ^^^ pp_constant cst
        ) xs
      )
  | ConstantUnion (tag_sym, memb_ident, cst) ->
-     P.parens (!^ "union" ^^^ pp_id tag_sym) ^^ P.braces (P.dot ^^ Pp_symbol.pp_identifier memb_ident ^^ P.equals ^^^ pp_constant cst)
+     P.parens (!^ "union" ^^^ pp_id tag_sym) ^^ P.braces (P.dot ^^ !^ (Ctype.string_of_member_designator memb_ident) ^^ P.equals ^^^ pp_constant cst)
   | ConstantPredefined PConstantFalse ->
       pp_keyword "false"
   | ConstantPredefined PConstantTrue ->
@@ -619,14 +621,14 @@ let rec pp_expression_aux mk_pp_annot a_expr =
             P.braces (P.separate (P.comma ^^ P.space) (List.mapi f e_opts))
         | AilEstruct (tag_sym, xs) ->
               P.parens (!^ "struct" ^^^ pp_id tag_sym) ^^ P.braces (
-                comma_list (function (ident, e_opt) ->
-                  P.dot ^^ Pp_symbol.pp_identifier ident ^^ P.equals ^^^
+                comma_list (function (memb, e_opt) ->
+                  P.dot ^^ !^ (Ctype.string_of_member_designator memb) ^^ P.equals ^^^
                   Option.(value (map pp e_opt) ~default:(!^ "_"))
                 ) xs
               )
         | AilEunion (tag_sym, memb_ident, e_opt) ->
             P.parens (!^ "union" ^^^ pp_id tag_sym) ^^ P.braces (
-              P.dot ^^ Pp_symbol.pp_identifier memb_ident ^^ P.equals ^^^ (function None -> !^ "_" | Some e -> pp e) e_opt
+              P.dot ^^ !^ (Ctype.string_of_member_designator memb_ident) ^^ P.equals ^^^ (function None -> !^ "_" | Some e -> pp e) e_opt
             )
         | AilEcompound (qs, ty, e) ->
             P.parens (pp_ctype qs ty) ^^ P.braces (pp e)
@@ -654,6 +656,11 @@ let rec pp_expression_aux mk_pp_annot a_expr =
               pp_keyword "_Alignof" ^^ P.parens (pp_ctype qs ty)
         | AilEmemberof (e, ident) ->
             pp e ^^ P.dot ^^ Pp_symbol.pp_identifier ident
+        | AilEanonymous_memberof (e, n) ->
+            (* not C syntax: an anonymous structure or union member *)
+            pp e ^^ P.dot ^^ !^ (Ctype.string_of_member_designator (Ctype.Member_anonymous n))
+        | AilEanonymous_memberofptr (e, n) ->
+            pp e ^^ (!^ "->") ^^ !^ (Ctype.string_of_member_designator (Ctype.Member_anonymous n))
         | AilEmemberofptr (e, ident) ->
             (*TODO: do the parenthesis thing with the precedence function instead... *)
             let ptr_var = pp e in
@@ -820,24 +827,40 @@ let pp_alignment = function
   | AlignType ty ->
       pp_keyword "_Alignas" ^^ P.parens (pp_ctype no_qualifiers ty)
 
+(* the declarator name of a member (none for an anonymous structure or union member) *)
+let pp_member_name = function
+  | Some ident -> Pp_symbol.pp_identifier ident
+  | None -> P.empty
+
+(* the name (none for an anonymous structure or union, and for an unnamed bit-field), the
+   alignment and the width (for a bit-field) of a member *)
+let destruct_member_kind = function
+  | Ctype.Named_member (ident, align_opt) ->
+      (Some ident, align_opt, None)
+  | Ctype.Anonymous_member align_opt ->
+      (None, align_opt, None)
+  | Ctype.Bitfield_member (ident_opt, width) ->
+      (ident_opt, None, Some width)
+
+let pp_member_declaration membr =
+  let (ident_opt, align_opt, width_opt) = destruct_member_kind membr.Ctype.memb_kind in
+  P.optional (fun align -> pp_alignment align ^^ P.space) align_opt ^^
+  pp_ctype_declaration (pp_member_name ident_opt) membr.Ctype.memb_qs membr.Ctype.memb_ty ^^
+  P.optional (fun width -> P.space ^^ P.colon ^^^ pp_integer width) width_opt
+
 let pp_tag_definition (tag, (_, Annot.Attrs attrs, def)) =
   match def with
     | StructDef (ident_qs_tys, flexible_opt) ->
-        let ident_qs_tys = Ctype.named_members_TODO ident_qs_tys in
         pp_keyword "struct" ^^^ pp_id_type tag ^^^ P.braces (
           P.nest 2 (
             P.break 1 ^^
-            P.separate_map (P.semi ^^ P.break 1) (fun (ident, (_, align_opt, qs, ty)) ->
-              P.optional (fun align -> pp_alignment align ^^ P.space) align_opt ^^ 
-              pp_ctype_declaration  (Pp_symbol.pp_identifier ident) qs ty
-            ) ident_qs_tys
+            P.separate_map (P.semi ^^ P.break 1) pp_member_declaration ident_qs_tys
           ) ^^ P.semi ^^ P.break 1 ^^
           P.optional (fun (FlexibleArrayMember (_, ident, qs, elem_ty)) ->
             P.blank 2 ^^ pp_ctype_declaration (Pp_symbol.pp_identifier ident) qs (Ctype ([], Array (elem_ty, None))) ^^ P.semi ^^ P.break 1
           ) flexible_opt
           ) ^^ P.semi
     | UnionDef ident_qs_tys ->
-        let ident_qs_tys = Ctype.named_members_TODO ident_qs_tys in
         let s (Symbol.Identifier (_,s)) = s in
         let is_enum = match attrs with 
           | [] -> false
@@ -850,9 +873,10 @@ let pp_tag_definition (tag, (_, Annot.Attrs attrs, def)) =
           pp_keyword "enum" ^^^ pp_id_type tag ^^^ P.braces (
             P.nest 2 (
               P.break 1 ^^
-              P.separate_map (P.comma ^^ P.break 1) (fun (ident, (_, align_opt, qs, ty)) ->
+              P.separate_map (P.comma ^^ P.break 1) (fun membr ->
+                let (ident_opt, align_opt, _) = destruct_member_kind membr.Ctype.memb_kind in
                 P.optional (fun align -> pp_alignment align ^^ P.space) align_opt ^^
-                Pp_symbol.pp_identifier ident
+                pp_member_name ident_opt
               ) ident_qs_tys
             ) ^^ P.break 1
           ) ^^ P.semi
@@ -860,10 +884,7 @@ let pp_tag_definition (tag, (_, Annot.Attrs attrs, def)) =
           pp_keyword "union" ^^^ pp_id_type tag ^^^ P.braces (
             P.nest 2 (
               P.break 1 ^^
-              P.separate_map (P.semi ^^ P.break 1) (fun (ident, (_, align_opt, qs, ty)) ->
-                P.optional (fun align -> pp_alignment align ^^ P.space) align_opt ^^
-                pp_ctype_declaration (Pp_symbol.pp_identifier ident) qs ty
-              ) ident_qs_tys
+              P.separate_map (P.semi ^^ P.break 1) pp_member_declaration ident_qs_tys
             ) ^^ P.semi ^^ P.break 1
           ) ^^ P.semi
 

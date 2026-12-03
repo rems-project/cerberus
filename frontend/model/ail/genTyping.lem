@@ -20,6 +20,104 @@ let lookup_tag_definition tagDefs tag_sym =
   Maybe.map (fun (_, _, z) -> z) (Map.lookup tag_sym tagDefs)
 
 
+(* STD §6.7.2.1#13: the members of an anonymous structure or union member are considered
+ * to be members of the containing structure or union (recursively).
+ *
+ * This function returns the member designators leading from the struct/union [tag_sym]
+ * to the member [memb], with the qualifiers and type of the member declaration of each
+ * step (the last step is the member itself). The members of the type itself are found
+ * first (desugaring has already checked that the names are distinct); a flexible array
+ * member can only be a member of the type itself. *)
+val lookup_member_path:
+  Ctype.tag_definitions -> Symbol.sym -> member_designator ->
+  maybe (list (member_designator * qualifiers * ctype))
+let rec lookup_member_path tagDefs tag_sym memb =
+  let (membersDefs, flexible_opt) =
+    match lookup_tag_definition tagDefs tag_sym with
+      | Just (StructDef xs flexible_opt) -> (xs, flexible_opt)
+      | Just (UnionDef xs) -> (xs, Nothing)
+      | Nothing -> ([], Nothing)
+    end in
+  match (lookup_member_class memb membersDefs, flexible_opt, memb) with
+    | (Just (Member_bitfield _ _ _), _, _) ->
+        Utils.error "TODO(bit-fields): GenTyping.lookup_member_path"
+    | (Just (Member_designated _ (_, _, memb_qs, memb_ty)), _, _) ->
+        Just [(memb, memb_qs, memb_ty)]
+    | (Nothing, Just (FlexibleArrayMember _ flex_ident flex_qs flex_elem_ty), Member_named ident) ->
+        if ident = flex_ident then
+          Just [(memb, flex_qs, Ctype [] (Array flex_elem_ty Nothing))]
+        else
+          lookup_member_path_anonymous tagDefs memb (member_classes membersDefs)
+    | (Nothing, _, Member_named _) ->
+        lookup_member_path_anonymous tagDefs memb (member_classes membersDefs)
+    | (Nothing, _, Member_anonymous _) ->
+        Nothing
+  end
+
+and lookup_member_path_anonymous tagDefs memb = function
+  | [] ->
+      Nothing
+  | Member_designated (Member_anonymous n) (_, _, anon_qs, anon_ty) :: xs ->
+      (* NOTE: an anonymous structure or union can be atomic (with the _Atomic
+         qualifier) *)
+      match unatomic anon_ty with
+        | Ctype _ (Struct anon_tag) ->
+            match lookup_member_path tagDefs anon_tag memb with
+              | Just path -> Just ((Member_anonymous n, anon_qs, anon_ty) :: path)
+              | Nothing -> lookup_member_path_anonymous tagDefs memb xs
+            end
+        | Ctype _ (Union anon_tag) ->
+            match lookup_member_path tagDefs anon_tag memb with
+              | Just path -> Just ((Member_anonymous n, anon_qs, anon_ty) :: path)
+              | Nothing -> lookup_member_path_anonymous tagDefs memb xs
+            end
+        | _ ->
+            lookup_member_path_anonymous tagDefs memb xs
+      end
+  | _ :: xs ->
+      lookup_member_path_anonymous tagDefs memb xs
+end
+
+(* This function is only meant for diagnostics: it returns the identifier of a member
+ * designator and builds a dummy one for an anonymous member. *)
+val diagnostic_identifier_of_member: Loc.t -> member_designator -> Symbol.identifier
+let diagnostic_identifier_of_member loc = function
+  | Member_named ident -> ident
+  | Member_anonymous n -> Symbol.Identifier loc ("<anonymous " ^ show n ^ ">")
+end
+
+val memberof_expression:
+  bool -> expression genTypeCategory -> member_designator -> expression_ genTypeCategory
+let memberof_expression is_ptr a_e = function
+  | Member_named ident ->
+      if is_ptr then AilEmemberofptr a_e ident else AilEmemberof a_e ident
+  | Member_anonymous n ->
+      if is_ptr then AilEanonymous_memberofptr a_e n else AilEanonymous_memberof a_e n
+end
+
+(* The member accesses [a_e.memb1.memb2...] of [path] (from lookup_member_path): returns
+ * the outermost one, the intermediate ones are annotated with [mk_gtc qs ty] where [qs]
+ * combines the qualifiers of [a_e] ([qs]) and of the member declarations. *)
+val member_path_expression:
+  Loc.t ->
+  (qualifiers -> ctype -> genTypeCategory) ->
+  expression genTypeCategory ->
+  qualifiers ->
+  (member_designator * qualifiers * ctype) ->
+  list (member_designator * qualifiers * ctype) ->
+  (expression_ genTypeCategory * genTypeCategory)
+let rec member_path_expression loc mk_gtc a_e qs (memb, memb_qs, memb_ty) path =
+  let qs' = combine_qualifiers qs memb_qs in
+  match path with
+    | [] ->
+        (memberof_expression false a_e memb, mk_gtc qs' memb_ty)
+    | next :: path' ->
+        member_path_expression loc mk_gtc
+          (AnnotatedExpression (mk_gtc qs' memb_ty) [] loc
+            (memberof_expression false a_e memb)) qs' next path'
+  end
+
+
 (* NOTE: move in_range and try_ranges inside gen_typing_type_of_constant if Lem ever
  * allows recursive functions inside other functions... *)
 let in_range loc (n: integer) ity =
@@ -585,6 +683,117 @@ let rec annotate_expression annotate_block sigm gamm ctx
     | Nothing ->
         E.internal_error loc "annotate_and_cast_arguments ==> no proto"
   end in
+  (* STD §6.5.2.3#1, #3: [e.memb] (a member of an anonymous structure or union member is
+     accessed through it, see lookup_member_path) *)
+  let annotate_memberof e memb =
+    annotate_expression CTXmemberof e >>= fun a_e ->
+    let memb_loc = match memb with
+      | Member_named ident -> Loc.with_cursor_from (Loc.locOf e) (Loc.locOf ident)
+      | Member_anonymous _ -> Loc.locOf e
+    end in
+    let memb_ident = diagnostic_identifier_of_member loc memb in
+    (* the value of the AilEmemberof operator is an lvalue if [e] is an lvalue *)
+    match GenTypes.genTypeCategoryOf a_e with
+      | GenLValueType qs ty _ ->
+          (* NOTE: the member is not a "register" regardless of whether the
+              struct/union was *)
+          (* NOTE: the qualifiers of the value are the combination of the ones
+            of the left operand [e] and the ones in the declaration of the
+              member type (see §6.5.2.3#3 and #8) *)
+          (* NOTE: we use unatomic_ here because §6.5.2.3#1 says the first operand must be
+              "atomic, qualified, or unqualified structure or union type" *)
+          let mk_gtc qs' ty' = GenLValueType qs' ty' false in
+          let do_tag tag_sym =
+            match lookup_member_path tagDefs tag_sym memb with
+              | Just (step :: path) ->
+                  E.return (member_path_expression loc mk_gtc a_e qs step path)
+              | _ ->
+                  E.constraint_violation memb_loc (MemberofNoMemberLvalue memb_ident qs ty)
+            end in
+          if AAux.is_incomplete tagDefs ty then
+              E.constraint_violation (locOf e) (MemberofIncompleteLvalue qs ty)
+          else match unatomic_ ty with
+            | Struct tag_sym ->
+                do_tag tag_sym
+            | Union tag_sym ->
+                do_tag tag_sym
+            | _ ->
+                E.constraint_violation (with_cursor_from (locOf e) loc)
+                  (MemberofReferenceBaseTypeLvalue qs ty)
+          end
+      | GenRValueType gty ->
+          (* NOTE: even so we are dealing with a rvalue, the memberof operator might be
+              inside a sizeof(), and therefore not executed.
+              So the UB from §6.5.2.3#5, doesn't necessarily happens here *)
+          let mk_gtc _ ty' = GenRValueType (GenTypes.inject_type ty') in
+          let do_tag tag_sym =
+            match lookup_member_path tagDefs tag_sym memb with
+              | Just (step :: path) ->
+                  E.return (member_path_expression loc mk_gtc a_e no_qualifiers step path)
+              | _ ->
+                  E.constraint_violation memb_loc (MemberofNoMemberRvalue memb_ident gty)
+            end in
+          if GAux.is_incomplete tagDefs gty then
+            E.constraint_violation (locOf e) (MemberofIncompleteRvalue gty)
+          else match gty with
+            | GenAtomic (GenStruct tag_sym) ->
+                do_tag tag_sym
+            | GenAtomic (GenUnion tag_sym) ->
+                do_tag tag_sym
+            | GenStruct tag_sym ->
+                do_tag tag_sym
+            | GenUnion tag_sym ->
+                do_tag tag_sym
+            | _ ->
+                E.constraint_violation (with_cursor_from (locOf e) loc)
+                  (MemberofReferenceBaseTypeRvalue gty)
+          end
+    end in
+  (* STD §6.5.2.3#2, #4: [e->memb] *)
+  let annotate_memberofptr e memb =
+  (* NOTE: the qualifiers of the value are the combination of the ones
+      of the referenced type of left operand [e] and the ones in the
+      declaration of the member type (see §6.5.2.3#4) *)
+    let memb_loc = match memb with
+      | Member_named ident -> with_cursor_from (locOf e) (locOf ident)
+      | Member_anonymous _ -> locOf e
+    end in
+    let memb_ident = diagnostic_identifier_of_member loc memb in
+    annotate_rvalue e >>= function
+      | (e', gty) ->
+          match gty with
+            | GenPointer ref_qs (Ctype _ (Struct tag_sym) as ref_ty) ->
+                E.return (ref_qs, tag_sym, ref_ty)
+            | GenPointer ref_qs (Ctype _ (Atomic (Ctype _ (Struct tag_sym))) as ref_ty) ->
+                E.return (ref_qs, tag_sym, ref_ty)
+            | GenPointer ref_qs (Ctype _ (Union tag_sym) as ref_ty) ->
+                E.return (ref_qs, tag_sym, ref_ty)
+            | GenPointer ref_qs (Ctype _ (Atomic (Ctype _ (Union tag_sym))) as ref_ty) ->
+                E.return (ref_qs, tag_sym, ref_ty)
+            | GenPointer ref_qs ref_ty ->
+                E.constraint_violation (with_cursor_from (locOf e) loc) (MemberofptrReferenceBaseType ref_qs ref_ty)
+            | _ ->
+                E.constraint_violation (with_cursor_from (locOf e) loc) (MemberofptrReferenceTypeNotPointer gty)
+          end >>= fun (ref_qs, tag_sym, ref_ty) ->
+          if AAux.is_incomplete tagDefs ref_ty then
+            E.constraint_violation (locOf e) (MemberofptrIncomplete ref_qs ref_ty)
+          else match lookup_member_path tagDefs tag_sym memb with
+            | Just ((memb1, memb1_qs, memb1_ty) :: path) ->
+                (* the first access is through the pointer, the following ones (members
+                    of anonymous members) are on the resulting lvalue *)
+                let mk_gtc qs' ty' = GenLValueType qs' ty' false in
+                let qs1 = combine_qualifiers ref_qs memb1_qs in
+                match path with
+                  | [] ->
+                      E.return (memberof_expression true e' memb1, mk_gtc qs1 memb1_ty)
+                  | step :: path' ->
+                      let a_e1 = AnnotatedExpression (mk_gtc qs1 memb1_ty) [] loc (memberof_expression true e' memb1) in
+                      E.return (member_path_expression loc mk_gtc a_e1 qs1 step path')
+                end
+            | _ ->
+                E.constraint_violation memb_loc (MemberofptrNoMember memb_ident ref_qs ref_ty)
+          end
+    end in
   E.read_config >>= fun conf ->
   E.read_implementation >>= fun (_, int_impl) ->
   match expr_ with
@@ -777,22 +986,23 @@ let rec annotate_expression annotate_block sigm gamm ctx
         let struct_gty = GenStruct tag_sym in
         match lookup_tag_definition tagDefs tag_sym with
           | Just (StructDef membersDefs _) ->
-              let membersDefs = named_members_TODO membersDefs in
               (* NOTE: the potential flexible array member is never prevent in the list of expressions
                        (as it cannot be initialised with an initializer) *)
               if List.length xs <> List.length membersDefs then
                 E.internal_error loc "TODO: AilEstruct not the right number of members"
               else
-                E.mapM (fun (memb_ident, e_opt) ->
-                  match List.lookup memb_ident membersDefs with
-                    | Just (_, align_opt, memb_qs, memb_ty) ->
-                        maybe (E.return (memb_ident, Nothing)) (fun e ->
+                E.mapM (fun (memb, e_opt) ->
+                  match lookup_member_class memb membersDefs with
+                    | Just (Member_bitfield _ _ _) ->
+                        Utils.error "TODO(bit-fields): GenTyping.annotate_expression, AilEstruct/AilEunion"
+                    | Just (Member_designated _ (_, align_opt, memb_qs, memb_ty)) ->
+                        maybe (E.return (memb, Nothing)) (fun e ->
                           annotate_assignee true InitializationAsSimpleAssignment loc memb_ty e >>= fun a_e ->
-                          E.return (memb_ident, Just a_e)
+                          E.return (memb, Just a_e)
                         ) e_opt
                     | Nothing ->
                         E.constraint_violation loc
-                          (MemberofNoMemberRvalue memb_ident struct_gty)
+                          (MemberofNoMemberRvalue (diagnostic_identifier_of_member loc memb) struct_gty)
                   end
                 ) xs >>= fun a_xs ->
                 E.return (AilEstruct tag_sym a_xs, GenRValueType struct_gty)
@@ -806,14 +1016,15 @@ let rec annotate_expression annotate_block sigm gamm ctx
         let union_gty = GenUnion tag_sym in
         match lookup_tag_definition tagDefs tag_sym with
           | Just (UnionDef membersDefs) ->
-              let membersDefs = named_members_TODO membersDefs in
-              match List.lookup memb_ident membersDefs with
-                | Just (_, align_opt, _, memb_ty) ->
+              match lookup_member_class memb_ident membersDefs with
+                | Just (Member_bitfield _ _ _) ->
+                    Utils.error "TODO(bit-fields): GenTyping.annotate_expression, AilEstruct/AilEunion"
+                | Just (Member_designated _ (_, align_opt, _, memb_ty)) ->
                     annotate_assignee true InitializationAsSimpleAssignment loc memb_ty e >>= fun a_e ->
                     E.return (AilEunion tag_sym memb_ident (Just a_e), GenRValueType union_gty)
                 | Nothing ->
                     E.constraint_violation loc
-                      (MemberofNoMemberRvalue memb_ident union_gty)
+                      (MemberofNoMemberRvalue (diagnostic_identifier_of_member loc memb_ident) union_gty)
               end
           | _ ->
               E.internal_error loc "annotate_expression(AilEunion): failed to find a valid tag definition"
@@ -1153,183 +1364,16 @@ let rec annotate_expression annotate_block sigm gamm ctx
               E.internal_error loc "annotate_expression(AilEoffsetof)"
         end
 
-    | AilEmemberof e memb_ident ->
-        (* TODO: factorise *)
-        annotate_expression CTXmemberof e >>= fun a_e ->
-        (* the value of the AilEmemberof operator is an lvalue if [e] is an lvalue *)
-        match GenTypes.genTypeCategoryOf a_e with
-          | GenLValueType qs ty _ ->
-              (* NOTE: the member is not a "register" regardless of whether the
-                 struct/union was *)
-              (* NOTE: the qualifiers of the value are the combination of the ones
-                of the left operand [e] and the ones in the declaration of the
-                 member type (see §6.5.2.3#3 and #8) *)
-              (* NOTE: we use unatomic_ here because §6.5.2.3#1 says the first operand must be
-                 "atomic, qualified, or unqualified structure or union type" *)
-              if AAux.is_incomplete tagDefs ty then
-                  E.constraint_violation (locOf e) (MemberofIncompleteLvalue qs ty)
-              else match unatomic_ ty with
-                | Struct tag_sym ->
-                    let do_fail =
-                      E.constraint_violation (Loc.with_cursor_from (Loc.locOf e) (Loc.locOf memb_ident))
-                        (MemberofNoMemberLvalue memb_ident qs ty) in
-                    match lookup_tag_definition tagDefs tag_sym with
-                      | Just (StructDef membersDefs flexible_opt) ->
-                          let membersDefs = named_members_TODO membersDefs in
-                          match (List.lookup memb_ident membersDefs, flexible_opt) with
-                            | (Just (_, align_opt, memb_qs, memb_ty), _) ->
-                                E.return ( AilEmemberof a_e memb_ident
-                                         , GenLValueType (combine_qualifiers qs memb_qs) memb_ty false )
-                            | (Nothing, Just (FlexibleArrayMember attrs flex_ident flex_qs flex_elem_ty)) ->
-                                if memb_ident = flex_ident then
-                                  E.return ( AilEmemberof a_e memb_ident
-                                           , GenLValueType (combine_qualifiers qs flex_qs) (Ctype [] (Array flex_elem_ty Nothing)) false )
-                                else
-                                  do_fail
-                            | (Nothing, Nothing) ->
-                                do_fail
-                          end
-                      | _ ->
-                          E.internal_error loc "annotate_expression(AilEmemberof struct): failed to find a valid tag definition"
-                    end
-                | Union tag_sym ->
-                    match lookup_tag_definition tagDefs tag_sym with
-                      | Just (UnionDef membersDefs) ->
-                          let membersDefs = named_members_TODO membersDefs in
-                          match List.lookup memb_ident membersDefs with
-                            | Just (_, align_opt, memb_qs, memb_ty) ->
-                                E.return ( AilEmemberof a_e memb_ident
-                                         , GenLValueType (combine_qualifiers qs memb_qs) memb_ty false )
-                            | Nothing ->
-                                E.constraint_violation (with_cursor_from (locOf e) (locOf memb_ident))
-                                                       (MemberofNoMemberLvalue memb_ident qs ty)
-                          end
-                      | _ ->
-                          E.internal_error loc "annotate_expression(AilEmemberof union): failed to find a valid tag definition"
-                    end
-                | _ ->
-                    E.constraint_violation (with_cursor_from (locOf e) loc) (MemberofReferenceBaseTypeLvalue qs ty)
-              end
-          | GenRValueType gty ->
-              (* NOTE: even so we are dealing with a rvalue, the memberof operator might be
-                 inside a sizeof(), and therefore not executed.
-                 So the UB from §6.5.2.3#5, doesn't necessarily happens here *)
-              let do_struct tag_sym =
-                let do_fail =
-                  E.constraint_violation (Loc.with_cursor_from (Loc.locOf e) (Loc.locOf memb_ident))
-                    (MemberofNoMemberRvalue memb_ident gty) in
-                match lookup_tag_definition tagDefs tag_sym with
-                  | Just (StructDef membersDefs flexible_opt) ->
-                      let membersDefs = named_members_TODO membersDefs in
-                      match (List.lookup memb_ident membersDefs, flexible_opt) with
-                        | (Just (_, align_opt, _, memb_ty), _) ->
-                            E.return (AilEmemberof a_e memb_ident, GenRValueType (GenTypes.inject_type memb_ty))
-                        | (Nothing, Just (FlexibleArrayMember attrs flex_ident flex_qs flex_elem_ty)) ->
-                            if memb_ident = flex_ident then
-                              E.return ( AilEmemberof a_e memb_ident
-                                       , GenRValueType (GenTypes.inject_type (Ctype [] (Array flex_elem_ty Nothing))) )
-                            else
-                              do_fail
-                        | (Nothing, Nothing) ->
-                            do_fail
-                      end
-                  | _ ->
-                      E.internal_error loc "annotate_expression(AilEmemberof struct): failed to find a valid tag definition"
-                end in
-              let do_union tag_sym =
-                match lookup_tag_definition tagDefs tag_sym with
-                  | Just (UnionDef membersDefs) ->
-                      let membersDefs = named_members_TODO membersDefs in
-                      match List.lookup memb_ident membersDefs with
-                        | Just (_, align_opt, _, memb_ty) ->
-                            E.return (AilEmemberof a_e memb_ident, GenRValueType (GenTypes.inject_type memb_ty))
-                        | Nothing ->
-                            E.constraint_violation (with_cursor_from (locOf e) (locOf memb_ident))
-                                                   (MemberofNoMemberRvalue memb_ident gty)
-                      end
-                  | _ ->
-                      E.internal_error loc "annotate_expression(AilEmemberof union): failed to find a valid tag definition"
-                end in
-              if GAux.is_incomplete tagDefs gty then
-                E.constraint_violation (locOf e) (MemberofIncompleteRvalue gty)
-              else match gty with
-                | GenAtomic (GenStruct tag_sym) ->
-                    do_struct tag_sym
-                | GenAtomic (GenUnion tag_sym) ->
-                    do_union tag_sym
-                | GenStruct tag_sym ->
-                    do_struct tag_sym
-                | GenUnion tag_sym ->
-                    do_union tag_sym
-                | _ ->
-                    E.constraint_violation (with_cursor_from (locOf e) loc) (MemberofReferenceBaseTypeRvalue gty)
-              end
-        end
+    | AilEmemberof e ident ->
+        annotate_memberof e (Member_named ident)
+    | AilEanonymous_memberof e n ->
+        annotate_memberof e (Member_anonymous n)
 
-    | AilEmemberofptr e memb_ident ->
-      (* NOTE: the qualifiers of the value are the combination of the ones
-         of the referenced type of left operand [e] and the ones in the
-         declaration of the member type (see §6.5.2.3#4) *)
-        annotate_rvalue e >>= function
-          | (e', gty) ->
-              match gty with
-                | GenPointer ref_qs (Ctype _ (Struct tag_sym) as ref_ty) ->
-                    E.return (ref_qs, Left tag_sym, ref_ty)
-                | GenPointer ref_qs (Ctype _ (Atomic (Ctype _ (Struct tag_sym))) as ref_ty) ->
-                    E.return (ref_qs, Left tag_sym, ref_ty)
-                | GenPointer ref_qs (Ctype _ (Union tag_sym) as ref_ty) ->
-                    E.return (ref_qs, Right tag_sym, ref_ty)
-                | GenPointer ref_qs (Ctype _ (Atomic (Ctype _ (Union tag_sym))) as ref_ty) ->
-                    E.return (ref_qs, Right tag_sym, ref_ty)
-                | GenPointer ref_qs ref_ty ->
-                    E.constraint_violation (with_cursor_from (locOf e) loc) (MemberofptrReferenceBaseType ref_qs ref_ty)
-                | _ ->
-                    E.constraint_violation (with_cursor_from (locOf e) loc) (MemberofptrReferenceTypeNotPointer gty)
-              end >>= function
-                | (ref_qs, Left tag_sym, ref_ty) ->
-                    let do_fail =
-                      E.constraint_violation (with_cursor_from (locOf e) (locOf memb_ident))
-                        (MemberofptrNoMember memb_ident ref_qs ref_ty) in
-                    if AAux.is_incomplete tagDefs ref_ty then
-                      E.constraint_violation (locOf e) (MemberofptrIncomplete ref_qs ref_ty)
-                    else match lookup_tag_definition tagDefs tag_sym with
-                      | Just (StructDef membersDefs flexible_opt) ->
-                          let membersDefs = named_members_TODO membersDefs in
-                          match (List.lookup memb_ident membersDefs, flexible_opt) with
-                            | (Just (_, align_opt, memb_qs, memb_ty), _) ->
-                                E.return ( AilEmemberofptr e' memb_ident
-                                         , GenLValueType (combine_qualifiers ref_qs memb_qs) memb_ty false )
-                            | (Nothing, Just (FlexibleArrayMember attrs flex_ident flex_qs flex_elem_ty)) ->
-                                if memb_ident = flex_ident then
-                                  E.return ( AilEmemberofptr e' memb_ident
-                                           , GenLValueType (combine_qualifiers ref_qs flex_qs) (Ctype [] (Array flex_elem_ty Nothing)) false )
-                                else
-                                  do_fail
-                            | (Nothing, Nothing) ->
-                                do_fail
-                          end
-                      | _ ->
-                          E.internal_error loc "annotate_expression(AilEmemberofptr struct): failed to find a valid tag definition"
-                    end
-                | (ref_qs, Right tag_sym, ref_ty) ->
-                    if AAux.is_incomplete tagDefs ref_ty then
-                      E.constraint_violation (locOf e) (MemberofptrIncomplete ref_qs ref_ty)
-                    else match lookup_tag_definition tagDefs tag_sym with
-                      | Just (UnionDef membersDefs) ->
-                          let membersDefs = named_members_TODO membersDefs in
-                          match List.lookup memb_ident membersDefs with
-                            | Just (_, align_opt, memb_qs, memb_ty) ->
-                                E.return ( AilEmemberofptr e' memb_ident
-                                         , GenLValueType (combine_qualifiers ref_qs memb_qs) memb_ty false )
-                            | Nothing ->
-                                E.constraint_violation (with_cursor_from (locOf e) (locOf memb_ident))
-                                                       (MemberofptrNoMember memb_ident ref_qs ref_ty)
-                          end
-                      | _ ->
-                          E.internal_error loc "annotate_expression(AilEmemberofptr union): failed to find a valid tag definition"
-                    end
-              end
-        end
+
+    | AilEmemberofptr e ident ->
+        annotate_memberofptr e (Member_named ident)
+    | AilEanonymous_memberofptr e n ->
+        annotate_memberofptr e (Member_anonymous n)
 
     | AilEassign e1 e2 ->
         annotate_expression CTXassign e1 >>= fun e1' ->
@@ -1812,7 +1856,7 @@ and nonarray_lvalue_conversion sigm a_expr =
     | GenLValueType qs ty isRegister ->
         if not (AAux.is_array ty) then
           let rvalue_ty = unatomic_ (AAux.unqualify ty) in
-          if AAux.is_incomplete sigm ty then
+          if AAux.is_incomplete tagDefs ty then
             E.internal_error loc "TODO: nonarray_lvalue_conversion ==> undefined behaviour"
           else
             E.return (
@@ -1872,7 +1916,7 @@ and function_decay sigm a_expr =
  *
  * NOTE: the check that array indices are integer constant expressions is dealt with
  * by the desugaring (see Config.allow_non_constant_offsetof_designator).
- * TODO(bitfield): add the check for UB144b_offsetof_bitfield *)
+ * TODO(bit-fields): add the check for UB144b_offsetof_bitfield *)
 and annotate_offsetof_designator annotate_block sigm gamm
   (Ctype _ cur_ty_desc as cur_ty) path
 =
@@ -1885,40 +1929,26 @@ and annotate_offsetof_designator annotate_block sigm gamm
         let memb_ty_opt =
           (* NOTE: unlike for the . operator (§6.5.2.3#1), the type can't be atomic
            * here: accessing a member of an atomic object is undefined (§6.5.2.3#5) *)
+          (* NOTE: the member may be a member of an anonymous structure or union
+           * member (§6.7.2.1#13): lookup_member_path gives the path to it, whose
+           * last step has the type of the member *)
+          let lookup tag_sym =
+            match lookup_member_path tagDefs tag_sym (Member_named memb_ident) with
+              | Just path ->
+                  match List.reverse path with
+                    | (_, _, memb_ty) :: _ -> Just memb_ty
+                    | []                   -> Nothing
+                  end
+              | Nothing ->
+                  Nothing
+            end in
           if AAux.is_incomplete tagDefs cur_ty then
             Nothing
           else match cur_ty_desc with
             | Struct tag_sym ->
-                match lookup_tag_definition tagDefs tag_sym with
-                  | Just (StructDef membersDefs flexible_opt) ->
-                      let membersDefs = named_members_TODO membersDefs in
-                      match (List.lookup memb_ident membersDefs, flexible_opt) with
-                        | (Just (_, _, _, memb_ty), _) ->
-                            Just memb_ty
-                        | (Nothing, Just (FlexibleArrayMember _ flex_ident _ flex_elem_ty)) ->
-                            if memb_ident = flex_ident then
-                              Just (Ctype [] (Array flex_elem_ty Nothing))
-                            else
-                              Nothing
-                        | (Nothing, Nothing) ->
-                            Nothing
-                      end
-                  | _ ->
-                      Nothing
-                end
+                lookup tag_sym
             | Union tag_sym ->
-                match lookup_tag_definition tagDefs tag_sym with
-                  | Just (UnionDef membersDefs) ->
-                      let membersDefs = named_members_TODO membersDefs in
-                      match List.lookup memb_ident membersDefs with
-                        | Just (_, _, _, memb_ty) ->
-                            Just memb_ty
-                        | Nothing ->
-                            Nothing
-                      end
-                  | _ ->
-                      Nothing
-                end
+                lookup tag_sym
             | _ ->
                 Nothing
           end in
@@ -2509,24 +2539,30 @@ let annotate_sigma sigm =
     end
   ) sigm.function_definitions >>= fun function_defs' ->
 
-  let check_member is_struct (ident, (_, _, qs, ty)) =
+  let check_member is_struct memb (_, _, qs, ty) =
+    let memb_loc = match memb with
+      | Member_named ident -> Loc.locOf ident
+      | Member_anonymous _ -> Loc.locOf ty
+    end in
     E.add "§6.7.2.1#3" >>= fun () ->
     if is_struct && AilTypesAux.has_flexible_array_member tagDefs ty then
-      E.constraint_violation (Loc.locOf ident) StructMemberFlexibleArray
+      E.constraint_violation memb_loc StructMemberFlexibleArray
     else if AilTypesAux.is_function ty then
-      E.constraint_violation (Loc.locOf ident) (StructMemberFunctionType ident)
+      E.constraint_violation memb_loc (StructMemberFunctionType (diagnostic_identifier_of_member memb_loc memb))
     else if AilTypesAux.is_incomplete tagDefs ty then
-      E.constraint_violation (Loc.locOf ident) (StructMemberIncompleteType qs ty)
+      E.constraint_violation memb_loc (StructMemberIncompleteType qs ty)
     else
       E.return () in
   E.mapM_ (function
     | (_, (_, _, StructDef xs flexible_opt)) ->
-        let xs = named_members_TODO xs in
-        E.mapM_ (check_member true) xs >>= fun () ->
-        E.mapM_ (fun (_, (_, _, qs, ty)) ->
-          (* TODO: check that it is ok to use wf_lvalue (instead of just wf_type) *)
-          AilWf.wf_lvalue tagDefs qs ty
-        ) xs >>= fun () ->
+        E.mapM_ (function
+          | Member_bitfield _ _ _ ->
+              E.internal_error Loc.unknown"TODO(bit-fields): GenTyping.annotate_sigma, well-formedness of a tag definition"
+          | Member_designated memb ((_, _, qs, ty) as membr) ->
+              check_member true memb membr >>= fun () ->
+              (* TODO: check that it is ok to use wf_lvalue (instead of just wf_type) *)
+              AilWf.wf_lvalue tagDefs qs ty
+        end) (member_classes xs) >>= fun () ->
         match flexible_opt with
           | Nothing ->
               E.return ()
@@ -2534,12 +2570,14 @@ let annotate_sigma sigm =
               AilWf.wf_lvalue tagDefs flex_qs (Ctype [] (Array flex_elem_ty Nothing))
         end
     | (_, (_, _, UnionDef xs)) ->
-        let xs = named_members_TODO xs in
-        E.mapM_ (check_member false) xs >>= fun () ->
-        E.mapM_ (fun (_, (_, _, qs, ty)) ->
-          (* TODO: check that it is ok to use wf_lvalue (instead of just wf_type) *)
-          AilWf.wf_lvalue tagDefs qs ty
-        ) xs
+        E.mapM_ (function
+          | Member_bitfield _ _ _ ->
+              E.internal_error Loc.unknown "TODO(bit-fields): GenTyping.annotate_sigma, well-formedness of a tag definition"
+          | Member_designated memb ((_, _, qs, ty) as membr) ->
+              check_member false memb membr >>= fun () ->
+              (* TODO: check that it is ok to use wf_lvalue (instead of just wf_type) *)
+              AilWf.wf_lvalue tagDefs qs ty
+        end) (member_classes xs)
   end) (Map_extra.toList tagDefs) >>= fun () ->
 
   E.return <|
