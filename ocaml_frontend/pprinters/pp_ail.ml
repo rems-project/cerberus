@@ -244,8 +244,13 @@ type declarator =
   | Decl_array of P.document   (* starts with a '[' *)
   | Decl_other of P.document   (* starts with an identifier or a '(' *)
 
-let pp_ctype_aux ~is_human pp_ident_opt qs cty =
-  let rec aux qs (Ctype (annots, ty)) (decl: declarator) : P.document =
+(* NOTE: with [atomic_qualifier], an atomic type is printed with the qualifier form
+ * (e.g. `_Atomic int`, `int*_Atomic`) instead of the specifier form `_Atomic(T)`. *)
+let pp_ctype_aux ~is_human ?(atomic_qualifier=false) pp_ident_opt qs cty =
+  (* [is_atomic]: the type is the operand of an atomic type printed with the qualifier form *)
+  let rec aux ?(is_atomic=false) qs (Ctype (annots, ty)) (decl: declarator) : P.document =
+    let pp_qualifiers qs =
+      pp_qualifiers qs ^^ (if is_atomic then pp_keyword "_Atomic" ^^ P.space else P.empty) in
     let pp_base doc =
       doc ^^
       begin match decl with
@@ -281,7 +286,7 @@ let pp_ctype_aux ~is_human pp_ident_opt qs cty =
     in
     match annot_doc with
       | Some doc ->
-          pp_base doc
+          pp_base ((if is_atomic then pp_keyword "_Atomic" ^^ P.space else P.empty) ^^ doc)
       | None ->
           begin match ty with
             | Void ->
@@ -321,6 +326,13 @@ let pp_ctype_aux ~is_human pp_ident_opt qs cty =
                     | Decl_other decl_doc ->
                         P.space ^^ decl_doc
                   end))
+            | Atomic (Ctype (_, atom_ty) as ty)
+              when atomic_qualifier && not is_atomic &&
+                   (match atom_ty with Array _ | Function _ | FunctionNoParams _
+                    | Atomic _ -> false | _ -> true) ->
+                (* NOTE: the excluded types can't be atomic (STD §6.7.2.4#3), and for
+                 * them the qualifier form would denote another type *)
+                aux ~is_atomic:true qs ty decl
             | Atomic ty ->
                 pp_base (
                   pp_qualifiers qs ^^ pp_keyword "_Atomic" ^^
@@ -339,8 +351,8 @@ let pp_ctype_aux ~is_human pp_ident_opt qs cty =
   aux qs cty
     (match pp_ident_opt with Some pp_ident -> Decl_other pp_ident | None -> Decl_empty)
 
-let pp_ctype ?(is_human=false) qs ty =
-  pp_ctype_aux ~is_human None qs ty
+let pp_ctype ?(is_human=false) ?(atomic_qualifier=false) qs ty =
+  pp_ctype_aux ~is_human ~atomic_qualifier None qs ty
 
 let pp_ctype_declaration pp_ident qs ty =
   pp_ctype_aux ~is_human:false (Some pp_ident) qs ty
