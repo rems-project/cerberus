@@ -109,7 +109,7 @@ proc loaded_pointer_to_Bool (_ptr: loaded pointer) : eff loaded integer :=
   end
 
 fun is_floating(ty: ctype): boolean :=
-  ty = 'float' \/ ty = 'double' \/ ty = 'long_double'
+  ty = 'float' \/ ty = 'double' \/ ty = 'long double'
 
 fun params_length_aux (acc: integer, cs: [ctype]): integer :=
   case cs of
@@ -804,7 +804,7 @@ proc [ailname = "__builtin_ffsl"] ffsl_proxy (n_ptr: pointer): eff loaded intege
   end
 
 proc [ailname = "__builtin_ffsll"] ffsll_proxy (n_ptr: pointer): eff loaded integer :=
-  let strong n_loaded: loaded integer = load('signed long_long', n_ptr) in
+  let strong n_loaded: loaded integer = load('signed long long', n_ptr) in
   case n_loaded of
     | Specified (n: integer) =>
         pcall(<builtin_generic_ffs>, n)
@@ -860,7 +860,7 @@ proc [ailname = "__builtin_unreachable"] unreachable_proxy (): eff unit :=
   pure(undef(<<DUMMY(__builtin_unreachable)>>))
 
 proc [ailname = "__builtin_unspec_byte_to_zero"] unspec_to_zero_proxy (ptr: pointer): eff loaded integer :=
-  let strong x: loaded integer = load('unsigned ichar', ptr) in
+  let strong x: loaded integer = load('unsigned char', ptr) in
   case x of
     | Specified (_: integer) =>
         pure(x)

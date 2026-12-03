@@ -109,7 +109,7 @@ proc loaded_pointer_to_Bool (_ptr: loaded pointer) : eff loaded integer :=
   end
 
 fun is_floating(ty: ctype): boolean :=
-  ty = 'float' \/ ty = 'double' \/ ty = 'long_double'
+  ty = 'float' \/ ty = 'double' \/ ty = 'long double'
 
 fun params_length_aux (acc: integer, cs: [ctype]): integer :=
   case cs of

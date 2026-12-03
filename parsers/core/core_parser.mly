@@ -17,6 +17,10 @@ open Ctype
 let pos = Cerb_position.from_lexing
 let region (x,y) = Cerb_location.region (pos x, pos y)
 let pointCursor x = Cerb_location.PointCursor (pos x)
+(* NOTE: [region] (above), [point] and [noCursor] are used by the grammar of C type
+   names (parsers/c/ctype.mly) *)
+let point x = Cerb_location.point (pos x)
+let noCursor = Cerb_location.NoCursor
 
 let sym_compare =
   Symbol.instance_Basic_classes_Ord_Symbol_sym_dict.compare_method
@@ -269,7 +273,7 @@ let rec symbolify_ctype (Ctype (annots, ty)) =
       Eff.return (Atomic ty')
   | Function (ret_ty, params, isVariadic) ->
       symbolify_ctype ret_ty >>= fun ret_ty' ->
-      Eff.mapM (fun (qs, ty, _) -> symbolify_ctype ty >>= fun ty' -> Eff.return (qs, ty', false)) params >>= fun params' ->
+      Eff.mapM (fun (qs, ty, is_reg) -> symbolify_ctype ty >>= fun ty' -> Eff.return (qs, ty', is_reg)) params >>= fun params' ->
       Eff.return (Function (ret_ty', params', isVariadic))
   | FunctionNoParams ret_ty ->
       symbolify_ctype ret_ty >>= fun ret_ty' ->
@@ -1093,16 +1097,13 @@ let mk_file decls =
 %token <Core_parser_util._sym Mem_common.generic_memop> MEMOP_OP
 %token PTRMEMBERSHIFT
 
-(* ctype tokens *)
-%token CONST
-%token VOID ATOMIC DOTS
-%token FLOAT DOUBLE LONG_DOUBLE
-%token ICHAR SHORT INT LONG LONG_LONG
-%token CHAR BOOL SIGNED UNSIGNED
-%token INT8_T INT16_T INT32_T INT64_T UINT8_T UINT16_T UINT32_T UINT64_T
-%token INTPTR_T INTMAX_T UINTPTR_T UINTMAX_T
-%token SIZE_T PTRDIFF_T
-%token STRUCT UNION
+(* ctype tokens: these are the tokens of the grammar of C type names
+   (parsers/c/ctype.mly) *)
+%token CONST RESTRICT VOLATILE ATOMIC
+%token VOID CHAR SHORT INT LONG FLOAT DOUBLE SIGNED UNSIGNED BOOL COMPLEX
+%token STRUCT UNION ENUM
+%token ALIGNAS TYPEDEF EXTERN STATIC THREAD_LOCAL AUTO REGISTER INLINE NORETURN
+%token ELLIPSIS
 
 (* C11 memory orders *)
 %token SEQ_CST RELAXED RELEASE ACQUIRE CONSUME ACQ_REL
@@ -1122,7 +1123,7 @@ let mk_file decls =
 %nonassoc ELSE
 
 (* list expression symbols *)
-%token BRACKETS COLON_COLON
+%token COLON_COLON
 
 
 (* Core exception operators *)
@@ -1130,7 +1131,7 @@ let mk_file decls =
 
 (* Core sequencing operators *)
 %token LET WEAK STRONG UNSEQ IN END BOUND PURE MEMOP PCALL CCALL
-%token SQUOTE LPAREN RPAREN LBRACKET RBRACKET LBRACE RBRACE COLON_EQ COLON SEMICOLON DOT COMMA NEG
+%token SQUOTE LPAREN RPAREN LBRACK RBRACK LBRACE RBRACE COLON_EQ COLON SEMICOLON DOT COMMA NEG
 
 
 (* SEMICOLON has higher priority than IN *)
@@ -1224,7 +1225,7 @@ start:
 
 
 attribute:
-  | attrs= delimited(LBRACKET, separated_list(COMMA, attribute_pair), RBRACKET)
+  | attrs= delimited(LBRACK, separated_list(COMMA, attribute_pair), RBRACK)
       { attrs }
 attribute_pair:
   | AILNAME EQ str= CSTRING
@@ -1247,111 +1248,38 @@ attribute_pair:
 
 
 (* BEGIN Ail types *)
-integer_base_type:
-| ICHAR
-    { Ctype.Ichar }
-| SHORT
-    { Ctype.Short }
-| INT
-    { Ctype.Int_ }
-| LONG
-    { Ctype.Long }
-| LONG_LONG
-    { Ctype.LongLong }
+(* A C type is written as a C type name (STD §6.7.7), using the grammar shared with
+ * the CN parser (parsers/c/ctype.mly, merged with this file, see the dune file).
+ * It is turned into a Ctype.ctype by Core_ctype_of_cabs. *)
+ctype:
+| tyname= type_name
+    { let loc = region ($startpos, $endpos) NoCursor in
+      match Core_ctype_of_cabs.ctype_of_type_name loc tyname with
+        | Ok ty ->
+            ty
+        | Error (loc, msg) ->
+            raise (Core_parser_util.Core_error (loc, Errors.Core_parser_unknown_ctype msg)) }
 ;
 
 integer_type:
-| CHAR
-    { Ctype.Char }
-| BOOL
-    { Ctype.Bool }
-| INT8_T
-    { Ctype.Signed (Ctype.IntN_t 8) }
-| INT16_T
-    { Ctype.Signed (Ctype.IntN_t 16) }
-| INT32_T
-    { Ctype.Signed (Ctype.IntN_t 32) }
-| INT64_T
-    { Ctype.Signed (Ctype.IntN_t 64) }
-| UINT8_T
-    { Ctype.Unsigned (Ctype.IntN_t 8) }
-| UINT16_T
-    { Ctype.Unsigned (Ctype.IntN_t 16) }
-| UINT32_T
-    { Ctype.Unsigned (Ctype.IntN_t 32) }
-| UINT64_T
-    { Ctype.Unsigned (Ctype.IntN_t 64) }
-| INTMAX_T
-    { Ctype.(Signed Intmax_t) }
-| INTPTR_T
-    { Ctype.(Signed Intptr_t) }
-| UINTMAX_T
-    { Ctype.(Unsigned Intmax_t) }
-| UINTPTR_T
-    { Ctype.(Unsigned Intptr_t) }
-| SIGNED ibty= integer_base_type
-    { Ctype.Signed ibty }
-| UNSIGNED ibty= integer_base_type
-    { Ctype.Unsigned ibty }
-| SIZE_T
-    { Ctype.Size_t }
-| PTRDIFF_T
-    { Ctype.Ptrdiff_t }
-;
-
-floating_type:
-| FLOAT
-    { Ctype.(RealFloating Float) }
-| DOUBLE
-    { Ctype.(RealFloating Double) }
-| LONG_DOUBLE
-    { Ctype.(RealFloating LongDouble) }
-;
-
-basic_type:
-| ity= integer_type
-    { Ctype.Integer ity }
-| fty= floating_type
-    { Ctype.Floating fty }
-;
-
-ctype:
-| VOID
-    { Ctype.void }
-| bty= basic_type
-  { Ctype ([], Basic bty) }
-| ty= ctype LBRACKET n_opt= INT_CONST? RBRACKET
-    { Ctype ([], Array (ty, n_opt)) }
-| ty= ctype params= delimited(LPAREN, params, RPAREN)
-    { let (tys, is_variadic) = params in
-      Ctype ([], Function (ty, List.map (fun ty -> (Ctype.no_qualifiers, ty, false)) tys, false)) }
-| CONST ty= ctype STAR
-    { Ctype ([], Pointer ({ no_qualifiers with const= true }, ty)) }
-| ty= ctype STAR
-    { Ctype ([], Pointer (no_qualifiers, ty)) }
-| ATOMIC ty= delimited(LPAREN, ctype, RPAREN)
-    { Ctype ([], Atomic ty) }
-| (* TODO: check the lexing *) str= SYM
-    { match Builtins.translate_builtin_typenames ("__cerbty_" ^ fst str) with
-        | Some ty ->
+| tyname= type_name
+    { let loc = region ($startpos, $endpos) NoCursor in
+      match Core_ctype_of_cabs.integer_type_of_type_name loc tyname with
+        | Ok ty ->
             ty
-        | None ->
-            let loc = region ($startpos, $endpos) NoCursor in
-            raise (Core_parser_util.Core_error (loc, Errors.Core_parser_unknown_ctype (fst str)))
-    }
-| STRUCT tag= SYM
-    (* NOTE: we only collect the string name here *)
-    { Ctype.Ctype ([], Ctype.Struct (Symbol.Symbol ("", -1, SD_Id (fst tag)))) }
-| UNION tag= SYM
-    (* NOTE: we only collect the string name here *)
-    { Ctype.Ctype ([], Ctype.Union (Symbol.Symbol ("", -1, SD_Id (fst tag)))) }
+        | Error (loc, msg) ->
+            raise (Core_parser_util.Core_error (loc, Errors.Core_parser_unknown_ctype msg)) }
 ;
 
-params:
-| xs= separated_list(COMMA, ctype)
-    { (xs, false) }
-| xs= separated_list(COMMA, ctype) COMMA DOTS
-    { (xs, true) }
+(* NOTE: these two are used by the grammar of C type names *)
+%public %inline NAME:
+| x= SYM
+    { fst x }
+;
+
+%public %inline c_constant:
+| n= INT_CONST
+    { Cabs.CabsInteger_const (Z.to_string n, None) }
 ;
 (* END Ail types *)
 
@@ -1366,11 +1294,11 @@ core_object_type:
 (*
 | CFUNCTION LPAREN UNDERSCORE COMMA nparams= INT_CONST RPAREN
     { OTy_cfunction (None, Z.to_int nparams, false) }
-| CFUNCTION LPAREN UNDERSCORE COMMA nparams= INT_CONST COMMA DOTS RPAREN
+| CFUNCTION LPAREN UNDERSCORE COMMA nparams= INT_CONST COMMA ELLIPSIS RPAREN
     { OTy_cfunction (None, Z.to_int nparams, true) }
 | CFUNCTION LPAREN ret_oTy= core_object_type COMMA nparams= INT_CONST RPAREN
     { OTy_cfunction (Some ret_oTy, Z.to_int nparams, false) }
-| CFUNCTION LPAREN ret_oTy= core_object_type COMMA nparams= INT_CONST COMMA DOTS RPAREN
+| CFUNCTION LPAREN ret_oTy= core_object_type COMMA nparams= INT_CONST COMMA ELLIPSIS RPAREN
     { OTy_cfunction (Some ret_oTy, Z.to_int nparams, true) }
    *)
 (*
@@ -1396,7 +1324,7 @@ core_base_type:
     { BTy_boolean }
 | CTYPE
     { BTy_ctype }
-| baseTy= delimited(LBRACKET, core_base_type, RBRACKET)
+| baseTy= delimited(LBRACK, core_base_type, RBRACK)
     { BTy_list baseTy }
 | baseTys= delimited(LPAREN, separated_list(COMMA, core_base_type), RPAREN)
     { BTy_tuple baseTys }
@@ -1490,12 +1418,11 @@ dtor:
     { Dunspecified }
 
 list_pattern:
-| BRACKETS COLON bTy= core_base_type
-  { let loc = region ($startpos, $endpos) NoCursor in
-    Pattern ([Aloc loc], CaseDtor (Dnil (ensure_list_core_base_type loc bTy), [])) }
+(* NOTE: the empty list `[]: bTy` is the last production with no element (`[]` is
+   lexed as two tokens, like in the C type `char[]`) *)
 |  _pat1= pattern COLON_COLON _pat2= pattern
   { Pattern ([Aloc (region ($startpos, $endpos) NoCursor)], CaseDtor (Dcons, [_pat1; _pat2])) }
-| _pats= delimited(LBRACKET, separated_list(COMMA, pattern) , RBRACKET) COLON bTy= core_base_type
+| _pats= delimited(LBRACK, separated_list(COMMA, pattern) , RBRACK) COLON bTy= core_base_type
     { let loc = (region ($startpos, $endpos) NoCursor) in
       mk_list_pat (ensure_list_core_base_type loc bTy) _pats }
 
@@ -1558,12 +1485,10 @@ value:
 
 
 list_pexpr:
-| BRACKETS COLON bTy= core_base_type
-    { let loc = (region ($startpos, $endpos) NoCursor) in
-      Pexpr ([Aloc loc], (), PEctor (Cnil (ensure_list_core_base_type loc bTy), [])) }
+(* NOTE: the empty list `[]: bTy` is the last production with no element *)
 |  _pe1= pexpr COLON_COLON _pe2= pexpr
     { Pexpr ([Aloc (region ($startpos, $endpos) NoCursor)], (), PEctor (Ccons, [_pe1; _pe2])) }
-| _pes= delimited(LBRACKET, separated_list(COMMA, pexpr) , RBRACKET) COLON bTy= core_base_type
+| _pes= delimited(LBRACK, separated_list(COMMA, pexpr) , RBRACK) COLON bTy= core_base_type
     { let loc = (region ($startpos, $endpos) NoCursor) in
       mk_list_pe (ensure_list_core_base_type loc bTy) _pes }
 
@@ -1642,7 +1567,7 @@ pexpr:
 memop_op:
 | memop= MEMOP_OP
     { memop }
-| PTRMEMBERSHIFT _sym_cid= delimited(LBRACKET, separated_pair(SYM, COMMA, preceded(DOT, cabs_id)), RBRACKET)
+| PTRMEMBERSHIFT _sym_cid= delimited(LBRACK, separated_pair(SYM, COMMA, preceded(DOT, cabs_id)), RBRACK)
     { let (_sym, cid) = _sym_cid in
       Mem_common.PtrMemberShift (_sym, cid) }
 
@@ -1799,7 +1724,7 @@ ifun_declaration:
 ;
 
 glob_ctype_attribute:
-| LBRACKET AILCTYPE EQ ct = core_ctype RBRACKET
+| LBRACK AILCTYPE EQ ct = core_ctype RBRACK
   { ct }
 
 glob_declaration:

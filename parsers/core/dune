@@ -8,6 +8,11 @@
  (libraries cerb_frontend))
 
 (ocamllex core_lexer)
+; The grammar of C type names is shared with the CN parser: parsers/c/ctype.mly is
+; merged by menhir with core_parser.mly.
+(copy_files ../c/ctype.mly)
+
 (menhir
- (flags (--external-tokens Core_parser_util))
- (modules core_parser))
+ (flags (--external-tokens Core_parser_util --strict))
+ (modules core_parser ctype)
+ (merge_into core_parser))

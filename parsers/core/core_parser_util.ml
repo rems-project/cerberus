@@ -25,37 +25,34 @@ type result =
 exception Core_error of (Cerb_location.t * Errors.core_parser_cause)
 
 type token =
+  (* NOTE: the tokens of C type names are the ones of parsers/c/ctype.mly. Some of them
+     are never produced by the Core lexer (they have no use in the types of a Core
+     program) *)
   | CONST
+  | RESTRICT
+  | VOLATILE
+  | COMPLEX
+  | ENUM
+  | ALIGNAS
+  | TYPEDEF
+  | EXTERN
+  | STATIC
+  | THREAD_LOCAL
+  | AUTO
+  | REGISTER
+  | INLINE
+  | NORETURN
   | SHORT
   | INT
   | LONG
-  | LONG_LONG
   | BOOL
   | SIGNED
   | UNSIGNED
   | FLOAT
   | DOUBLE
-  | LONG_DOUBLE
   | CHAR
-  | ICHAR
   | VOID
   
-  | INT8_T
-  | INT16_T
-  | INT32_T
-  | INT64_T
-  | UINT8_T
-  | UINT16_T
-  | UINT32_T
-  | UINT64_T
-
-  | INTPTR_T
-  | INTMAX_T
-  | UINTPTR_T
-  | UINTMAX_T
-  
-  | SIZE_T
-  | PTRDIFF_T
   | IVMAX_ALIGNMENT
   
   | ATOMIC
@@ -160,12 +157,12 @@ type token =
   | PIPE
   | LPAREN
   | RPAREN
-  | LBRACKET
-  | RBRACKET
+  | LBRACK
+  | RBRACK
   | LBRACE
   | RBRACE
   | DOT
-  | DOTS
+  | ELLIPSIS
   | SEMICOLON
   | COMMA
   | COLON
@@ -193,7 +190,6 @@ type token =
   | ARRAYCTOR
 
   | COLON_COLON
-  | BRACKETS
   | ARRAY
   | LOADED
   | STORABLE

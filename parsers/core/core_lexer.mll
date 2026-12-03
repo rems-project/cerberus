@@ -12,7 +12,11 @@ let keywords =
     (Pmap.empty Stdlib.compare)
     [
       (* for Core ctypes *)
+      (* NOTE: the other names of types (size_t, int32_t, ...) are identifiers *)
       ("const",       T.CONST      );
+      ("restrict",    T.RESTRICT   );
+      ("volatile",    T.VOLATILE   );
+      ("register",    T.REGISTER   );
       ("_Atomic",     T.ATOMIC     );
       ("_Bool",       T.BOOL       );
       ("char",        T.CHAR       );
@@ -20,30 +24,13 @@ let keywords =
       (* ("enum",        T.ENUM       ); *)
       ("float",       T.FLOAT      );
       ("int",         T.INT        );
-      ("ichar",       T.ICHAR      );
       ("long",        T.LONG       );
-      ("long_double", T.LONG_DOUBLE);
-      ("long_long",   T.LONG_LONG  );
       ("short",       T.SHORT      );
       ("signed",      T.SIGNED     );
       ("struct",      T.STRUCT     );
       ("union",       T.UNION      );
       ("unsigned",    T.UNSIGNED   );
       ("void",        T.VOID       );
-      ("int8_t",      T.INT8_T     );
-      ("int16_t",     T.INT16_T    );
-      ("int32_t",     T.INT32_T    );
-      ("int64_t",     T.INT64_T    );
-      ("uint8_t",     T.UINT8_T    );
-      ("uint16_t",    T.UINT16_T   );
-      ("uint32_t",    T.UINT32_T   );
-      ("uint64_t",    T.UINT64_T   );
-      ("intptr_t",    T.INTPTR_T   );
-      ("intmax_t",    T.INTMAX_T   );
-      ("uintptr_t",   T.UINTPTR_T  );
-      ("uintmax_t",   T.UINTMAX_T  );
-      ("size_t",      T.SIZE_T     );
-      ("ptrdiff_t",   T.PTRDIFF_T  );
       
       (* for Core object types *)
       ("integer",   T.INTEGER  );
@@ -341,7 +328,6 @@ and main = parse
   
   (* list symbols *)
   | "::" { T.COLON_COLON }
-  | "[]" { T.BRACKETS }
   
   (* pattern symbols *)
   | "_"  { T.UNDERSCORE }
@@ -349,11 +335,11 @@ and main = parse
   | "| "  { T.PIPE }
   | '('   { T.LPAREN }
   | ')'   { T.RPAREN }
-  | '['   { T.LBRACKET }
-  | ']'   { T.RBRACKET }
+  | '['   { T.LBRACK }
+  | ']'   { T.RBRACK }
   | '{'   { T.LBRACE }
   | '}'   { T.RBRACE }
-  | "..." { T.DOTS }
+  | "..." { T.ELLIPSIS }
   | "."   { T.DOT }
   | ";"   { T.SEMICOLON }
   | ','   { T.COMMA }
