@@ -169,7 +169,8 @@ let add_specifier loc (seen: seen_specifiers) (TSpec (_, spec))
   | TSpec_Atomic _
   | TSpec_enum _
   | TSpec_typeof_expr _
-  | TSpec_typeof_type _ ->
+  | TSpec_typeof_type _
+  | TSpec_auto_type ->
       invalid loc "this type specifier can't be used in a Core program"
 
 (* The type denoted by the specifiers seen (STD §6.7.2#2).

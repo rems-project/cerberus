@@ -1,0 +1,5 @@
+ci/0456-auto_type_const_object.error.c:4:3: error: constraint violation: expression is not assignable
+  x = 2; // x has type const int
+  ~ ^
+§6.5.16#2: 
+2   An assignment operator shall have a modifiable lvalue as its left operand.

@@ -1,0 +1,3 @@
+ci/0451-auto_type_two_declarators.error.c:3:3: error: '__auto_type' may only be used with a single declarator (unknown ISO C reference)
+  __auto_type x = 1, y = 2; // "the declaration must declare only one variable"
+  ^~~~~~~~~~~ 

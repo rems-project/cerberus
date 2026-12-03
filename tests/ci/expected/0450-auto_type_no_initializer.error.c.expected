@@ -1,0 +1,3 @@
+ci/0450-auto_type_no_initializer.error.c:3:15: error: '__auto_type' requires an initialized declaration (unknown ISO C reference)
+  __auto_type x; // "the declaration must be initialized"
+              ^ 

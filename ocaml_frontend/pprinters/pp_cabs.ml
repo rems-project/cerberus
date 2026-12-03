@@ -484,6 +484,8 @@ and dtree_of_cabs_type_specifier (TSpec (_, tspec)) =
         let ctor_str =
           if is_unqual then "TSpec_typeof_type (unqual)" else "TSpec_typeof_type" in
         Dnode (pp_ctor ctor_str, [dtree_of_type_name ty])
+    | TSpec_auto_type ->
+        Dleaf (pp_ctor "TSpec_auto_type")
 
 and dtree_of_struct_declaration = function
   | Struct_declaration (attrs, specs, qs, align_specs, s_decls) ->

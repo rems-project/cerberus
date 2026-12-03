@@ -405,6 +405,18 @@ let string_of_misc_violation = function
       "'void' must be the first and only parameter if specified"
   | TypedefInitializer ->
       "illegal initializer in type definition"
+  | GNUAutoType GNUAutoTypeIllegalContext ->
+      "'__auto_type' is only allowed as the type specifier of a variable declaration"
+  | GNUAutoType GNUAutoTypeSingleDeclarator ->
+      "'__auto_type' may only be used with a single declarator"
+  | GNUAutoType GNUAutoTypePlainIdentifier ->
+      "'__auto_type' requires a plain identifier as declarator"
+  | GNUAutoType GNUAutoTypeNotInitialized ->
+      "'__auto_type' requires an initialized declaration"
+  | GNUAutoType GNUAutoTypeBracedInitializer ->
+      "'__auto_type' requires an expression as initializer (not a brace-enclosed list)"
+  | GNUAutoType GNUAutoTypeBitfieldInitializer ->
+      "'__auto_type' used with a bit-field initializer"
 
 let string_of_gnu_asm_cause = function
   | GNUAsmDuplicateQualifier str ->
@@ -654,7 +666,8 @@ let get_misc_violation_ref = function
   | ArrayCharStringLiteral ->
       StdRef ["§6.7.9#14"]
   | UniqueVoidParameterInFunctionDeclaration
-  | TypedefInitializer ->
+  | TypedefInitializer
+  | GNUAutoType _ ->
       UnknownRef
 
 let get_desugar_ref = function

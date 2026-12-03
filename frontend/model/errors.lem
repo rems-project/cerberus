@@ -11,6 +11,20 @@ type gnu_asm_cause =
   | GNUAsmFileScopeQualifier of string
   | GNUAsmFileScopeClobbers
 
+(* GNU extension: the requirements on a declaration with __auto_type
+ * (https://gcc.gnu.org/onlinedocs/gcc/Typeof.html) *)
+type gnu_auto_type_violation =
+  | GNUAutoTypeIllegalContext
+      (* not the type specifier of the declaration of a variable *)
+  | GNUAutoTypeSingleDeclarator
+      (* "the declaration must declare only one variable" *)
+  | GNUAutoTypePlainIdentifier
+      (* "whose declarator must just be an identifier" *)
+  | GNUAutoTypeNotInitialized
+      (* "the declaration must be initialized" *)
+  | GNUAutoTypeBracedInitializer
+  | GNUAutoTypeBitfieldInitializer
+
 type misc_violation =
   | UndeclaredIdentifier of string (*§6.5.1#2 *)
   | MultipleEnumDeclaration of Symbol.identifier (* §6.7.2.2#3, FOOTNOTE.127 *)
@@ -19,6 +33,7 @@ type misc_violation =
   | ArrayCharStringLiteral (* §6.7.9#14 *)
   | UniqueVoidParameterInFunctionDeclaration (* TODO: unknown quote *)
   | TypedefInitializer (* TODO: unknown quote *)
+  | GNUAutoType of gnu_auto_type_violation
 
 type desugar_cause =
   | Desugar_ConstraintViolation of Constraint.violation

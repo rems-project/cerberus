@@ -1,0 +1,4 @@
+ci/0459-auto_type_iso.error.c:4:15: error: unexpected token after '__auto_type' and before 'x'
+Please add error message for state 752 to parsers/c/c_parser_error.messages
+  __auto_type x = 1;
+              ^ 

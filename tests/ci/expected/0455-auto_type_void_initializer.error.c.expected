@@ -1,0 +1,6 @@
+ci/0455-auto_type_void_initializer.error.c:4:15: error: constraint violation: initialisation of an entity with an incomplete type: 'void'
+  __auto_type x = f(); // an object of type void
+              ^~~~~~~ 
+§6.7.9#3: 
+3   The type of the entity to be initialized shall be an array of unknown size or a complete
+    object type that is not a variable length array type.

@@ -970,6 +970,9 @@ type_specifier_unique:
     { TSpec (region ($startpos, $endpos) noCursor, TSpec_typeof_expr (true, expr)) }
 | TYPEOF_UNQUAL LPAREN ty= type_name RPAREN
     { TSpec (region ($startpos, $endpos) noCursor, TSpec_typeof_type (true, ty)) }
+(* GNU extension *)
+| AUTO_TYPE
+    { TSpec (region ($startpos, $endpos) noCursor, TSpec_auto_type) }
 ;
 
 attribute_type_specifier_unique:

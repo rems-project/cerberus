@@ -1,0 +1,3 @@
+ci/0454-auto_type_parameter.error.c:1:7: error: '__auto_type' is only allowed as the type specifier of a variable declaration (unknown ISO C reference)
+int f(__auto_type x) // only for the declaration of a variable
+      ^~~~~~~~~~~ 

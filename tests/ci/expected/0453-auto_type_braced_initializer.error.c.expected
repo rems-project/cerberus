@@ -1,0 +1,3 @@
+ci/0453-auto_type_braced_initializer.error.c:3:19: error: '__auto_type' requires an expression as initializer (not a brace-enclosed list) (unknown ISO C reference)
+  __auto_type x = { 1 }; // the initializer must be an expression
+                  ^~~~~ 

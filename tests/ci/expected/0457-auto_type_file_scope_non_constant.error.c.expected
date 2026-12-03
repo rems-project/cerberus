@@ -1,0 +1,6 @@
+ci/0457-auto_type_file_scope_non_constant.error.c:2:17: error: constraint violation: initializer element is not a compile-time constant
+__auto_type g = f(); // STD §6.7.9#4
+                ^~~ 
+§6.7.9#4: 
+4   All the expressions in an initializer for an object that has static or thread storage duration
+    shall be constant expressions or string literals.

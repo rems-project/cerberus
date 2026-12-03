@@ -1,0 +1,7 @@
+ci/0458-auto_type_own_initializer.error.c:3:19: error: use of undeclared identifier 'y'
+  __auto_type y = y; // "the name of the variable is not in scope until after the initializer"
+                  ^
+§6.5.1#2: 
+2   An identifier is a primary expression, provided it has been declared as designating an
+    object (in which case it is an lvalue) or a function (in which case it is a function
+    designator).91)

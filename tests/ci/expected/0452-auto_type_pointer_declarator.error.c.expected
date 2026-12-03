@@ -1,0 +1,3 @@
+ci/0452-auto_type_pointer_declarator.error.c:4:16: error: '__auto_type' requires a plain identifier as declarator (unknown ISO C reference)
+  __auto_type *p = &i; // "whose declarator must just be an identifier"
+               ^ 

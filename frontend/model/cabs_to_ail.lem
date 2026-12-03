@@ -1190,11 +1190,13 @@ val desugar_struct_declarator:
   bool(* has_alignment *) -> struct_declarator -> E.desugM ((Annot.attributes * Symbol.identifier) * qs_ctype_builder)
 
 val desugar_init_declarator_BROKEN:
+  maybe (expression unit)(* the desugared initializer, for __auto_type *) ->
   Ctype.qualifiers -> Ctype.ctype -> list storage_class_specifier -> init_declarator ->
   E.desugM (Symbol.identifier * bool * (Ctype.qualifiers * Ctype.ctype) *
             (unit -> E.desugM (maybe (Ctype.ctype * expression unit))))
 
 val desugar_init_declarator:
+  maybe (expression unit)(* the desugared initializer, for __auto_type *) ->
   Annot.attributes ->
   bool(* isAtomic *) -> bool(* has_alignment *) ->
   Ctype.qualifiers -> Ctype.ctype ->
@@ -2145,6 +2147,13 @@ let rec desugar_type_specifiers specs =
                         (qs, ty) in
                     E.return (qs, ty)
                 end
+
+          | [TSpec loc TSpec_auto_type] ->
+              (* GNU __auto_type: the declarations of variables deal with it before
+                 calling this function (see resolve_auto_type); it can't be used
+                 anywhere else *)
+              E.fail loc (Errors.Desugar_MiscViolation
+                (Errors.GNUAutoType Errors.GNUAutoTypeIllegalContext))
 
           | [TSpec loc (TSpec_typeof_type is_unqual tyname)] ->
               desugar_type_name tyname >>= fun (qs, ty) ->
@@ -3102,9 +3111,99 @@ STD_ "§6.7.1#8" $
 |>
 *)
 
+(* GNU extension: __auto_type (https://gcc.gnu.org/onlinedocs/gcc/Typeof.html):
+ * "the declaration must declare only one variable, whose declarator must just be an
+ * identifier, the declaration must be initialized, and the type of the variable is
+ * determined by the initializer; the name of the variable is not in scope until after
+ * the initializer."
+ *
+ * If the type specifier of the declaration is __auto_type, this function checks these
+ * requirements and returns the type of the initializer (after the lvalue, array and
+ * function conversions, as gcc does) with the desugared initializer; otherwise it
+ * returns [Nothing].
+ * NOTE: the initializer is desugared here, before the identifier is registered (so that
+ * it is not in scope), and it must not be desugared a second time: it is given to
+ * desugar_init_declarator. *)
+and resolve_auto_type specifs idecltors =
+  let fail loc v =
+    E.fail loc (Errors.Desugar_MiscViolation (Errors.GNUAutoType v)) in
+  match specifs.type_specifiers with
+    | [TSpec loc TSpec_auto_type] ->
+        if List.elem SC_typedef specifs.storage_classes then
+          fail loc Errors.GNUAutoTypeIllegalContext
+        else match idecltors with
+          | [InitDecl idecl_loc decltor init_opt] ->
+              if not (is_plain_identifier decltor) then
+                fail (Loc.locOf decltor) Errors.GNUAutoTypePlainIdentifier
+              else match init_opt with
+                | Nothing ->
+                    fail idecl_loc Errors.GNUAutoTypeNotInitialized
+                | Just (Init_list init_loc _) ->
+                    fail init_loc Errors.GNUAutoTypeBracedInitializer
+                | Just (Init_expr e) ->
+                    desugar_expression e >>= fun d_e ->
+                    E.get_tag_definitions >>= fun tagDefs ->
+                    if designates_bitfield_member tagDefs d_e then
+                      fail (Loc.locOf e) Errors.GNUAutoTypeBitfieldInitializer
+                    else
+                      typecheckAil_rvalue d_e >>= function
+                        | Left (loc, err) ->
+                            E.fail_ailtyping loc err
+                        | Right ty ->
+                            E.return (Just (ty, d_e))
+                      end
+              end
+          | _ ->
+              (* NOTE: clang allows this, but we strictly follow gcc for now *)
+              fail loc Errors.GNUAutoTypeSingleDeclarator
+        end
+    | _ ->
+        E.return Nothing
+  end
+
+(* whether a declarator is "just an identifier" *)
+and is_plain_identifier (Declarator ptr_opt ddecltor) =
+  isNothing ptr_opt &&
+  match ddecltor with
+    | DDecl_identifier _ _ ->
+        true
+    | DDecl_declarator decltor ->
+        (* NOTE: gcc accepts a parenthesised identifier *)
+        is_plain_identifier decltor
+    | _ ->
+        false
+  end
+
+(* The base type of a declaration: the one of its type specifiers, or for __auto_type
+ * the type of the initializer (with the desugared initializer, see resolve_auto_type) *)
+and desugar_declaration_type_specifiers specifs idecltors =
+  resolve_auto_type specifs idecltors >>= function
+    | Just (ty, d_e) ->
+        E.return ((Ctype.no_qualifiers, ty), Just d_e)
+    | Nothing ->
+        desugar_type_specifiers specifs.type_specifiers >>= fun qs_ty ->
+        E.return (qs_ty, Nothing)
+  end
+
+(* The initializer of a declaration with __auto_type: [d_e] has the type [ty] *)
+and desugar_auto_type_initializer dur ty d_e =
+  (* STD §6.7.9#4 *)
+  if dur = Static || dur = Thread then
+    is_initializer_constant_expression_or_string_literal d_e >>= function
+      | false ->
+          E.constraint_violation (Loc.locOf d_e)
+            IllegalStorageClassStaticOrThreadInitializer
+      | true ->
+          E.return (ty, d_e)
+    end
+  else
+    E.return (ty, d_e)
+
 (* TODO: get rid of this function *)
 (* E.desugM (Symbol.identifier * Ctype.qualifiers * Ctype.ctype * desugM (unit -> maybe expression unit)) *)
-and desugar_init_declarator_BROKEN base_qs base_ty (scs: list storage_class_specifier) idecltor =
+and desugar_init_declarator_BROKEN auto_init_opt base_qs base_ty
+  (scs: list storage_class_specifier) idecltor
+=
   E.print_debugM 2 (fun () ->
     "TODO ==> USING `desugar_init_declarator_BROKEN'"
   ) >>= fun () ->
@@ -3143,15 +3242,27 @@ and desugar_init_declarator_BROKEN base_qs base_ty (scs: list storage_class_spec
           (* postponing the desugaring of the initialiser since the identifier
              (which gets register after the current function) need to be in scope *)
           let mk_desug_init () =
-            (* NOTE: not using <$> because of a bug in Lem *)
-            wip_desugar_initializer_ loc (determinate_storage_duration link scs) ty init >>= fun z ->
-            E.return (Just z) in
+            match auto_init_opt with
+              | Just d_e ->
+                  (* GNU __auto_type: the initializer is already desugared (see
+                     resolve_auto_type) *)
+                  desugar_auto_type_initializer (determinate_storage_duration link scs)
+                    ty d_e >>= fun z ->
+                  E.return (Just z)
+              | Nothing ->
+                  (* NOTE: not using <$> because of a bug in Lem *)
+                  wip_desugar_initializer_ loc (determinate_storage_duration link scs) ty
+                    init >>= fun z ->
+                  E.return (Just z)
+            end in
           E.return (ident, false, (qs, ty), mk_desug_init)
   end
 
 
 
-and desugar_init_declarator attrs isAtomic has_alignment base_qs base_ty (scs: list storage_class_specifier) idecltor =
+and desugar_init_declarator auto_init_opt attrs isAtomic has_alignment base_qs base_ty
+  (scs: list storage_class_specifier) idecltor
+=
   (* NOTE: this function does NOT check the wf of the storage classes *)
   E.get_scope >>= fun scope ->
   match idecltor with
@@ -3204,11 +3315,20 @@ and desugar_init_declarator attrs isAtomic has_alignment base_qs base_ty (scs: l
               E.constraint_violation (Loc.locOf decltor) IllegalLinkageAndInitialization
            else
             (* postponing the desugaring of the initialiser since the identifier
-              (which gets register after the current function) need to be in scope *)
+              (which gets registered after the current function) need to be in scope *)
             let mk_desug_init () =
-              (* NOTE: not using <$> because of a bug in Lem *)
-              wip_desugar_initializer_ loc (determinate_storage_duration link scs) ty init >>= fun z ->
-              E.return (Just z) in
+              let dur = determinate_storage_duration link scs in
+              match auto_init_opt with
+                | Just d_e ->
+                    (* GNU __auto_type: the initializer is already desugared (see
+                       resolve_auto_type) *)
+                    desugar_auto_type_initializer dur ty d_e >>= fun z ->
+                    E.return (Just z)
+                | Nothing ->
+                    (* NOTE: not using <$> because of a bug in Lem *)
+                    wip_desugar_initializer_ loc dur ty init >>= fun z ->
+                    E.return (Just z)
+              end in
             
             let (ctx, ok) =
               if AilTypesAux.is_function ty then
@@ -4086,14 +4206,17 @@ and desugar_declaration_base attrs specifs idecltors =
   E.print_debugM 2 (fun () ->
     "BROKEN: desugar_declaration_base"
   ) >>= fun () ->
-          desugar_type_specifiers specifs.type_specifiers >>= fun (specs_qs, base_ty) ->
+          desugar_declaration_type_specifiers specifs idecltors
+            >>= fun ((specs_qs, base_ty), auto_init_opt) ->
           (* for each [init_declarator] *)
           E.foldlM (fun acc (InitDecl loc _ _ as init) ->
             (* NOTE: the wf of the storage classes is checked later (see the
                pattern match on [ty]) *)
             let (isAtomic, tquals_qs) = translate_type_qualifiers specifs.type_qualifiers in
             let base_qs = Ctype.combine_qualifiers specs_qs tquals_qs in
-            desugar_init_declarator_BROKEN base_qs base_ty specifs.storage_classes init >>= fun (ident, is_tentative, (qs, _ty), mk_desug_init) ->
+            desugar_init_declarator_BROKEN auto_init_opt base_qs base_ty
+              specifs.storage_classes init
+            >>= fun (ident, is_tentative, (qs, _ty), mk_desug_init) ->
             let ident_loc = Loc.locOf ident in
             let (Ctype.Ctype _ ty as cty) = if isAtomic then Ctype.mk_ctype_atomic _ty else _ty in
             
@@ -4422,12 +4545,15 @@ and desugar_statement_aux ctx (CabsStatement loc attrs stmt_) =
             <| cont_ident_opt= Just cont_ident |> in
           E.fresh_block_scope >>= fun for_scope ->
           E.under_scope for_scope (
-            desugar_type_specifiers specifs.type_specifiers >>= fun (specs_qs, base_ty) ->
+            desugar_declaration_type_specifiers specifs idecltors
+              >>= fun ((specs_qs, base_ty), auto_init_opt) ->
             let (isAtomic, tquals_qs) = translate_type_qualifiers specifs.type_qualifiers in
             let base_qs = Ctype.combine_qualifiers specs_qs tquals_qs in
             E.mapM (fun (InitDecl loc _ _ as init) ->
               check_storage_class_specifiers loc Object_decl_context specifs.storage_classes >>= fun () ->
-              desugar_init_declarator attrs isAtomic (specifs.alignment_specifiers <> []) base_qs base_ty specifs.storage_classes init
+              desugar_init_declarator auto_init_opt attrs isAtomic
+                (specifs.alignment_specifiers <> []) base_qs base_ty
+                specifs.storage_classes init
             ) idecltors  >>= fun xs ->
             let loop_id = Symbol.fresh_int () in
             E.record_loop_attribute loop_id attrs_outer (match e2_opt with Just e2 -> Loc.locOf e2 | Nothing -> Loc.unknown end) loc >> 
@@ -5412,7 +5538,8 @@ let desugar_and_register_external_declaration edecl =
     
     (* TODO: check *)
     | EDecl_decl (Declaration_base attrs specifs idecltors) ->
-        desugar_type_specifiers specifs.type_specifiers >>= fun (specs_qs, base_ty) ->
+        desugar_declaration_type_specifiers specifs idecltors
+          >>= fun ((specs_qs, base_ty), auto_init_opt) ->
         let (isAtomic, tquals_qs) = translate_type_qualifiers specifs.type_qualifiers in
         let base_qs = Ctype.combine_qualifiers specs_qs tquals_qs in
         (* TODO: why the two maps? *)
@@ -5420,7 +5547,9 @@ let desugar_and_register_external_declaration edecl =
            (see suite/parsing/declarator_visibility.c) *)
         (* NOTE: `desugar_init_declarator' does register the identifier it finds *)
         E.mapM (fun init ->
-          desugar_init_declarator attrs isAtomic (specifs.alignment_specifiers <> []) base_qs base_ty specifs.storage_classes init
+          desugar_init_declarator auto_init_opt attrs isAtomic
+            (specifs.alignment_specifiers <> []) base_qs base_ty
+            specifs.storage_classes init
         ) idecltors >>= fun xs ->
         
         (* for each [init_declarator] *)

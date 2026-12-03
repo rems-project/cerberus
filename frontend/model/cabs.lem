@@ -203,6 +203,8 @@ and cabs_type_specifier_ =
   (* GCC/C23 typeof extension *)
   | TSpec_typeof_expr of bool (*is_typeof_unqual*) * cabs_expression
   | TSpec_typeof_type of bool (*is_typeof_unqual*) * type_name
+  (* GNU __auto_type extension *)
+  | TSpec_auto_type
 and cabs_type_specifier =
   | TSpec of Loc.t * cabs_type_specifier_
 

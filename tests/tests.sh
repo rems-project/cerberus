@@ -311,6 +311,17 @@ citests=(
   0446-int128_twice.error.c
   0447-int128_generic_typedef.error.c
   0448-int128_constant_too_large.error.c
+  0449-auto_type.c
+  0450-auto_type_no_initializer.error.c
+  0451-auto_type_two_declarators.error.c
+  0452-auto_type_pointer_declarator.error.c
+  0453-auto_type_braced_initializer.error.c
+  0454-auto_type_parameter.error.c
+  0455-auto_type_void_initializer.error.c
+  0456-auto_type_const_object.error.c
+  0457-auto_type_file_scope_non_constant.error.c
+  0458-auto_type_own_initializer.error.c
+  0459-auto_type_iso.error.c
 )
 
 # Cerberus flags for particular tests (e.g. the profile, for the tests of GNU
@@ -329,6 +340,16 @@ test_flags=(
   "0446-int128_twice.error.c:--std=gnu11"
   "0447-int128_generic_typedef.error.c:--std=gnu11"
   "0448-int128_constant_too_large.error.c:--std=gnu11"
+  "0449-auto_type.c:--std=gnu11"
+  "0450-auto_type_no_initializer.error.c:--std=gnu11"
+  "0451-auto_type_two_declarators.error.c:--std=gnu11"
+  "0452-auto_type_pointer_declarator.error.c:--std=gnu11"
+  "0453-auto_type_braced_initializer.error.c:--std=gnu11"
+  "0454-auto_type_parameter.error.c:--std=gnu11"
+  "0455-auto_type_void_initializer.error.c:--std=gnu11"
+  "0456-auto_type_const_object.error.c:--std=gnu11"
+  "0457-auto_type_file_scope_non_constant.error.c:--std=gnu11"
+  "0458-auto_type_own_initializer.error.c:--std=gnu11"
 )
 
 # TESTS THAT ARE KNOW TO FAIL (for example .error test for which we need to improve the message)
