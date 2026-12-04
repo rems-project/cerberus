@@ -672,11 +672,6 @@ let usual_arithmetic_integer_CHERI impl ity1 ity2 =
         Unsigned Intptr_t
     | (_, Unsigned Intptr_t) -> (* NON-std *)
         Unsigned Intptr_t
-    | (Size_t, _) -> (* NON-std *)
-        Size_t
-    | (_, Size_t) -> (* NON-std *)
-        Size_t
-    
     | _ ->
         let promoted_ity1 = integer_promotion impl ity1 in
         let promoted_ity2 = integer_promotion impl ity2 in
@@ -751,11 +746,7 @@ let usual_arithmetic_integer impl ity1 ity2 =
   (* CHERI C: (u)intptr_t carry capabilities, which must be preserved by the conversions,
    * so usual_arithmetic_integer_CHERI does not decide by rank (§6.3.1.8#1) when an
    * operand has such a type: the common type is intptr_t, or uintptr_t when an operand is
-   * uintptr_t or the other one is size_t (NON-STD).
-   * The other cases follow the standard, except that if an operand has type size_t, the
-   * common type is size_t (NON-STD, and unrelated to capabilities:
-   * e.g. size_t + long long is size_t, where §6.3.1.8#1 gives long long or
-   * unsigned long long) *)
+   * uintptr_t or the other one is size_t (NON-STD). *)
   if Global.is_CHERI () then
     usual_arithmetic_integer_CHERI impl ity1 ity2
   else

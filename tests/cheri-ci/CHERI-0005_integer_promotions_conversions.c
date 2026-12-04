@@ -1,6 +1,6 @@
 // CHERI variant of 0355-integer_promotions_conversions.c: same checks, except for
-// the two where CHERI C departs from the usual arithmetic conversions (when an
-// operand is size_t the common type is size_t; (u)intptr_t are preserved).
+// the one where CHERI C departs from the usual arithmetic conversions ((u)intptr_t
+// are preserved).
 // Returns the line of the first failing check, 0 if none.
 #include <stddef.h>
 #include <stdint.h>
@@ -59,7 +59,7 @@ int main(void)
   TEST(u + ll, long long, 0)
   TEST(z + -1, size_t, 4294967295)
   TEST(z > 0, int, 1)
-  TEST(z + ll, size_t, 4294967295) // CHERI: size_t
+  TEST(z + ll, unsigned long long, 4294967295)
   TEST(d + ul, unsigned long, ULONG_MAX)
   TEST(d + u, long, 0)
   TEST(d < z, int, 0)
