@@ -1,4 +1,7 @@
-ci/0459-auto_type_iso.error.c:4:15: error: unexpected token after '__auto_type' and before 'x'
-Please add error message for state 752 to parsers/c/c_parser_error.messages
-  __auto_type x = 1;
-              ^ 
+ci/0459-auto_type_iso.error.c:4:10: error: use of undeclared identifier '__auto_type'
+  return __auto_type;
+         ^
+§6.5.1#2: 
+2   An identifier is a primary expression, provided it has been declared as designating an
+    object (in which case it is an lvalue) or a function (in which case it is a function
+    designator).91)
