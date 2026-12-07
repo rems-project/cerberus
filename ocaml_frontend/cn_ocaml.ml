@@ -240,6 +240,15 @@ module MakePp (Conf: PP_CN) = struct
       | CNExpr_good (ty, e) ->
           Dnode (pp_ctor "CNExpr_good"
                , [Dleaf (Conf.pp_ty ty); dtree_of_cn_expr e])
+      | CNExpr_from_bytes (ty, e) ->
+          Dnode (pp_ctor "CNExpr_from_bytes"
+               , [Dleaf (Conf.pp_ty ty); dtree_of_cn_expr e])
+      | CNExpr_from_bytes_init (ty, e) ->
+          Dnode (pp_ctor "CNExpr_from_bytes_init"
+               , [Dleaf (Conf.pp_ty ty); dtree_of_cn_expr e])
+      | CNExpr_from_bytes_good (ty, e) ->
+          Dnode (pp_ctor "CNExpr_from_bytes_good"
+               , [Dleaf (Conf.pp_ty ty); dtree_of_cn_expr e])
       | CNExpr_deref e ->
           Dnode (pp_ctor "CNExpr_deref", [dtree_of_cn_expr e])
       | CNExpr_value_of_c_atom (ident, kind) ->

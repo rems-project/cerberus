@@ -115,6 +115,9 @@ type cn_expr_ 'a 'ty =
   | CNExpr_match of cn_expr 'a 'ty * list (cn_pat 'a * cn_expr 'a 'ty)
   | CNExpr_ite of cn_expr 'a 'ty * cn_expr 'a 'ty * cn_expr 'a 'ty
   | CNExpr_good of 'ty * cn_expr 'a 'ty
+  | CNExpr_from_bytes of 'ty * cn_expr 'a 'ty
+  | CNExpr_from_bytes_init of 'ty * cn_expr 'a 'ty
+  | CNExpr_from_bytes_good of 'ty * cn_expr 'a 'ty
   | CNExpr_deref of cn_expr 'a 'ty
   | CNExpr_value_of_c_atom of 'a * cn_c_kind
   | CNExpr_unchanged of cn_expr 'a 'ty

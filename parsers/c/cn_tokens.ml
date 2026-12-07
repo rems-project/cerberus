@@ -46,6 +46,8 @@ type token =
   | FOCUS
   | FUNCTION
   | GOOD
+  | FROM_BYTES_INIT
+  | FROM_BYTES_GOOD
   | IMPLIES
   | INSTANTIATE
   | INTEGER
@@ -180,6 +182,8 @@ let string_of_token = function
   | FOCUS -> "FOCUS"
   | FUNCTION -> "FUNCTION"
   | GOOD -> "GOOD"
+  | FROM_BYTES_INIT -> "FROM_BYTES_INIT"
+  | FROM_BYTES_GOOD -> "FROM_BYTES_GOOD"
   | IMPLIES -> "IMPLIES"
   | INSTANTIATE -> "INSTANTIATE"
   | INTEGER -> "INTEGER"
