@@ -5132,6 +5132,15 @@ let rec desugar_cn_expr (CNExpr loc expr_) =
     | CNExpr_good ty e ->
         CNExpr_good <$> (snd <$> desugar_type_name ty)
                     <*> desugar_cn_expr e
+    | CNExpr_from_bytes ty e ->
+        CNExpr_from_bytes <$> (snd <$> desugar_type_name ty)
+                    <*> desugar_cn_expr e
+    | CNExpr_from_bytes_init ty e ->
+        CNExpr_from_bytes_init <$> (snd <$> desugar_type_name ty)
+                    <*> desugar_cn_expr e
+    | CNExpr_from_bytes_good ty e ->
+        CNExpr_from_bytes_good <$> (snd <$> desugar_type_name ty)
+                    <*> desugar_cn_expr e
     | CNExpr_deref e ->
         CNExpr_deref <$> desugar_cn_expr e
     | CNExpr_value_of_c_atom _ _ ->

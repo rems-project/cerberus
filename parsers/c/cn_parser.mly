@@ -41,7 +41,7 @@ let pointCursor x = Cerb_location.PointCursor (pos x)
 %token LET TAKE RW W EACH CN_FUNCTION FUNCTION LEMMA PREDICATE
 %token DATATYPE TYPE_SYNONYM SPEC ARRAY_SHIFT MEMBER_SHIFT
 %token UNCHANGED UNDERSCORE MATCH
-%token GOOD NULL TRUE FALSE IMPLIES TO_BYTES FROM_BYTES
+%token GOOD NULL TRUE FALSE IMPLIES TO_BYTES FROM_BYTES FROM_BYTES_INIT FROM_BYTES_GOOD
 %token <string * [`U|`I] * int> CN_CONSTANT
 
 %token EOF
@@ -154,6 +154,15 @@ prim_expr:
 | ct= cn_good LPAREN arg=expr RPAREN
     { Cerb_frontend.Cn.(CNExpr ( region ($startpos, $endpos) (pointCursor $startpos($2))
                                , CNExpr_good (ct, arg))) }
+| FROM_BYTES ct= delimited (LT, ctype, GT) LPAREN arg=expr RPAREN
+    { Cerb_frontend.Cn.(CNExpr ( region ($startpos, $endpos) (pointCursor $startpos(ct))
+                               , CNExpr_from_bytes (ct, arg))) }
+| FROM_BYTES_INIT ct= delimited (LT, ctype, GT) LPAREN arg=expr RPAREN
+    { Cerb_frontend.Cn.(CNExpr ( region ($startpos, $endpos) (pointCursor $startpos(ct))
+                               , CNExpr_from_bytes_init (ct, arg))) }
+| FROM_BYTES_GOOD ct= delimited (LT, ctype, GT) LPAREN arg=expr RPAREN
+    { Cerb_frontend.Cn.(CNExpr ( region ($startpos, $endpos) (pointCursor $startpos(ct))
+                               , CNExpr_from_bytes_good (ct, arg))) }
 | ident= cn_variable args= cons_args
     { Cerb_frontend.Cn.(CNExpr ( region ($startpos, $endpos) (pointCursor $startpos(args))
                                , CNExpr_cons (ident, args))) }
