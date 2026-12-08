@@ -69,7 +69,7 @@ let is_memberof tagDefs tag_sym memb =
 
 
 val are_compatible_aux:
-  IntegerImpl.implementation ->
+  Implementation.implementation ->
   (Ctype.tag_definitions * Ctype.tag_definitions) ->
   (qualifiers * ctype) -> (qualifiers * ctype) ->
   bool

@@ -328,7 +328,7 @@ val step_eval_pexpr:
   map Symbol.sym Symbol.sym ->
   list (map Symbol.sym Core.value) ->
   (Mem.pointer_value -> maybe Symbol.sym) ->
-  (Implementation.implementation * IntegerImpl.implementation) ->
+  Implementation.implementation ->
   Core.file Core_run_aux.core_run_annotation ->
   Core.pexpr ->
   EU.t Core.pexpr (Loc.t * core_run_cause)
@@ -337,13 +337,13 @@ val step_eval_pexpr:
  * when seeing an enumerated type, which are not yet made visible through the OCaml
  * implementation reference (which the memory models still read) *)
 let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_opt
-  (impl, int_impl) file pexpr
+  impl file pexpr
 =
   match pexpr with Pexpr _ () pexpr_ ->
   let strip (Pexpr _ _ pe_) = pe_ in
   let self pe =
     step_eval_pexpr (n+1) loc parent_call_loc_opt core_extern env case_funsym_opt
-      (impl, int_impl) file pe in
+      impl file pe in
   Pexpr [] () <$> match pexpr_ with
     | PEsym sym ->
         let sym = match Map.lookup sym core_extern with
@@ -414,7 +414,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
           | (Civmax, Just [Vctype ty]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
-                    let max = Implementation.max_of_ity impl (int_impl.IntegerImpl.impl_normalise ity) in
+                    let max = Implementation.max_of_ity impl (Implementation.normalise_integerType impl ity) in
                     EU.return (PEval (Vobject (OVinteger (Mem.integer_ival max))))
                 | _ ->
                     EU.fail (loc, Illformed_program "Ivmax")
@@ -422,7 +422,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
           | (Civmin, Just [Vctype ty]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
-                    let min = Implementation.min_of_ity impl (int_impl.IntegerImpl.impl_normalise ity) in
+                    let min = Implementation.min_of_ity impl (Implementation.normalise_integerType impl ity) in
                     EU.return (PEval (Vobject (OVinteger (Mem.integer_ival min))))
                 | _ ->
                     EU.fail (loc, Illformed_program "Ivmin")
@@ -436,28 +436,28 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
           | (CivCOMPL, Just [Vctype ty; Vobject (OVinteger ival)]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
-                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_complement_ival (int_impl.IntegerImpl.impl_normalise ity) ival))))
+                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_complement_ival (Implementation.normalise_integerType impl ity) ival))))
                 | _ ->
                     EU.fail (loc, Illformed_program "IvCOMPL")
               end
           | (CivAND, Just [Vctype ty; Vobject (OVinteger ival1); Vobject (OVinteger ival2)]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
-                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_and_ival (int_impl.IntegerImpl.impl_normalise ity) ival1 ival2))))
+                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_and_ival (Implementation.normalise_integerType impl ity) ival1 ival2))))
                 | _ ->
                     EU.fail (loc, Illformed_program "IvAND")
               end
           | (CivOR, Just [Vctype ty; Vobject (OVinteger ival1); Vobject (OVinteger ival2)]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
-                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_or_ival (int_impl.IntegerImpl.impl_normalise ity) ival1 ival2))))
+                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_or_ival (Implementation.normalise_integerType impl ity) ival1 ival2))))
                 | _ ->
                     EU.fail (loc, Illformed_program "IvOR")
               end
           | (CivXOR, Just [Vctype ty; Vobject (OVinteger ival1); Vobject (OVinteger ival2)]) ->
               match Ctype.unatomic_ ty with
                 | (Ctype.Basic (Ctype.Integer ity)) ->
-                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_xor_ival (int_impl.IntegerImpl.impl_normalise ity) ival1 ival2))))
+                    EU.return (PEval (Vobject (OVinteger (Mem.bitwise_xor_ival (Implementation.normalise_integerType impl ity) ival1 ival2))))
                 | _ ->
                     EU.fail (loc, Illformed_program "IvXOR")
               end
@@ -469,7 +469,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
           | (Cfvfromint, Just [Vobject (OVinteger ival)]) ->
               EU.return (PEval (Vobject (OVfloating (Mem.fvfromint ival))))
           | (Civfromfloat, Just [Vctype (Ctype.Ctype _ (Ctype.Basic (Ctype.Integer ity))); Vobject (OVfloating fval)]) ->
-              EU.return (PEval (Vobject (OVinteger (Mem.ivfromfloat (int_impl.IntegerImpl.impl_normalise ity) fval))))
+              EU.return (PEval (Vobject (OVinteger (Mem.ivfromfloat (Implementation.normalise_integerType impl ity) fval))))
 
           | (Civoffsetof ty memb_ident, Just []) ->
               let tag_sym_opt =
@@ -588,7 +588,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
     | PEconv_int ity pe ->
         self pe >>= function
           | Pexpr _ _ (PEval (Vobject (OVinteger ival))) ->
-              EU.return (PEval (Vobject (OVinteger (mk_conv_int impl (int_impl.IntegerImpl.impl_normalise ity) ival))))
+              EU.return (PEval (Vobject (OVinteger (mk_conv_int impl (Implementation.normalise_integerType impl ity) ival))))
           | Pexpr _ _ (PEval _) ->
               EU.fail (loc, Illformed_program "PEconv_int: operand should be an object integer")
           | pe' ->
@@ -599,7 +599,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
         self pe2 >>= fun pe2' ->
         match (Caux.valueFromPexpr pe1', Caux.valueFromPexpr pe2') with
           | (Just (Vobject (OVinteger ival1)), Just (Vobject (OVinteger ival2))) ->
-              EU.return (PEval (Vobject (OVinteger (mk_wrapI_op impl (int_impl.IntegerImpl.impl_normalise ity) iop ival1 ival2))))
+              EU.return (PEval (Vobject (OVinteger (mk_wrapI_op impl (Implementation.normalise_integerType impl ity) iop ival1 ival2))))
           | (Just _, Just _) ->
               EU.fail (loc, Illformed_program "PEwrapI: operands should be an object integers")
             | _ ->
@@ -610,7 +610,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
         self pe2 >>= fun pe2' ->
         match (Caux.valueFromPexpr pe1', Caux.valueFromPexpr pe2') with
           | (Just (Vobject (OVinteger ival1)), Just (Vobject (OVinteger ival2))) ->
-              match mk_call_catch_exceptional_condition impl (int_impl.IntegerImpl.impl_normalise ity) iop ival1 ival2 with
+              match mk_call_catch_exceptional_condition impl (Implementation.normalise_integerType impl ity) iop ival1 ival2 with
                 | Just ival ->
                     EU.return (PEval (Vobject (OVinteger ival)))
                 | Nothing ->
@@ -630,7 +630,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
                 >>= fun (_, membrs, flexible_opt) ->
               EU.mapM (fun (membr_ident, cval) ->
                 fetch_member_type loc tag_sym membr_ident membrs >>= fun membr_ty ->
-                match Caux.memValueFromValue int_impl file.tagDefs membr_ty cval with
+                match Caux.memValueFromValue impl file.tagDefs membr_ty cval with
                   | Just mval ->
                       EU.return (membr_ident, membr_ty, mval)
                   | Nothing ->
@@ -647,7 +647,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
           | Just cval ->
               fetch_uniondef loc file.tagDefs tag_sym          >>= fun (_, membrs) ->
               fetch_member_type loc tag_sym membr_ident membrs >>= fun membr_ty    ->
-              match Caux.memValueFromValue int_impl file.tagDefs membr_ty cval with
+              match Caux.memValueFromValue impl file.tagDefs membr_ty cval with
                 | Just mval ->
                     EU.return (PEval (Vobject (OVunion tag_sym membr_ident mval)))
                 | Nothing ->
@@ -815,7 +815,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
         match Caux.valueFromPexpr pe' with
           | Just (Vctype ty) ->
               let cval =
-                if AilTypesAux.is_signed_integer_type int_impl ty then
+                if AilTypesAux.is_signed_integer_type impl ty then
                   Vtrue
                 else
                   Vfalse in
@@ -831,7 +831,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
         match Caux.valueFromPexpr pe' with
           | Just (Vctype ty) ->
               let cval =
-                if AilTypesAux.is_unsigned_integer_type int_impl ty then
+                if AilTypesAux.is_unsigned_integer_type impl ty then
                   Vtrue
                 else
                   Vfalse in
@@ -851,7 +851,7 @@ let rec step_eval_pexpr n loc parent_call_loc_opt core_extern env case_funsym_op
         match (Caux.valueFromPexpr pe1, Caux.valueFromPexpr pe2) with
           | (Just (Vctype ty1), Just (Vctype ty2)) ->
               let are_compatible =
-                AilTypesAux.are_compatible int_impl
+                AilTypesAux.are_compatible impl
                   (Ctype.no_qualifiers, ty1)
                   (Ctype.no_qualifiers, ty2) in
               EU.return (PEval (if are_compatible then Vtrue else Vfalse))
@@ -869,19 +869,19 @@ val full_eval_pexpr:
   map Symbol.sym Symbol.sym ->
   list (map Symbol.sym Core.value) ->
   (Mem.pointer_value -> maybe Symbol.sym) ->
-  (Implementation.implementation * IntegerImpl.implementation) ->
+  Implementation.implementation ->
   Core.file Core_run_aux.core_run_annotation ->
   Core.pexpr ->
   EU.t Core.value (Loc.t * core_run_cause)
 let rec full_eval_pexpr loc current_call_loc_opt core_extern env
-  case_funsym_opt impls file pe
+  case_funsym_opt impl file pe
 =
-  step_eval_pexpr 0 loc current_call_loc_opt core_extern env case_funsym_opt impls file pe
+  step_eval_pexpr 0 loc current_call_loc_opt core_extern env case_funsym_opt impl file pe
     >>= fun pe' ->
   match Caux.valueFromPexpr pe' with
     | Just cval ->
         EU.return cval
     | Nothing ->
         full_eval_pexpr loc current_call_loc_opt core_extern env
-          case_funsym_opt impls file pe'
+          case_funsym_opt impl file pe'
   end

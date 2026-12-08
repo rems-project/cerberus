@@ -56,7 +56,6 @@ SOURCE_utils=\
 
 SOURCE_ail_typing=\
   Range.lem \
-  IntegerImpl.lem \
   AilTypesAux.lem \
   AilSyntaxAux.lem \
   AilWf.lem \

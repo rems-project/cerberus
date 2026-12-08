@@ -29,7 +29,7 @@ module E = struct
     (n, <| run_st with excluded_supply= n+1 |>)
   )
   
-  let full_eval_pexpr th_st core_extern case_funsym_opt impls file pe =
+  let full_eval_pexpr th_st core_extern case_funsym_opt impl file pe =
     let current_call_loc_opt =
       match th_st.exec_loc with
         | ELoc_globals ->
@@ -42,7 +42,7 @@ module E = struct
     in
     SEU.runEU (Core_eval.full_eval_pexpr
       th_st.current_loc current_call_loc_opt core_extern th_st.env
-      case_funsym_opt impls file pe
+      case_funsym_opt impl file pe
     )
 end
 
@@ -700,14 +700,14 @@ type action_step =
   | ACTION_INTERNAL_ERROR of string
 
 val step_action:
-  (Implementation.implementation * IntegerImpl.implementation) ->
+  Implementation.implementation ->
   Ctype.tag_definitions ->
   list Annot.annot ->
   (Core.pexpr -> core_runM Core.value) ->
   maybe nat ->
   Core.action core_run_annotation ->
   action_step
-let step_action (_, int_impl) tagDefs e_annots full_eval_pexpr is_excluded
+let step_action impl tagDefs e_annots full_eval_pexpr is_excluded
   (Action loc act_annots act)
 =
   let wrap z =
@@ -740,7 +740,7 @@ let step_action (_, int_impl) tagDefs e_annots full_eval_pexpr is_excluded
         with
           | (Just (Vobject (OVinteger ival)), Just (Vctype ty), Just cval3) ->
               match
-                Caux.memValueFromValue int_impl tagDefs (Ctype.Ctype [] (Ctype.unatomic_ ty)) cval3
+                Caux.memValueFromValue impl tagDefs (Ctype.Ctype [] (Ctype.unatomic_ ty)) cval3
               with
                 | Just mval ->
                     ACTION_REQUEST
@@ -778,7 +778,7 @@ let step_action (_, int_impl) tagDefs e_annots full_eval_pexpr is_excluded
         with
           | (Just (Vctype ty), Just (Vobject (OVpointer ptrval)), Just cval) ->
               match
-                Caux.memValueFromValue int_impl tagDefs (Ctype.Ctype [] (Ctype.unatomic_ ty)) cval
+                Caux.memValueFromValue impl tagDefs (Ctype.Ctype [] (Ctype.unatomic_ ty)) cval
               with
                 | Just mval ->
                     ACTION_REQUEST
@@ -1152,15 +1152,15 @@ let process_impl_proc loc full_eval_pexpr wrap_proc wrap_expr th_st iCst pes =
 
 val step_ctx:
   (Mem.pointer_value -> maybe Symbol.sym) ->
-  (Implementation.implementation * IntegerImpl.implementation) ->
+  Implementation.implementation ->
   Core.file core_run_annotation -> map Symbol.sym Symbol.sym ->
   Mem_common.thread_id -> (maybe Mem_common.thread_id * thread_state) ->
   list core_step
-let step_ctx case_funsym_opt ((_, int_impl) as impls) file core_extern current_tid
+let step_ctx case_funsym_opt impl file core_extern current_tid
   (parent_tid_opt, th_st)
 =
   let full_eval_pexpr pe =
-    E.full_eval_pexpr th_st core_extern case_funsym_opt impls file pe in
+    E.full_eval_pexpr th_st core_extern case_funsym_opt impl file pe in
   List.map (function
     | (CTX, Expr e_annots (Epure (Pexpr _ _ (PEval cval)))) ->
         match th_st.stack with
@@ -1183,7 +1183,7 @@ let step_ctx case_funsym_opt ((_, int_impl) as impls) file core_extern current_t
                       match Map.lookup psym file.funinfo with
                         | Just (_, _, ret_ty, _, _, _) ->
                             TSK_Return psym
-                              (Caux.memValueFromValue int_impl file.tagDefs ret_ty cval)
+                              (Caux.memValueFromValue impl file.tagDefs ret_ty cval)
                         | Nothing ->
                             TSK_Misc
                       end
@@ -1227,7 +1227,7 @@ let step_ctx case_funsym_opt ((_, int_impl) as impls) file core_extern current_t
         end in
         let wrap_expr z = <| th_st with arena= apply_ctx ctx z |> in
         let process_action is_excluded wrap_act z =
-          match step_action impls file.tagDefs e_annots full_eval_pexpr is_excluded z with
+          match step_action impl file.tagDefs e_annots full_eval_pexpr is_excluded z with
             | ACTION_REQUEST debug_str loc _request ->
                 let loc' =
                   if Loc.is_library_location loc then
@@ -1329,9 +1329,9 @@ let step_ctx case_funsym_opt ((_, int_impl) as impls) file core_extern current_t
                                         env0 :: envs
                                   |> in
                                 E.full_eval_pexpr th_st_tmp core_extern case_funsym_opt
-                                  impls file pe3 >>= fun cval3 ->
+                                  impl file pe3 >>= fun cval3 ->
                                 match
-                                  Caux.memValueFromValue int_impl file.tagDefs
+                                  Caux.memValueFromValue impl file.tagDefs
                                     (Ctype.Ctype [] (Ctype.unatomic_ ty)) cval3
                                 with
                                   | Just mval' ->

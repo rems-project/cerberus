@@ -1,6 +1,6 @@
 open import Pervasives
 import Utils
-import AilSyntax Ctype IntegerImpl
+import AilSyntax Ctype
 
 type implementation
 declare ocaml target_rep type implementation = `Ocaml_implementation.t`
@@ -54,22 +54,6 @@ val offsetof_member:
   Ctype.member_designator ->
   maybe integer
 declare ocaml target_rep function offsetof_member = `Ocaml_implementation.offsetof`
-
-val integerImpl: implementation -> IntegerImpl.implementation
-let integerImpl impl =
-  IntegerImpl.make_implementation
-    IntegerImpl.Two'sComplement
-    (is_signed_ity impl)
-    (fun ity ->
-      match precision_ity impl ity with
-        | Just n -> n
-        | Nothing -> Utils.error "Implemetation.integerImpl, is_precision_ity Nothing"
-      end
-    )
-    (normalise_integerType impl)
-    (Ctype.Size_t)
-    (Ctype.Ptrdiff_t)
-    (Ctype.Ptraddr_t)
 
 type implementation_constant =
   (* J.3.2 Environment *)

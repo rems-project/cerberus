@@ -215,7 +215,7 @@ type fun_declaration =
  * declarations summarised by [fdeclN]) to be defined with an empty identifier list, in
  * which case it has no parameters (§6.7.6.3#14, sentence 2). *)
 val make_composite_fdecl:
-  IntegerImpl.implementation -> (bool * fun_declaration) -> (bool * fun_declaration) ->
+  Implementation.implementation -> (bool * fun_declaration) -> (bool * fun_declaration) ->
   maybe fun_declaration
 let make_composite_fdecl impl (is_empty_def1, fdecl1) (is_empty_def2, fdecl2) =
   let (ret_ty1, params_opt1, is_variadic1, is_inline1, is_Noreturn1) = fdecl1 in

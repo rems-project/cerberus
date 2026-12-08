@@ -31,8 +31,6 @@ module DefaultImpl: Implementation
 module MorelloImpl: Implementation
 module HafniumImpl: Implementation
 
-val hafniumIntImpl: IntegerImpl.implementation
-
 val sizeof_pointer: t -> int option
 val alignof_pointer: t -> int option 
 val max_alignment: t -> int

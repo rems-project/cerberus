@@ -422,20 +422,6 @@ module HafniumImpl = struct
 end
 
 
-let hafniumIntImpl: IntegerImpl.implementation =
-  let open IntegerImpl in
-  make_implementation Two'sComplement 
-  HafniumImpl.impl.is_signed_ity
-  (fun ity ->
-    match HafniumImpl.impl.precision_ity ity with
-      | Some n -> n
-      | None   -> assert false)
-  (normalise_integerType HafniumImpl.impl)
-  (Size_t)
-  (Ptrdiff_t)
-  (Ptraddr_t)
-
-
 let with_enum_types impl enum_types =
   impl.with_enum_types enum_types
 

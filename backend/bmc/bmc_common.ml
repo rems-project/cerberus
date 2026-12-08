@@ -412,9 +412,17 @@ module ImplFunctions = struct
   let sizeof_ity = Ocaml_implementation.(sizeof_ity (get ()))
   let sizeof_ptr = Ocaml_implementation.(sizeof_pointer (get ()))
 
+  type integer_implementation = {
+    impl_signed:      Ctype.integerType -> bool;
+    impl_precision:   Ctype.integerType -> int;
+    impl_normalise:   Ctype.integerType -> Ctype.integerType;
+    impl_size_t:      Ctype.integerType;
+    impl_ptrdiff_t:   Ctype.integerType;
+    impl_ptraddr_t:   Ctype.integerType;
+  }
+
   (* TODO: precision of Bool is currently 8... *)
-  let impl : IntegerImpl.implementation = {
-    impl_binary_mode = Two'sComplement;
+  let impl : integer_implementation = {
     impl_signed      = (function
                    | Char       -> Ocaml_implementation.(is_signed_ity (get ())) Char
                    | Bool       -> false
@@ -433,20 +441,17 @@ module ImplFunctions = struct
   }
 
   (* ---- Helper functions ---- *)
-  let integer_range (impl: IntegerImpl.implementation)
+  let integer_range (impl: integer_implementation)
                     (ity : Ctype.integerType) =
     let prec = impl.impl_precision ity in
     if impl.impl_signed ity then
       let prec_minus_one = prec - 1 in
-      (match impl.impl_binary_mode with
-       | Two'sComplement ->
-          (Z.sub Z.zero
-                           (Z.pow (Z.of_int 2)
-                                                prec_minus_one)),
-          (Z.sub (Z.pow (Z.of_int 2)
-                                                prec_minus_one)
-                           Z.one)
-       | _ -> assert false)
+      (Z.sub Z.zero
+                        (Z.pow (Z.of_int 2)
+                                            prec_minus_one)),
+      (Z.sub (Z.pow (Z.of_int 2)
+                                            prec_minus_one)
+                        Z.one)
     else
      Z.zero,
      Z.sub (Z.pow (Z.of_int 2) prec)

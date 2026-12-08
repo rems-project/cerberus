@@ -610,7 +610,7 @@ let try_usual_arithmetic impl (Ctype.Ctype _ ty1) (Ctype.Ctype _ ty2) =
   end
 
 val resolve_arg:
-  IntegerImpl.implementation ->
+  Implementation.implementation ->
   nat ->
   (nat -> maybe (Ctype.ctype * bool)) ->
   (nat -> maybe intrinsics_arg_spec) ->
@@ -682,7 +682,7 @@ let inline get xs idx =
         (* error "Mem_common.derive_intrinsic_signature: internal error (get)" *)
   end 
 
-val derive_intrinsic_signature: IntegerImpl.implementation -> list (Ctype.ctype * bool) -> intrinsics_signature -> either string (Ctype.ctype * list Ctype.ctype)
+val derive_intrinsic_signature: Implementation.implementation -> list (Ctype.ctype * bool) -> intrinsics_signature -> either string (Ctype.ctype * list Ctype.ctype)
 let derive_intrinsic_signature impl args (ret_spec, specs) =
   let n = List.length args in
   if n <> List.length specs then Left "|args| <> |specs|"

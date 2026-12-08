@@ -23,7 +23,6 @@ type compound_literal_info =
 type elab_ro_state = <|
   conf: Config.config;
   elab_impl: Implementation.implementation;
-  elab_int_impl: IntegerImpl.implementation;
 |>
 
 type elab_state = <|
@@ -102,9 +101,9 @@ let read_config =
   fun ro st -> (ro.conf, st)
 
 val read_implementation:
-  elabM (Implementation.implementation * IntegerImpl.implementation)
+  elabM Implementation.implementation
 let read_implementation =
-  fun ro st -> ((ro.elab_impl, ro.elab_int_impl), st)
+  fun ro st -> (ro.elab_impl, st)
 
 
 (* TODO: this does not need to be in the monad, but it is useful to unsure
@@ -252,14 +251,14 @@ val runElabM:
   forall 'a. Config.config -> Implementation.implementation -> elabM 'a -> elab_state ->
   ('a * elab_state)
 let runElabM conf impl m st =
-  m <| conf= conf; elab_impl= impl; elab_int_impl= Implementation.integerImpl impl |> st
+  m <| conf= conf; elab_impl= impl |> st
 
 val runElabM_errors:
   forall 'a. Config.config -> Implementation.implementation -> elabM 'a -> elab_state ->
   'a * elab_state
 let runElabM_errors conf impl m st =
   let ro =
-    <| conf= conf; elab_impl= impl; elab_int_impl= Implementation.integerImpl impl |> in
+    <| conf= conf; elab_impl= impl |> in
   let (rv, st) = m ro st in
   match List.reverse st.errors with
     | [] -> (rv, st)

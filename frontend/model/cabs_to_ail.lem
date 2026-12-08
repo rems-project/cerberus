@@ -4,7 +4,7 @@ import Utils
 open import Cabs_to_ail_aux
 import Cabs_to_ail_effect
 
-import IntegerImpl Range
+import Range
 
 import Debug Pp Cabs Multiset Decode
 import AilSyntaxAux AilTypesAux Builtins
@@ -35,7 +35,6 @@ let fail_if_agnostic loc msg m_else =
 
 let typecheckAil_with_ctx ctx expr =
   E.get_impl                    >>= fun impl       ->
-  let int_impl = Implementation.integerImpl impl in
   E.read_config                 >>= fun conf       ->
   E.get_sigma_sofar             >>= fun sigm       ->
   E.get_gamma_sofar             >>= fun gamm       ->
@@ -46,7 +45,7 @@ let typecheckAil_with_ctx ctx expr =
       (GenTyping.annotate_expression (fun loc ->
         GenTyping.annotate_block loc ret_ty_opt) sigm gamm ctx expr)
       (fun a_expr ->
-        GenTypesAux.interpret_genTypeCategory (Loc.locOf a_expr) int_impl
+        GenTypesAux.interpret_genTypeCategory (Loc.locOf a_expr) impl
           (GenTypes.genTypeCategoryOf a_expr)) in
     match ErrorMonad.runErrorMonad conf impl m with
     | Left z -> Left z
@@ -60,10 +59,9 @@ let typecheckAil_with_ctx ctx expr =
  * it failed to typecheck *)
 let typecheckAil_promoted_with_ctx ctx expr =
   E.get_impl >>= fun impl ->
-  let int_impl = Implementation.integerImpl impl in
   typecheckAil_with_ctx ctx expr >>= function
   | Left x -> E.return (Left x)
-  | Right (_, ty) -> E.return (Right (AilTypesAux.promotion int_impl ty))
+  | Right (_, ty) -> E.return (Right (AilTypesAux.promotion impl ty))
   end
 
 let inline typecheckAil expr = typecheckAil_with_ctx GenTyping.CTXother expr
@@ -75,7 +73,6 @@ let inline typecheckAil_promoted expr =
  * operators, and returns its type. *)
 let typecheckAil_rvalue expr =
   E.get_impl                    >>= fun impl       ->
-  let int_impl = Implementation.integerImpl impl in
   E.read_config                 >>= fun conf       ->
   E.get_sigma_sofar             >>= fun sigm       ->
   E.get_gamma_sofar             >>= fun gamm       ->
@@ -86,7 +83,7 @@ let typecheckAil_rvalue expr =
         (GenTyping.annotate_rvalue (fun loc ->
           GenTyping.annotate_block loc ret_ty_opt) sigm gamm expr)
         (fun (a_expr, gty) ->
-          GenTypesAux.interpret_genType (Loc.locOf a_expr) int_impl gty) in
+          GenTypesAux.interpret_genType (Loc.locOf a_expr) impl gty) in
     ErrorMonad.runErrorMonad conf impl m
   end
 
@@ -1546,25 +1543,25 @@ type generic_association = <|
   ga_expr: expression unit
 |>
 
-(* [find_compatible_generic_association int_impl (qs, ty) gas] returns the type name of
+(* [find_compatible_generic_association impl (qs, ty) gas] returns the type name of
  * the first element of [gas] that is compatible with [ty] *)
 val find_compatible_generic_association:
-  IntegerImpl.implementation ->
+  Implementation.implementation ->
   (Ctype.qualifiers * Ctype.ctype) ->
   list generic_association ->
   maybe (Ctype.qualifiers * Ctype.ctype)
-let rec find_compatible_generic_association int_impl (qs, ty) = function
+let rec find_compatible_generic_association impl (qs, ty) = function
   | [] ->
       Nothing
   | ga :: gas' ->
       match ga.ga_type with
         | Just (qs', ty') ->
-            if AilTypesAux.are_compatible int_impl (qs, ty) (qs', ty') then
+            if AilTypesAux.are_compatible impl (qs, ty) (qs', ty') then
               Just (qs', ty')
             else
-              find_compatible_generic_association int_impl (qs, ty) gas'
+              find_compatible_generic_association impl (qs, ty) gas'
         | Nothing ->
-            find_compatible_generic_association int_impl (qs, ty) gas'
+            find_compatible_generic_association impl (qs, ty) gas'
       end
 end
 
@@ -2184,7 +2181,7 @@ and register_enumerators tag_loc tag_sym enums =
     end in
     E.read_config >>= fun conf ->
     begin if conf.Config.agnostic then
-      let minimal_int_range = IntegerImpl.min_integer_range (Ctype.Signed Ctype.Int_) in
+      let minimal_int_range = AilTypesAux.min_integer_range (Ctype.Signed Ctype.Int_) in
       if Range.mem n minimal_int_range then
         E.return ()
       else
@@ -2758,7 +2755,6 @@ STD_ "§6.5.1#2" $
          * typed first, so that their constraint violations are still reported. *)
         fail_if_agnostic loc "_Generic() is not supported" begin
           E.get_impl >>= fun impl ->
-          let int_impl = Implementation.integerImpl impl in
           desugar_expression e >>= fun d_e ->
           (* the type of the controlling expression, after the lvalue, array and function
              conversions *)
@@ -2781,7 +2777,7 @@ STD_ "§6.5.1#2" $
                   else if AilTypesAux.is_vla ty then
                     invalid_generic_association loc (qs, ty) InvalidGenericAssociation_VLA
                   else
-                    match find_compatible_generic_association int_impl (qs, ty) acc with
+                    match find_compatible_generic_association impl (qs, ty) acc with
                       | Just (qs', ty') ->
                           E.constraint_violation loc
                             (GenericSelectionOverlapping (qs', ty') (qs, ty))
@@ -2809,7 +2805,7 @@ STD_ "§6.5.1#2" $
           let is_selected d_ga =
             match d_ga.ga_type with
               | Just (qs, ty) ->
-                  AilTypesAux.are_compatible int_impl (qs, ty) (Ctype.no_qualifiers, ctrl_ty)
+                  AilTypesAux.are_compatible impl (qs, ty) (Ctype.no_qualifiers, ctrl_ty)
               | Nothing ->
                   false
             end in
@@ -3047,7 +3043,7 @@ STD_ "§6.5.2.1#2, sentence 2" $
           desugar_type_name tyname2 >>= fun (_, ty2) ->
           E.get_impl >>= fun impl ->
           if
-            AilTypesAux.are_compatible (Implementation.integerImpl impl)
+            AilTypesAux.are_compatible impl
               (Ctype.no_qualifiers, ty1) (Ctype.no_qualifiers, ty2)
           then
             E.return (AilEconst (ConstantInteger (IConstant 1 Decimal Nothing)))
@@ -3483,7 +3479,7 @@ and desugar_alignment_specifiers loc decl_ty xs =
                 E.get_impl >>= fun impl ->
                 match
                   AilTypesAux.agnostic_alignment_requirement_ord
-                    (Implementation.integerImpl impl) prev_ty new_ty
+                    impl prev_ty new_ty
                 with
                   | Nothing ->
                       fail_if_agnostic loc "alignment specifiers are too complicated"
@@ -3521,7 +3517,7 @@ and desugar_alignment_specifiers loc decl_ty xs =
         E.get_impl >>= fun impl ->
         match
           AilTypesAux.agnostic_alignment_requirement_ord
-            (Implementation.integerImpl impl) decl_ty al_ty
+            impl decl_ty al_ty
         with
           | Nothing ->
               fail_if_agnostic loc "alignment specifiers are too complicated" begin

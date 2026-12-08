@@ -1,6 +1,6 @@
 open import Pervasives AilSyntax ErrorMonad TypingError Annot Ctype
 import Utils
-import Global Implementation IntegerImpl Loc Debug
+import Global Implementation Range Loc Debug
 
 (* == Predicates on qualifiers ================================================ *)
 val is_unqualified: qualifiers -> bool
@@ -23,11 +23,21 @@ let sub_qualifiers qs1 qs2 =
 
 
 (* == Predicates on integerTypes ============================================ *)
-val is_signed_ity: IntegerImpl.implementation -> integerType -> bool
-let is_signed_ity impl ity = impl.IntegerImpl.impl_signed ity
+(* The precision (number of value bits, STD §6.2.6.2#6) of an integer type *)
+val precision_of_ity: Implementation.implementation -> integerType -> nat
+let precision_of_ity impl ity =
+  match Implementation.precision_ity impl ity with
+    | Just n ->
+        n
+    | Nothing ->
+        Utils.error "AilTypesAux.precision_of_ity: Implementation.precision_ity returned Nothing"
+  end
+
+val is_signed_ity: Implementation.implementation -> integerType -> bool
+let is_signed_ity impl ity = Implementation.is_signed_ity impl ity
 
 (* STD §6.2.5#6, sentence 4 *)
-val is_unsigned_ity: IntegerImpl.implementation -> integerType -> bool
+val is_unsigned_ity: Implementation.implementation -> integerType -> bool
 let is_unsigned_ity impl ity =
   not (is_signed_ity impl ity)
 
@@ -279,19 +289,63 @@ let is_incomplete tagDefs ty =
 
 
 (* ========================================================================= *)
-val in_integer_range: IntegerImpl.implementation -> integer -> integerType -> bool
+val in_integer_range: Implementation.implementation -> integer -> integerType -> bool
 let in_integer_range impl n ity =
-  Range.mem n (IntegerImpl.integer_range impl ity)
+  Implementation.min_of_ity impl ity <= n && n <= Implementation.max_of_ity impl ity
+
+(* The minimal ranges of the integer types that any implementation must provide
+ * (STD §5.2.4.2.1#1), used by the implementation-agnostic typing *)
+val min_precision: integerBaseType -> nat
+let min_precision = function
+  | Ichar    -> 8
+  | Short    -> 16
+  | Int_     -> 16
+  | Long     -> 32
+  | LongLong -> 64
+  | Int128   -> 128
+  (* TODO: check the following *)
+  | IntN_t n       -> n
+  | Int_leastN_t n -> n
+  | Int_fastN_t n  -> n
+  | Intmax_t       -> 64 (* TODO: hack *)
+  | Intptr_t       -> 64 (* TODO: hack *)
+end
+
+val min_range_unsigned: integerBaseType -> Range.range
+let min_range_unsigned ibty =
+  let prec = min_precision ibty in
+  Range.make_range 0 ((2 ** prec) - 1)
+
+val min_range_signed: integerBaseType -> Range.range
+let min_range_signed ibty =
+  let prec = min_precision ibty in
+  Range.make_range ((~(2 ** (prec - 1))) + 1)
+                   ((2 ** (prec - 1)) - 1)
+
+val min_integer_range: integerType -> Range.range
+let min_integer_range = function
+  | Char          -> Range.make_range 0 ((2 ** ((min_precision Ichar)- 1)) - 1)
+  | Bool          -> Range.make_range 0 1
+  | Unsigned ibty -> min_range_unsigned ibty
+  | Signed   ibty -> min_range_signed   ibty
+  (* TODO: making an implementation choice here (see §6.7.2.3#4) *)
+  | Enum _ -> min_range_signed Int_
+  | Size_t -> Utils.error "TODO: min_integer_range, Size_t"
+  | Wchar_t -> Utils.error "TODO: min_integer_range, Wchar_t"
+  | Wint_t -> Utils.error "TODO: min_integer_range, Wint_t"
+  | Ptrdiff_t -> Utils.error "TODO: min_integer_range, Ptrdiff_t"
+  | Ptraddr_t -> Utils.error "TODO: min_integer_range, Ptraddr_t"
+end
 
 val in_min_integer_range: integer -> integerType -> bool
 let in_min_integer_range n ity =
-  Range.mem n (IntegerImpl.min_integer_range ity)
+  Range.mem n (min_integer_range ity)
 
 
-val le_integer_range: IntegerImpl.implementation -> integerType -> integerType -> bool
+val le_integer_range: Implementation.implementation -> integerType -> integerType -> bool
 let le_integer_range impl ity1 ity2 =
-  let ity1 = impl.IntegerImpl.impl_normalise ity1 in
-  let ity2 = impl.IntegerImpl.impl_normalise ity2 in
+  let ity1 = Implementation.normalise_integerType impl ity1 in
+  let ity2 = Implementation.normalise_integerType impl ity2 in
   let fail () = Utils.error "AilTypesAux.le_integer_range: internal error" in
   if ity1 = ity2 then
     (* reflexive cases *)
@@ -330,28 +384,28 @@ let le_integer_range impl ity1 ity2 =
     | (_, Ptrdiff_t) -> fail ()
 
     | (Char, Signed Ichar) ->
-        impl.IntegerImpl.impl_signed Char
+        Implementation.is_signed_ity impl Char
     | (Char, Signed ibty) ->
-        impl.IntegerImpl.impl_signed Char ||
-        (impl.IntegerImpl.impl_precision Char) < (impl.IntegerImpl.impl_precision (Signed ibty))
+        Implementation.is_signed_ity impl Char ||
+        (precision_of_ity impl Char) < (precision_of_ity impl (Signed ibty))
     | (Signed Ichar, Char) ->
-        impl.IntegerImpl.impl_signed Char
+        Implementation.is_signed_ity impl Char
     | (Signed ibty, Char) ->
-        impl.IntegerImpl.impl_signed Char &&
-        impl.IntegerImpl.impl_precision (Signed ibty) = impl.IntegerImpl.impl_precision Char
+        Implementation.is_signed_ity impl Char &&
+        precision_of_ity impl (Signed ibty) = precision_of_ity impl Char
     | (Unsigned Ichar, Char) ->
-        not (impl.IntegerImpl.impl_signed Char)
+        not (Implementation.is_signed_ity impl Char)
     | (Unsigned ibty, Char) ->
-        not (impl.IntegerImpl.impl_signed Char) &&
-          impl.IntegerImpl.impl_precision (Unsigned ibty) = impl.IntegerImpl.impl_precision Char
+        not (Implementation.is_signed_ity impl Char) &&
+          precision_of_ity impl (Unsigned ibty) = precision_of_ity impl Char
     | (Char, Unsigned _) ->
-        not (impl.IntegerImpl.impl_signed Char)
+        not (Implementation.is_signed_ity impl Char)
     | (Char, Bool) ->
-        not (impl.IntegerImpl.impl_signed Char) &&
-          impl.IntegerImpl.impl_precision Char = impl.IntegerImpl.impl_precision Bool
+        not (Implementation.is_signed_ity impl Char) &&
+          precision_of_ity impl Char = precision_of_ity impl Bool
     | (Bool, Char) ->
-        not (impl.IntegerImpl.impl_signed Char) ||
-          (impl.IntegerImpl.impl_precision Bool) < (impl.IntegerImpl.impl_precision Char)
+        not (Implementation.is_signed_ity impl Char) ||
+          (precision_of_ity impl Bool) < (precision_of_ity impl Char)
 
     | (Signed Ichar, Signed _) ->
         true
@@ -377,14 +431,14 @@ let le_integer_range impl ity1 ity2 =
     | (Signed LongLong, Signed Int128) ->
         true
     | (Signed ibty1, Signed ibty2) ->
-        let prec1 = impl.IntegerImpl.impl_precision (Signed ibty1) in
-        let prec2 = impl.IntegerImpl.impl_precision (Signed ibty2) in
+        let prec1 = precision_of_ity impl (Signed ibty1) in
+        let prec2 = precision_of_ity impl (Signed ibty2) in
         prec1 = prec2
     | (Signed _, Bool) ->
         false
     | (Bool, Signed ibty2) ->
-        let prec1 = impl.IntegerImpl.impl_precision Bool in
-        let prec2 = impl.IntegerImpl.impl_precision (Signed ibty2) in
+        let prec1 = precision_of_ity impl Bool in
+        let prec2 = precision_of_ity impl (Signed ibty2) in
         prec1 < prec2
     
     | (Bool, Unsigned _) ->
@@ -413,9 +467,9 @@ let le_integer_range impl ity1 ity2 =
     | (Unsigned LongLong, Unsigned Int128) ->
         true
     | (Unsigned ibty, Bool) ->
-        impl.IntegerImpl.impl_precision (Unsigned ibty) = impl.IntegerImpl.impl_precision Bool
+        precision_of_ity impl (Unsigned ibty) = precision_of_ity impl Bool
     | (Unsigned ibty1, Unsigned ibty2) ->
-        impl.IntegerImpl.impl_precision (Unsigned ibty1) = impl.IntegerImpl.impl_precision (Unsigned ibty2)
+        precision_of_ity impl (Unsigned ibty1) = precision_of_ity impl (Unsigned ibty2)
     
     | (Signed _, Unsigned _) ->
         false
@@ -431,7 +485,7 @@ let le_integer_range impl ity1 ity2 =
     | (Unsigned LongLong, Signed LongLong) ->
         false
     | (Unsigned ibty1, Signed ibty2) ->
-        (impl.IntegerImpl.impl_precision (Unsigned ibty1)) < (impl.IntegerImpl.impl_precision (Signed ibty2))
+        (precision_of_ity impl (Unsigned ibty1)) < (precision_of_ity impl (Signed ibty2))
       
   | (Char, Char) -> true
   | (Bool, Bool) -> true
@@ -485,17 +539,17 @@ let eq_integer_rank_base ity1 ity2 =
  * implementation-defined "compatible integer type" (STD §6.3.1.1#1, bullet 8).
  * Integer ranks for aliases/enumerated types are compared on the normalised type as
  * provided by the implementation. *)
-val normalise_ity: IntegerImpl.implementation -> integerType -> integerType
+val normalise_ity: Implementation.implementation -> integerType -> integerType
 let normalise_ity impl ity =
-  impl.IntegerImpl.impl_normalise ity
+  Implementation.normalise_integerType impl ity
 
-val eq_integer_rank: IntegerImpl.implementation -> integerType -> integerType -> bool
+val eq_integer_rank: Implementation.implementation -> integerType -> integerType -> bool
 let eq_integer_rank impl ity1 ity2 =
   let ity1 = normalise_ity impl ity1 in
   let ity2 = normalise_ity impl ity2 in
   ity1 = ity2 || eq_integer_rank_base ity1 ity2
 
-val lt_integer_rank: IntegerImpl.implementation -> integerType -> integerType -> bool
+val lt_integer_rank: Implementation.implementation -> integerType -> integerType -> bool
 let lt_integer_rank impl ity1 ity2 =
   let lt_integer_rank_ISO ity1 ity2 =
     match (ity1, ity2) with
@@ -593,11 +647,11 @@ let lt_integer_rank impl ity1 ity2 =
   else
     lt_integer_rank_ISO (normalise_ity impl ity1) (normalise_ity impl ity2)
 
-val le_integer_rank: IntegerImpl.implementation -> integerType -> integerType -> bool
+val le_integer_rank: Implementation.implementation -> integerType -> integerType -> bool
 let le_integer_rank impl ity1 ity2 =
   eq_integer_rank impl ity1 ity2 || lt_integer_rank impl ity1 ity2
 
-val ge_integer_rank: IntegerImpl.implementation -> integerType -> integerType -> bool
+val ge_integer_rank: Implementation.implementation -> integerType -> integerType -> bool
 let ge_integer_rank impl ity1 ity2 =
   le_integer_rank impl ity2 ity1
 
@@ -628,7 +682,7 @@ let corresponding_unsigned = function
       Nothing
 end
 
-val make_corresponding_unsigned: IntegerImpl.implementation -> integerType -> integerType
+val make_corresponding_unsigned: Implementation.implementation -> integerType -> integerType
 let make_corresponding_unsigned impl = function
   | Signed ibty ->
       Unsigned ibty
@@ -650,7 +704,7 @@ end
  * the value is converted to an int; otherwise, it is converted to an unsigned int. [...]
  * All other types are unchanged by the integer promotions." (an alias type of greater
  * rank stays as it is) *)
-val integer_promotion: IntegerImpl.implementation -> integerType -> integerType
+val integer_promotion: Implementation.implementation -> integerType -> integerType
 let integer_promotion impl ity =
   if le_integer_rank impl ity (Signed Int_) then
     if le_integer_range impl ity (Signed Int_) then
@@ -661,7 +715,7 @@ let integer_promotion impl ity =
     ity
 
 
-val promotion: IntegerImpl.implementation -> ctype -> maybe ctype
+val promotion: Implementation.implementation -> ctype -> maybe ctype
 let promotion impl = function
   | Ctype annots (Basic (Integer ity)) ->
       Just (Ctype annots (Basic (Integer (integer_promotion impl ity))))
@@ -671,7 +725,7 @@ end
 
 
 (* STD §6.5.2.2#6, sentence 1 *)
-val default_argument_promotion: IntegerImpl.implementation -> ctype -> ctype
+val default_argument_promotion: Implementation.implementation -> ctype -> ctype
 let default_argument_promotion impl (Ctype annots ty_ as ty) =
   match ty_ with
     | Basic (Integer ity) ->
@@ -682,7 +736,7 @@ let default_argument_promotion impl (Ctype annots ty_ as ty) =
         ty
   end
 
-val usual_arithmetic_integer: IntegerImpl.implementation -> integerType -> integerType -> integerType
+val usual_arithmetic_integer: Implementation.implementation -> integerType -> integerType -> integerType
 let usual_arithmetic_integer_CHERI impl ity1 ity2 =
   match (ity1, ity2) with
     | (Size_t, Signed Intptr_t) -> (* NON-std *)
@@ -783,7 +837,7 @@ let usual_arithmetic_integer impl ity1 ity2 =
 
 
 (* TODO *)
-val usual_arithmetic_floating: IntegerImpl.implementation -> floatingType -> floatingType -> floatingType
+val usual_arithmetic_floating: Implementation.implementation -> floatingType -> floatingType -> floatingType
 let usual_arithmetic_floating impl ty1 ty2 = ty1
 
 
@@ -866,7 +920,7 @@ let is_real (Ctype _ ty) =
 
 (* (§6.2.7) Compatible type *)
 val are_compatible:
-  IntegerImpl.implementation -> (qualifiers * ctype) -> (qualifiers * ctype) -> bool
+  Implementation.implementation -> (qualifiers * ctype) -> (qualifiers * ctype) -> bool
 let rec ~{coq} are_compatible impl (qs1, Ctype _ ty1) (qs2, Ctype _ ty2) =
   (* qualifiers need to be equal (see §6.7.3#10) *)
   qs1 = qs2 && match (ty1, ty2) with
@@ -875,11 +929,11 @@ let rec ~{coq} are_compatible impl (qs1, Ctype _ ty1) (qs2, Ctype _ ty2) =
     | (Basic bty1, Basic bty2) ->
         let (bty1', bty2') = match (bty1, bty2) with
           | (Integer ity1, Integer ity2) ->
-              (Integer (impl.IntegerImpl.impl_normalise ity1), Integer (impl.IntegerImpl.impl_normalise ity2))
+              (Integer (Implementation.normalise_integerType impl ity1), Integer (Implementation.normalise_integerType impl ity2))
           | (Integer ity1, _) ->
-              (Integer (impl.IntegerImpl.impl_normalise ity1), bty2)
+              (Integer (Implementation.normalise_integerType impl ity1), bty2)
           | (_, Integer ity2) ->
-              (bty1, Integer (impl.IntegerImpl.impl_normalise ity2))
+              (bty1, Integer (Implementation.normalise_integerType impl ity2))
           (* | (Integer (Enum tag_sym1), Integer (Enum tag_sym2)) ->
               (Integer (Implementation.typeof_enum tag_sym1), Integer (Implementation.typeof_enum tag_sym2))
           | (Integer (Enum tag_sym1), _) ->
@@ -986,7 +1040,7 @@ end
 (* TODO: this function is defined over Ail types, so function types
    are simpler than what the desugaring can see (functions have parameters). So
    this function SHOULD NOT be used by the desugaring *)
-val            make_composite: IntegerImpl.implementation -> ctype -> ctype -> maybe ctype
+val            make_composite: Implementation.implementation -> ctype -> ctype -> maybe ctype
 let rec ~{coq} make_composite impl (Ctype a1 ty1 as cty1) (Ctype a2 ty2 as cty2) =
   let make_composite_params params1 params2 =
     make_composite_params_aux (make_composite impl) (params1, params2) in
@@ -1080,7 +1134,7 @@ let rec ~{coq} make_composite impl (Ctype a1 ty1 as cty1) (Ctype a2 ty2 as cty2)
   end
 
 val make_composite_params:
-  IntegerImpl.implementation ->
+  Implementation.implementation ->
   list (qualifiers * ctype * bool) ->
   list (qualifiers * ctype * bool) ->
   maybe (list (qualifiers * ctype * bool))
@@ -1145,7 +1199,7 @@ let is_pointer_to_complete_object tagDefs = function
   end
 
 val are_pointers_to_compatible_complete_objects:
-  IntegerImpl.implementation -> Ctype.tag_definitions -> ctype -> ctype -> bool
+  Implementation.implementation -> Ctype.tag_definitions -> ctype -> ctype -> bool
 let ~{coq} are_pointers_to_compatible_complete_objects impl tagDefs (Ctype _ ty1) (Ctype _ ty2) =
   match (ty1, ty2) with
     | (Pointer ref_qs1 ref_ty1, Pointer ref_qs2 ref_ty2) ->
@@ -1155,7 +1209,7 @@ let ~{coq} are_pointers_to_compatible_complete_objects impl tagDefs (Ctype _ ty1
         false
   end  
 
-val        are_pointers_to_compatible_objects: IntegerImpl.implementation -> ctype -> ctype -> bool
+val        are_pointers_to_compatible_objects: Implementation.implementation -> ctype -> ctype -> bool
 let ~{coq} are_pointers_to_compatible_objects impl (Ctype _ ty1) (Ctype _ ty2) =
   match (ty1, ty2) with
     | (Pointer ref_qs1 ref_ty1, Pointer ref_qs2 ref_ty2) ->
@@ -1193,7 +1247,7 @@ match ty with
 end
 
 
-val        pointers_to_compatible_types: IntegerImpl.implementation -> ctype -> ctype -> bool
+val        pointers_to_compatible_types: Implementation.implementation -> ctype -> ctype -> bool
 let ~{coq} pointers_to_compatible_types impl (Ctype _ ty1) (Ctype _ ty2) =
   match (ty1, ty2) with
   | (Pointer ref_qs1 ref_ty1, Pointer ref_qs2 ref_ty2) ->
@@ -1228,7 +1282,7 @@ let is_extended_signed_integer_type _ =
   false
 
 (* STD §6.2.5#4, sentence 4 *)
-val is_signed_integer_type: IntegerImpl.implementation -> ctype -> bool
+val is_signed_integer_type: Implementation.implementation -> ctype -> bool
 let is_signed_integer_type impl (Ctype _ ty) =
   match ty with
     | Basic (Integer ity) ->
@@ -1266,7 +1320,7 @@ let is_extended_unsigned_integer_type _ =
   false
 
 
-val is_unsigned_integer_type: IntegerImpl.implementation -> ctype -> bool
+val is_unsigned_integer_type: Implementation.implementation -> ctype -> bool
 let is_unsigned_integer_type impl (Ctype _ ty) =
 match ty with
   | Basic (Integer ity) ->
@@ -1350,7 +1404,7 @@ let lvalue_conversion tagDefs cty =
         return cty
   end
 
-val compatibleWithQualifiedUnqualifiedVersionOf: IntegerImpl.implementation -> ctype -> list ctype -> bool
+val compatibleWithQualifiedUnqualifiedVersionOf: Implementation.implementation -> ctype -> list ctype -> bool
 let compatibleWithQualifiedUnqualifiedVersionOf impl ty tys =
   List.any (fun ty' ->
     are_compatible impl (no_qualifiers, ty) (no_qualifiers, ty')

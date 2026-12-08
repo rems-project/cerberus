@@ -95,7 +95,7 @@ let valueFromMemValue mem_val =
     (fun sym xs            -> Vloaded (LVspecified (OVstruct sym xs)))
     (fun sym ident mem_val -> Vloaded (LVspecified (OVunion sym ident mem_val)))
 
-val     memValueFromValue: IntegerImpl.implementation -> Ctype.tag_definitions -> ctype -> value -> maybe Mem.mem_value
+val     memValueFromValue: Implementation.implementation -> Ctype.tag_definitions -> ctype -> value -> maybe Mem.mem_value
 let rec memValueFromValue impl tagDefs ty cval =
   let (Ctype annots ty_) = unatomic ty in
   match (ty_, cval) with

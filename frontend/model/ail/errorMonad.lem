@@ -8,7 +8,6 @@ type annots = list (list string)
 type ro_state = <|
   conf: Config.config;
   typing_impl: Implementation.implementation;
-  typing_int_impl: IntegerImpl.implementation;
 |>
 
 type errorM 'a =
@@ -44,9 +43,9 @@ let read_config =
   ErrorM (fun ro ts -> (Right (ro.conf, ts)))
 
 val read_implementation:
-  errorM (Implementation.implementation * IntegerImpl.implementation)
+  errorM Implementation.implementation
 let read_implementation =
-  ErrorM (fun ro ts -> (Right ((ro.typing_impl, ro.typing_int_impl), ts)))
+  ErrorM (fun ro ts -> (Right (ro.typing_impl, ts)))
 
 
 val bind: forall 'a 'b. errorM 'a -> ('a -> errorM 'b) -> errorM 'b
@@ -92,8 +91,7 @@ val runErrorMonad:
   errorM 'a ->
   either (Loc.t * typing_error) 'a
 let runErrorMonad conf impl (ErrorM m) =
-  let int_impl = Implementation.integerImpl impl in
-  let ro = <| conf= conf; typing_impl= impl; typing_int_impl= int_impl |> in
+  let ro = <| conf= conf; typing_impl= impl |> in
   match m ro [] with
     | Left l -> Left l
     | Right (r, _) -> Right r
@@ -105,8 +103,7 @@ val to_exception:
   errorM 'a ->
   Exception.exceptM ('a * annots) 'msg
 let to_exception f conf impl (ErrorM m) =
-  let int_impl = Implementation.integerImpl impl in
-  let ro = <| conf= conf; typing_impl= impl; typing_int_impl= int_impl |> in
+  let ro = <| conf= conf; typing_impl= impl |> in
   match m ro [] with
     | Left loc_err -> Exception.Exception (f loc_err)
     | Right (z, annots) -> Exception.Result (z, annots)

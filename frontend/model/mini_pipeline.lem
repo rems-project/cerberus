@@ -75,8 +75,6 @@ val evalIntegerConstantExpressionAux:
 let evalIntegerConstantExpressionAux
   conf impl (*TODO*)(ailnames, stdlib_fun_map, core_impl) sigm typing_guard mode d_expr
 =
-  let int_impl = Implementation.integerImpl impl in
-  let impls = (impl, int_impl) in
   let toAilTau: A.expression unit -> ErrorMonad.errorM (A.expression GenTypes.genTypeCategory) =
     GenTyping.annotate_expression (fun loc -> GenTyping.annotate_block loc Nothing) sigm [] (*TODO: check*)GenTyping.CTXother in
   
@@ -90,11 +88,11 @@ let evalIntegerConstantExpressionAux
     let (ty, conv_ty_opt) = match mode with
       | Own_type ->
           (* TODO/NOTE: this should correspond to constants from array sizes and such *)
-          (Translation_aux.ctype_of conf impls a_e, Nothing)
+          (Translation_aux.ctype_of conf impl a_e, Nothing)
       | Check_representable_in ty ->
           (ty, Nothing)
       | Convert_to conv_ty ->
-          (Translation_aux.ctype_of conf impls a_e, Just conv_ty)
+          (Translation_aux.ctype_of conf impl a_e, Just conv_ty)
     end in
     let oTy = force_core_object_type_of_ctype ty in
     TranslateEff.elab_bind (translate_expression Nothing true ECTX_other

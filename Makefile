@@ -139,7 +139,7 @@ LEM_UTILS         = boot.lem config.lem exception_undefined.lem multiset.lem \
                     state_exception.lem state_exception_undefined.lem \
                     std.lem monadic_parsing.lem fs.lem trace_event.lem \
                     cerb_attributes.lem
-LEM_AIL_TYPING    = range.lem integerImpl.lem ailTypesAux.lem \
+LEM_AIL_TYPING    = range.lem ailTypesAux.lem \
                     ailSyntaxAux.lem ailWf.lem ailTyping.lem genTypesAux.lem \
                     genTyping.lem
 LEM_CABS_TO_AIL   = cabs_to_ail_aux.lem scope_table.lem \

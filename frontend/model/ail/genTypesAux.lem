@@ -1,6 +1,6 @@
-open import Pervasives AilSyntax Range ErrorMonad TypingError GenTypes Ctype
+open import Pervasives AilSyntax ErrorMonad TypingError GenTypes Ctype
 import Utils
-import AilTypesAux AilTyping IntegerImpl Debug
+import AilTypesAux AilTyping Debug
 
 let unatomic = function
   | GenAtomic gty ->
@@ -152,7 +152,7 @@ let is_pointer_to_complete_object tagDefs = function
 end
 
 val are_pointers_to_qualifiedOrUnqualified_compatible_complete_objects:
-  forall 'a. IntegerImpl.implementation -> Ctype.tag_definitions -> genType -> genType -> bool
+  forall 'a. Implementation.implementation -> Ctype.tag_definitions -> genType -> genType -> bool
 let are_pointers_to_qualifiedOrUnqualified_compatible_complete_objects impl tagDefs
   gty1 gty2
 =
@@ -167,7 +167,7 @@ let are_pointers_to_qualifiedOrUnqualified_compatible_complete_objects impl tagD
   end
 
 val are_pointers_to_qualifiedOrUnqualified_compatible_types:
-  IntegerImpl.implementation -> genType -> genType -> bool
+  Implementation.implementation -> genType -> genType -> bool
 let are_pointers_to_qualifiedOrUnqualified_compatible_types impl gty1 gty2 =
   (* NOTE: because of the "qualified or unqualified" we ignore the qualifiers of
      the referenced types *)
@@ -195,7 +195,7 @@ let is_pointer_to_void = function
 end
 
 val are_pointers_to_compatible_types:
-  IntegerImpl.implementation -> genType -> genType -> bool
+  Implementation.implementation -> genType -> genType -> bool
 let are_pointers_to_compatible_types impl gty1 gty2 =
   match (gty1, gty2) with
     | (GenPointer ref_qs1 ref_ty1, GenPointer ref_qs2 ref_ty2) ->
@@ -205,7 +205,7 @@ let are_pointers_to_compatible_types impl gty1 gty2 =
   end
 
 val composite_pointer:
-  IntegerImpl.implementation -> genType -> genType -> maybe genType
+  Implementation.implementation -> genType -> genType -> maybe genType
 let composite_pointer impl gty1 gty2 =
   match (gty1, gty2) with
   | (GenPointer ref_qs1 ref_ty1, GenPointer ref_qs2 ref_ty2) ->
@@ -303,7 +303,7 @@ let rec interpret_genIntegerType loc impl git : errorM integerType =
       return (AilTypesAux.usual_arithmetic_integer impl ity1 ity2)
   end
 
-val interpret_genBasicType: Loc.t -> IntegerImpl.implementation -> genBasicType -> errorM basicType
+val interpret_genBasicType: Loc.t -> Implementation.implementation -> genBasicType -> errorM basicType
 let interpret_genBasicType loc impl = function
   | GenInteger gity ->
       interpret_genIntegerType loc impl gity >>= fun ity ->
@@ -312,7 +312,7 @@ let interpret_genBasicType loc impl = function
       return (Floating fty)
 end
 
-val     interpret_genType: Loc.t -> IntegerImpl.implementation -> genType -> errorM ctype
+val     interpret_genType: Loc.t -> Implementation.implementation -> genType -> errorM ctype
 let rec interpret_genType loc impl gty =
   let ret ty = return (Ctype [Annot.Aloc loc] ty) in
   match gty with
@@ -340,7 +340,7 @@ let rec interpret_genType loc impl gty =
         ret Byte
   end
 
-val interpret_genTypeCategory: Loc.t -> IntegerImpl.implementation -> genTypeCategory -> errorM typeCategory
+val interpret_genTypeCategory: Loc.t -> Implementation.implementation -> genTypeCategory -> errorM typeCategory
 let interpret_genTypeCategory loc impl = function
   | GenRValueType gty ->
       RValueType <$> interpret_genType loc impl gty

@@ -1974,7 +1974,7 @@ let register_global_object_definition2 loc sym link gdef =
               (* TODO: this function is not correct for desugaring *)
               match
                 AilTypesAux.make_composite
-                  (Implementation.integerImpl st.impl)
+                  st.impl
                   prev_ty ty
               with
                 | Nothing ->
@@ -2127,7 +2127,7 @@ let register_function_declaration loc attrs sym is_definition decl =
     | Just (prev_is_empty_def, prev_loc, prev_attrs, prev_decl) ->
         get_impl >>= fun impl ->
         match
-          make_composite_fdecl (Implementation.integerImpl impl)
+          make_composite_fdecl impl
             (prev_is_empty_def, prev_decl) (is_empty_def, decl)
         with
           | Nothing ->
@@ -2214,7 +2214,6 @@ let register_external_object_declaration sym ((isTentative, loc, attrs, new_dur,
   ) >>
   
   get_impl >>= fun impl ->
-  let int_impl = Implementation.integerImpl impl in
   read_inner (fun st ->
     Map.lookup sym st.external_object_declarations
   ) >>= function
@@ -2223,7 +2222,7 @@ let register_external_object_declaration sym ((isTentative, loc, attrs, new_dur,
           "has previous decl ==> with dur: " ^ string_of_storageDuration prev_dur ^
           " qs, ty: " ^ Pp.stringFromCtype_human prev_qs prev_ty ^
           " are_compatible ?= " ^
-          (if AilTypesAux.are_compatible int_impl (new_qs, new_ty) (prev_qs, prev_ty)
+          (if AilTypesAux.are_compatible impl (new_qs, new_ty) (prev_qs, prev_ty)
            then "true" else "false")
         ) in
     
@@ -2231,7 +2230,7 @@ let register_external_object_declaration sym ((isTentative, loc, attrs, new_dur,
           constraint_violation loc Constraint.ThreadLocalShouldAppearInEveryDeclaration
         
         (* TODO: what about the storage duration and isRegister?? *)
-        else if not (AilTypesAux.are_compatible int_impl (new_qs, new_ty) (prev_qs, prev_ty)) then
+        else if not (AilTypesAux.are_compatible impl (new_qs, new_ty) (prev_qs, prev_ty)) then
 
 (*
 (Ctype.storageDuration * (* isRegister *) bool * Ctype.qualifiers * Ctype.ctype)
@@ -2249,7 +2248,7 @@ let register_external_object_declaration sym ((isTentative, loc, attrs, new_dur,
           (* TODO: check that is ok to use AilTypesAux.make_composite for object types (see comment in AilTypesAux) *)
           (* TODO: what about qualifiers? *)
           if true (* AilTypesAux.is_array prev_ty && AilTypesAux.is_array new_ty *) then
-            match AilTypesAux.make_composite int_impl prev_ty new_ty with
+            match AilTypesAux.make_composite impl prev_ty new_ty with
               | Just ty' ->
                   (* TODO: what about ty' ?? *)
                   let decl = (isTentative, loc, attrs, new_dur, isRegister, align_opt, new_qs, new_ty) in
