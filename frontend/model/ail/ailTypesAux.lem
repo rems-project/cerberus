@@ -25,13 +25,7 @@ let sub_qualifiers qs1 qs2 =
 (* == Predicates on integerTypes ============================================ *)
 (* The precision (number of value bits, STD §6.2.6.2#6) of an integer type *)
 val precision_of_ity: Implementation.implementation -> integerType -> nat
-let precision_of_ity impl ity =
-  match Implementation.precision_ity impl ity with
-    | Just n ->
-        n
-    | Nothing ->
-        Utils.error "AilTypesAux.precision_of_ity: Implementation.precision_ity returned Nothing"
-  end
+let precision_of_ity impl ity = Implementation.precision_ity impl ity
 
 val is_signed_ity: Implementation.implementation -> integerType -> bool
 let is_signed_ity impl ity = Implementation.is_signed_ity impl ity

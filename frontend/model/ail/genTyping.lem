@@ -122,19 +122,15 @@ let rec member_path_expression loc mk_gtc a_e qs (memb, memb_qs, memb_ty) path =
  * allows recursive functions inside other functions... *)
 let in_range loc (n: integer) ity =
   E.read_implementation >>= fun impl ->
-  match Implementation.precision_ity impl ity with
-    | Nothing ->
-        E.fail loc (TError_MiscError UnableToTypeIntegerConstant)
-    | Just prec ->
-        let (min, max) =
-          if Implementation.is_signed_ity impl ity then
-            (* NOTE: we are assuming two's complement integer. Which will be the only
-             * allowed implementation in case in C2X anyways *)
-            (~(2 ** prec), (2 ** prec) - 1)
-          else
-            (0, (2 ** prec) - 1) in
-        E.return (min <= n && n <= max)
-  end
+  let prec = Implementation.precision_ity impl ity in
+  let (min, max) =
+    if Implementation.is_signed_ity impl ity then
+      (* NOTE: we are assuming two's complement integer. Which will be the only
+        * allowed implementation in case in C2X anyways *)
+      (~(2 ** prec), (2 ** prec) - 1)
+    else
+      (0, (2 ** prec) - 1) in
+  E.return (min <= n && n <= max)
 
 let rec try_ranges loc n = function
   | [] ->

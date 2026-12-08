@@ -31,15 +31,18 @@ module DefaultImpl: Implementation
 module MorelloImpl: Implementation
 module HafniumImpl: Implementation
 
-val sizeof_pointer: t -> int option
-val alignof_pointer: t -> int option 
+val sizeof_pointer: t -> int
+val alignof_pointer: t -> int
 val max_alignment: t -> int
 val is_signed_ity: t -> integerType -> bool
-val sizeof_ity: t -> Ctype.integerType -> int option
-val precision_ity: t -> Ctype.integerType -> int option
-val sizeof_fty: t -> Ctype.floatingType -> int option
-val alignof_ity: t -> Ctype.integerType -> int option
-val alignof_fty: t -> Ctype.floatingType -> int option
+val sizeof_ity: t -> Ctype.integerType -> int
+
+(* The precision (number of value bits, STD §6.2.6.2#6) of an integer type *)
+val precision_ity: t -> Ctype.integerType -> int
+
+val sizeof_fty: t -> Ctype.floatingType -> int
+val alignof_ity: t -> Ctype.integerType -> int
+val alignof_fty: t -> Ctype.floatingType -> int
 
 val min_of_ity: t -> Ctype.integerType -> Z.t
 val max_of_ity: t -> Ctype.integerType -> Z.t

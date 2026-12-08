@@ -14,11 +14,11 @@ declare ocaml target_rep function get_implementation = `Ocaml_implementation.get
 
 val max_alignment: implementation -> nat
 val is_signed_ity: implementation -> Ctype.integerType -> bool
-val sizeof_ity: implementation -> Ctype.integerType -> maybe nat
-val precision_ity: implementation -> Ctype.integerType -> maybe nat
-val sizeof_fty: implementation -> Ctype.floatingType -> maybe nat
-val alignof_ity: implementation -> Ctype.integerType -> maybe nat
-val alignof_fty: implementation -> Ctype.floatingType -> maybe nat
+val sizeof_ity: implementation -> Ctype.integerType -> nat
+val precision_ity: implementation -> Ctype.integerType -> nat
+val sizeof_fty: implementation -> Ctype.floatingType -> nat
+val alignof_ity: implementation -> Ctype.integerType -> nat
+val alignof_fty: implementation -> Ctype.floatingType -> nat
 
 val integer_type_for_enum: implementation -> list integer -> Ctype.integerType
 val with_enum_types: implementation -> map Symbol.sym Ctype.integerType -> implementation
@@ -696,25 +696,15 @@ let rec normalise_ctype impl (Ctype annots ty_) =
 
 
 let is_compatible_with_size_t impl ity =
-  match (sizeof_ity impl ity, sizeof_ity impl Size_t) with
-    | (Just sz1, Just sz2) ->
-        sz1 = sz2 && not (is_signed_ity impl ity)
-    | _ ->
-        (* the Implementation is not sufficiently specified *)
-        Utils.error "Implementation.is_compatible_with_size_t"
-  end
+  let sz1 = sizeof_ity impl ity in
+  let sz2 = sizeof_ity impl Size_t in
+  sz1 = sz2 && not (is_signed_ity impl ity)
 
 let is_compatible_with_ptrdiff_t impl ity =
-  match (sizeof_ity impl ity, sizeof_ity impl Ptrdiff_t) with
-    | (Just sz1, Just sz2) ->
-        sz1 = sz2 && is_signed_ity impl ity
-    | _ ->
-        (* the Implementation is not sufficiently specified *)
-        Utils.error "Implementation.is_compatible_with_ptrdiff_t"
-  end
+  let sz1 = sizeof_ity impl ity in
+  let sz2 = sizeof_ity impl Ptrdiff_t in
+  sz1 = sz2 && is_signed_ity impl ity
 
-  (* val is_signed_ity: Ctype.integerType -> bool
-val sizeof_ity: Ctype.integerType -> maybe nat *)
 
 let is_signed_or_unsigned_aux impl ibty =
   fun (Ctype _ ty_) ->

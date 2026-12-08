@@ -15,15 +15,15 @@ type type_alias_map = {
 type t = {
   name: string;
   details: string;
-  sizeof_pointer: int option;
-  alignof_pointer: int option;
+  sizeof_pointer: int;
+  alignof_pointer: int;
   max_alignment: int;
   is_signed_ity: integerType -> bool;
-  sizeof_ity: integerType -> int option;
-  precision_ity: integerType -> int option;
-  sizeof_fty: floatingType -> int option;
-  alignof_ity: integerType -> int option;
-  alignof_fty: floatingType -> int option;
+  sizeof_ity: integerType -> int;
+  precision_ity: integerType -> int;
+  sizeof_fty: floatingType -> int;
+  alignof_ity: integerType -> int;
+  alignof_fty: floatingType -> int;
   (* the integer type compatible with an enumerated type whose enumeration constants have
    * the given values (STD §6.7.2.2#4) *)
   integer_type_for_enum: Z.t list -> integerType;
@@ -76,14 +76,11 @@ module Common = struct
         ity
 
   let precision_ity ~sizeof_ity ~is_signed_ity ity =
-    match sizeof_ity ity with
-      | Some n ->
-          if is_signed_ity ity then
-            Some (8*n-1)
-          else
-            Some (8*n)
-      | None ->
-          None
+    let sz = sizeof_ity ity in
+    if is_signed_ity ity then
+      (8*sz-1)
+    else
+      (8*sz)
   
   (* NOTE: some of them are not implementation defined *)
   let is_signed_ity ~typeof_enum ~char_is_signed ity =
@@ -136,10 +133,10 @@ module DefaultImpl = struct
   let details = "Apple LLVM version 9.0.0 (clang-900.0.38)\nTarget: x86_64-apple-darwin16.7.0"
 
   let sizeof_pointer =
-    Some 8
+    8
 
   let alignof_pointer =
-    Some 8
+    8
 
   (* NOTE: for enums implementation we follow GCC, since Clang doesn't document
      it's implementation details... *)
@@ -177,10 +174,10 @@ module DefaultImpl = struct
     match Common.normalise_integerType_ type_alias_map typeof_enum ity with
       | Char
       | Bool ->
-          Some 1
+          1
       | Signed ibty
       | Unsigned ibty ->
-          Some begin match ibty with
+          begin match ibty with
             | Ichar ->
                 1
             | Short ->
@@ -206,24 +203,24 @@ module DefaultImpl = struct
       | Ptrdiff_t ->
           assert false
       | Ptraddr_t ->
-          Some 8
+          8
 
   let sizeof_fty = function
     | RealFloating Float ->
-        Some 8 (* TODO:hack ==> 4 *)
+        8 (* TODO:hack ==> 4 *)
     | RealFloating Double ->
-        Some 8
+        8
     | RealFloating LongDouble ->
-        Some 8 (* TODO:hack ==> 16 *)
+        8 (* TODO:hack ==> 16 *)
 
   let alignof_ity typeof_enum ity =
     match Common.normalise_integerType_ type_alias_map typeof_enum ity with
       | Char
       | Bool ->
-          Some 1
+          1
       | Signed ibty
       | Unsigned ibty ->
-          Some begin match ibty with
+          begin match ibty with
             | Ichar ->
                 1
             | Short ->
@@ -249,15 +246,15 @@ module DefaultImpl = struct
       | Ptrdiff_t ->
           assert false
       | Ptraddr_t ->
-          Some 8
+          8
 
   let alignof_fty = function
     | RealFloating Float ->
-        Some 8 (* TODO:hack ==> 4 *)
+        8 (* TODO:hack ==> 4 *)
     | RealFloating Double ->
-        Some 8
+        8
     | RealFloating LongDouble ->
-        Some 8 (* TODO:hack ==> 16 *)
+        8 (* TODO:hack ==> 16 *)
   
   (* CAUTION!! new implementions based on DefaultImpl should redefine this *)
   let rec mk enum_types : t =
@@ -316,10 +313,10 @@ module MorelloImpl = struct
   let details = "clang version 11.0.0\nTarget: Morello"
 
   let sizeof_pointer =
-    Some 16
+    16
 
   let alignof_pointer =
-    Some 16
+    16
 
   let max_alignment =
     16
@@ -334,12 +331,12 @@ module MorelloImpl = struct
      because their alias (long long) has the size of the default implementation *)
   let alignof_ity typeof_enum = function
     | Signed Intptr_t
-    | Unsigned Intptr_t -> Some 16
+    | Unsigned Intptr_t -> 16
     | ity ->  DefaultImpl.alignof_ity typeof_enum ity
 
   let sizeof_ity typeof_enum = function
     | Signed Intptr_t
-    | Unsigned Intptr_t -> Some 16
+    | Unsigned Intptr_t -> 16
     | ity ->  DefaultImpl.sizeof_ity typeof_enum ity
   
   let sizeof_fty = DefaultImpl.sizeof_fty
@@ -463,8 +460,6 @@ module Z = struct
   let modulus = erem
 end
 
-exception Missing_implementation_detail of string
-
 let sizeof_pointer impl = impl.sizeof_pointer
 let alignof_pointer impl = impl.alignof_pointer
 let max_alignment impl = impl.max_alignment
@@ -527,22 +522,13 @@ and sizeof impl tagDefs (Ctype (_, ty) as cty) : Z.t =
   | Void | Array (_, None) | Function _ | FunctionNoParams _ ->
       assert false
   | Basic (Integer ity) ->
-      begin match impl.sizeof_ity ity with
-      | Some n -> of_int n
-      | None -> raise @@ Missing_implementation_detail "sizeof an ITY"
-      end
+      of_int (impl.sizeof_ity ity)
   | Basic (Floating fty) ->
-      begin match impl.sizeof_fty fty with
-      | Some n -> of_int n
-      | None -> raise @@ Missing_implementation_detail "sizeof a FLOAT"
-      end
+      of_int (impl.sizeof_fty fty)
   | Array (elem_ty, Some n) ->
       mul n (sizeof impl tagDefs elem_ty)
   | Pointer _ ->
-      begin match impl.sizeof_pointer with
-      | Some n -> of_int n
-      | None -> raise @@ Missing_implementation_detail "sizeof a POINTER"
-      end
+      of_int impl.sizeof_pointer
   | Atomic atom_ty ->
       sizeof impl tagDefs atom_ty
   | Struct tag_sym ->
@@ -587,23 +573,14 @@ and alignof impl tagDefs (Ctype (_, ty)) : Z.t =
   match ty with
   | Void -> assert false
   | Basic (Integer ity) ->
-      begin match impl.alignof_ity ity with
-      | Some n -> Z.of_int n
-      | None -> raise @@ Missing_implementation_detail "alignof an INTEGER"
-      end
+      Z.of_int (impl.alignof_ity ity)
   | Basic (Floating fty) ->
-      begin match impl.alignof_fty fty with
-      | Some n -> Z.of_int n
-      | None -> raise @@ Missing_implementation_detail "alignof a FLOATING"
-      end
+      Z.of_int (impl.alignof_fty fty)
   | Array (elem_ty, _) -> alignof impl tagDefs elem_ty
   | Function _
   | FunctionNoParams _ -> assert false
   | Pointer _ ->
-      begin match impl.alignof_pointer with
-      | Some n -> Z.of_int n
-      | None -> raise @@ Missing_implementation_detail "alignof a POINTER"
-      end
+      Z.of_int impl.alignof_pointer
   | Atomic atom_ty ->
       alignof impl tagDefs atom_ty
   | Struct tag_sym ->
@@ -686,12 +663,8 @@ let min_of_ity impl ity =
   | Wint_t
   | Signed _ ->
       (* and all of these are signed *)
-      begin match sizeof_ity impl ity with
-      | Some n ->
-          neg (pow (of_int 2) Stdlib.(8*n-1))
-      | None ->
-          raise @@ Missing_implementation_detail "sizeof an ITY"
-      end
+      let sz = sizeof_ity impl ity in
+      neg (pow (of_int 2) Stdlib.(8*sz-1))
   | Ptraddr_t -> zero
   | Enum _ ->
       assert false (* handled above *)
@@ -701,36 +674,33 @@ let max_of_ity impl ity =
   (* aliased types (size_t, wchar_t, ...) and enumerated types have the range of the
     * standard integer type the implementation chooses for them *)
   let ity = normalise_integerType impl ity in
-  match sizeof_ity impl ity with
-  | Some n ->
-      let signed_max =
-        sub (pow (of_int 2) Stdlib.(8*n-1)) (of_int 1) in
-      let unsigned_max =
-        sub (pow (of_int 2) Stdlib.(8*n)) (of_int 1) in
-      begin match ity with
-      | Char ->
-          if is_signed_ity impl Char then
-            signed_max
-          else
-            unsigned_max
-      | Bool ->
-          (* TODO: not sure about this (maybe it should be 1 and not 255? *)
-          unsigned_max
-      | Size_t
-      | Wchar_t (* TODO: it is implementation defined if unsigned *)
-      | Unsigned _ ->
-          unsigned_max
-      | Ptrdiff_t
-      | Wint_t (* TODO *)
-      | Signed _ ->
-          signed_max
-      | Ptraddr_t ->
-          unsigned_max
-      | Enum _ ->
-          assert false (* handled above *)
-      end
-  | None ->
-      raise @@ Missing_implementation_detail "sizeof an ITY"
+  let sz = sizeof_ity impl ity in
+  let signed_max =
+    sub (pow (of_int 2) Stdlib.(8*sz-1)) (of_int 1) in
+  let unsigned_max =
+    sub (pow (of_int 2) Stdlib.(8*sz)) (of_int 1) in
+  begin match ity with
+  | Char ->
+      if is_signed_ity impl Char then
+        signed_max
+      else
+        unsigned_max
+  | Bool ->
+      (* TODO: not sure about this (maybe it should be 1 and not 255? *)
+      unsigned_max
+  | Size_t
+  | Wchar_t (* TODO: it is implementation defined if unsigned *)
+  | Unsigned _ ->
+      unsigned_max
+  | Ptrdiff_t
+  | Wint_t (* TODO *)
+  | Signed _ ->
+      signed_max
+  | Ptraddr_t ->
+      unsigned_max
+  | Enum _ ->
+      assert false (* handled above *)
+  end
 
 let offsetof impl tagDefs tag_sym memb =
   match offsetsof impl tagDefs tag_sym with

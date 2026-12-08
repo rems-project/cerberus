@@ -283,25 +283,19 @@ let rec repr ~impl ~tagDefs funptrmap mval : ((Digest.t * string) IntMap.t * Abs
             | IVloc (prov, z) ->
                 (prov, z) in
         (* TODO(state-removal) *)
-        (* TODO(fix-missing-impl) *)
-        let sz = Option.get (Ocaml_implementation.sizeof_ity impl ity) in
+        let sz = Ocaml_implementation.sizeof_ity impl ity in
         ret @@ List.map (fun value -> AbsByte.{prov; value; ptrfrag_idx= None}) begin
           bytes_of_int (Ocaml_implementation.is_signed_ity impl ity) sz z
         end
     | MVfloating (fty, fval) ->
       (* TODO(state-removal) *)
-      (* TODO(fix-missing-impl) *)
-      let sz = Option.get (Ocaml_implementation.sizeof_fty impl fty) in
+      let sz = Ocaml_implementation.sizeof_fty impl fty in
       ret @@ List.map (fun value -> AbsByte.{prov= Prov_empty; value; ptrfrag_idx= None}) begin
         bytes_of_int true sz (Z.of_int64 (Int64.bits_of_float fval))
       end
     | MVpointer (_, ptrval) ->
         Cerb_debug.print_debug 1 [] (fun () -> "NOTE: we fix the sizeof pointers to 8 bytes");
-        let ptr_size = match Ocaml_implementation.sizeof_pointer impl with
-          | None ->
-              failwith "INTERNAL ERROR: the VIP memory model requires a complete implementation"
-          | Some z ->
-              z in
+        let ptr_size = Ocaml_implementation.sizeof_pointer impl in
         begin match ptrval with
           | PVnull ->
               Cerb_debug.print_debug 1 [] (fun () -> "NOTE: we fix the representation of all NULL pointers to be 0x0");
@@ -418,8 +412,7 @@ match ty with
      assert false
  | Basic (Integer ity) ->
      (* TODO(state-removal) *)
-     (* TODO(fix-missing-impl) *)
-     let sz = Option.get (Ocaml_implementation.sizeof_ity impl ity) in
+     let sz = Ocaml_implementation.sizeof_ity impl ity in
      let (bs1, bs2) = L.split_at sz bs in
      ( begin match interp_bytes bs1 with
          | `SPECIFIED (prov_status, _, cs, _) ->
@@ -457,8 +450,7 @@ match ty with
        end , bs2)
  | Basic (Floating fty) ->
      (* TODO(state-removal) *)
-     (* TODO(fix-missing-impl) *)
-     let sz = Option.get (Ocaml_implementation.sizeof_fty impl fty) in
+     let sz = Ocaml_implementation.sizeof_fty impl fty in
      let (bs1, bs2) = L.split_at sz bs in
      (* let (_, _, bs1') = AbsByte.split_bytes bs1 in *)
      ( begin match interp_bytes bs1 with

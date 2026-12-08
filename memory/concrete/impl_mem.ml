@@ -954,11 +954,7 @@ module Concrete : Memory = struct
           end
       | MVpointer (_, PV (prov, ptrval_)) ->
           Cerb_debug.print_debug 1 [] (fun () -> "NOTE: we fix the sizeof pointers to 8 bytes");
-          let ptr_size = match Ocaml_implementation.sizeof_pointer impl with
-            | None ->
-                failwith "the concrete memory model requires a complete implementation"
-            | Some z ->
-                z in
+          let ptr_size = Ocaml_implementation.sizeof_pointer impl in
           begin match ptrval_ with
             | PVnull _ ->
                 Cerb_debug.print_debug 1 [] (fun () -> "NOTE: we fix the representation of all NULL pointers to be 0x0");
@@ -1943,12 +1939,9 @@ module Concrete : Memory = struct
         "implementation defined cast from integer to pointer"
       );
     let n =
-      let (min, max) = match Ocaml_implementation.sizeof_pointer impl with
-        | Some sz ->
-            let open Z in
-            (zero, sub (pow (of_int 2) Stdlib.(8*sz)) (of_int 1))
-        | None ->
-            failwith "the concrete memory model requires a complete implementation sizeof POINTER" in
+      let (min, max) =
+        let sz = Ocaml_implementation.sizeof_pointer impl in
+        Z.(zero, sub (pow (of_int 2) Stdlib.(8*sz)) (of_int 1)) in
       (* wrapI *)
       let dlt = Z.succ (Z.sub max min) in
       let r = Z.integerRem_f n dlt in

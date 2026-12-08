@@ -431,9 +431,7 @@ module ImplFunctions = struct
                    | Size_t     -> false
                    | Ptrdiff_t  -> true
                    | _          -> assert false);
-    impl_precision   = (fun i -> match sizeof_ity i with
-                   | Some x -> x * 8
-                   | None   -> assert false );
+    impl_precision   = (fun i -> sizeof_ity i * 8);
     impl_normalise   = Ocaml_implementation.(normalise_integerType (get ()));
     impl_size_t     = Unsigned Long;
     impl_ptrdiff_t  = Signed Long;
@@ -514,7 +512,7 @@ module ImplFunctions = struct
   let sizeof_asserts =
     let sizeof_assert (ity: integerType) : Expr.expr =
       let const = Pmap.find ity sizeof_map in
-      mk_eq const (int_to_z3 (Option.get (sizeof_ity ity)))
+      mk_eq const (int_to_z3 (sizeof_ity ity))
     in
     List.map sizeof_assert ity_list
 

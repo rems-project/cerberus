@@ -215,15 +215,15 @@ let rec alignof_type ~impl (Ctype (_, ctype): ctype) (file: unit typed_file) : i
   match ctype with
   | Void -> assert false
   | Basic (Integer ity) ->
-      Option.get (Ocaml_implementation.alignof_ity impl ity)
+      Ocaml_implementation.alignof_ity impl ity
   | Array(ty, _) -> alignof_type ty file
   | Function _ -> assert false
   | Pointer _ ->
-      Option.get (Ocaml_implementation.sizeof_pointer impl)
+      Ocaml_implementation.sizeof_pointer impl
   | Atomic (Ctype (_, Basic _) as _ty) ->
       alignof_type _ty file
   | Atomic (Ctype (_, Pointer _) as _ty) ->
-      Option.get (Ocaml_implementation.alignof_pointer impl)
+      Ocaml_implementation.alignof_pointer impl
   | Struct sym ->
       begin match Pmap.lookup sym file.tagDefs with
       | Some (_, _, StructDef (members, _)) ->
@@ -323,7 +323,7 @@ module AddressSortPNVI = struct
     mk_eq (mk_is_atomic addr) is_atomic
 
   (* TODO: This really uses bmc_common; need to toggle based on global conf *)
-  let sizeof_ity ~impl ity = Option.get (Ocaml_implementation.sizeof_ity impl ity)
+  let sizeof_ity ~impl ity = Ocaml_implementation.sizeof_ity impl ity
 
   (* TODO: Move this elsewhere *)
   let rec type_size ~impl (Ctype (_, ctype): ctype) (file: unit typed_file): int =
@@ -335,7 +335,7 @@ module AddressSortPNVI = struct
     | Array(ty, Some n) -> (Z.to_int n) * (type_size ty file)
     | Array _ -> assert false
     | Function _ -> assert false
-    | Pointer _ -> Option.get (Ocaml_implementation.sizeof_pointer impl)
+    | Pointer _ -> Ocaml_implementation.sizeof_pointer impl
     | Atomic (Ctype (_, Basic _) as _ty) (* fall through *)
     | Atomic (Ctype (_, Pointer _) as _ty) ->
         type_size _ty file
