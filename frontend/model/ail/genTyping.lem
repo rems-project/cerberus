@@ -479,6 +479,27 @@ let combine_qualifiers_right gty1 gty2 =
   end
 
 
+(* C11 §6.5.15#6, sentences 1 and 2: for two pointers "to compatible types or to
+   differently qualified versions of compatible types", the pointer to the composite type
+   "qualified with all the type qualifiers of the types referenced by both operands" *)
+val composite_pointer_for_conditional:
+  Implementation.implementation -> genType -> genType -> maybe genType
+let composite_pointer_for_conditional impl gty1 gty2 =
+  match (gty1, gty2) with
+  | (GenPointer ref_qs1 ref_ty1, GenPointer ref_qs2 ref_ty2) ->
+      (* NOTE: the qualifiers of the referenced types are ignored by the
+         compatibility test *)
+      if
+        AilTypesAux.are_compatible impl (no_qualifiers, ref_ty1) (no_qualifiers, ref_ty2)
+      then
+        Maybe.map (GenPointer (combine_qualifiers ref_qs1 ref_qs2))
+          (AilTypesAux.make_composite impl ref_ty1 ref_ty2)
+      else
+        Nothing
+  | _ ->
+      Nothing
+  end
+
 val well_typed_conditional:
     (Loc.t * Loc.t * Loc.t * Loc.t) ->
     genType -> genType -> genType -> bool -> bool -> E.errorM genTypeCategory
@@ -503,7 +524,7 @@ let well_typed_conditional (loc_cond, loc_e1, loc_e2, loc_e3)
       E.add "§6.5.15#5, sentence 3" >>= fun () ->
       E.return (GenRValueType GenVoid)
 
-    else match GAux.composite_pointer impl gty2 gty3 with
+    else match composite_pointer_for_conditional impl gty2 gty3 with
       | Just gty ->
           E.add "§6.5.15#3, bullet 4" >>= fun () ->
             E.add "§6.5.15#6" >>= fun () ->

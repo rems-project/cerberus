@@ -204,19 +204,6 @@ let are_pointers_to_compatible_types impl gty1 gty2 =
         false
   end
 
-val composite_pointer:
-  Implementation.implementation -> genType -> genType -> maybe genType
-let composite_pointer impl gty1 gty2 =
-  match (gty1, gty2) with
-  | (GenPointer ref_qs1 ref_ty1, GenPointer ref_qs2 ref_ty2) ->
-      if AilTypesAux.are_compatible impl (ref_qs1, ref_ty1) (ref_qs1, ref_ty2) then
-        (* thanks to the compatibility test we know ref_qs1 = ref_qs2 *)
-        Maybe.map (GenPointer ref_qs1) (AilTypesAux.make_composite impl ref_ty1 ref_ty2)
-      else
-        Nothing
-  | _ ->
-      Nothing
-  end
 
 (* FIXME: Sound but not principal. *)
 let integer_promotion git : genIntegerType =
