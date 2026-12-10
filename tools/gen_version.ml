@@ -9,7 +9,7 @@ let run_cmd cmd =
   | _               -> None
 
 let git_version =
-  Option.map ((^) "git-") @@ run_cmd "git describe --dirty --always"
+  Option.map ((^) "git-") @@ run_cmd "git describe --dirty --always --exclude='*'"
 
 let git_version_date =
   Option.bind (run_cmd "git describe --always") (fun hash ->
