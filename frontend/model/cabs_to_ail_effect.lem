@@ -317,6 +317,9 @@ let inline generic_fail err = State_exception.fail err
 val fail: forall 'a. Loc.t -> Errors.desugar_cause -> desugM 'a
 let inline fail loc dcause = State_exception.fail (loc, Errors.DESUGAR dcause)
 
+let inline internal_error loc str =
+  State_exception.fail (loc, Errors.INTERNAL_ERROR (Errors.Internal_error_desugaring str))
+
 let inline fail_ailtyping loc tcause = State_exception.fail (loc, Errors.AIL_TYPING tcause)
 
 val contraint_violation: forall 'a. Loc.t -> Constraint.violation -> desugM 'a

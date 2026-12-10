@@ -70,6 +70,7 @@ let collect_memory_accesses (_, sigm) =
       | AilEanonymous_memberof (e, _)
       | AilEanonymous_memberofptr (e, _)
       | AilEannot (_, e)
+      | AilEnull e
       | AilEva_start (e, _)
       | AilEva_arg (e, _)
       | AilEva_end e

@@ -14,17 +14,40 @@ let rec strip_expression (AnnotatedExpression _ _ _ expr_ as expr) =
         expr
   end
 
-(* STD §6.3.2.3#3, sentence 1 *)
+(* C11 §6.3.2.3#3: "An integer constant expression with the value 0" (the first kind of
+   null pointer constant) *)
+val is_integer_null_pointer_constant: forall 'a. expression 'a -> bool
+let is_integer_null_pointer_constant expr =
+  let AnnotatedExpression _ _ _ expr_desc = strip_expression expr in
+  match expr_desc with
+    | AilEnull _ ->
+        (* as found by the desugaring *)
+        true
+    | AilEconst (ConstantInteger (IConstant n _ _)) ->
+        n = 0
+    | _ ->
+        false
+  end
+
+(* C11 §6.3.2.3#3, sentence 1 *)
 val is_null_pointer_constant: forall 'a. expression 'a -> bool
 let rec is_null_pointer_constant expr =
   let AnnotatedExpression _ _ _ expr_ = strip_expression expr in
   match expr_ with
+    | AilEnull _ ->
+        (* "An integer constant expression with the value 0",
+           as found by the desugaring *)
+        true
     | AilEconst ConstantNull ->
         true
     | AilEconst (ConstantInteger (IConstant n _ _)) ->
         n = 0
     | AilEcast cast_qs (Ctype _ (Pointer referenced_qs (Ctype _ Void))) e ->
-        is_null_pointer_constant e && is_unqualified cast_qs && is_unqualified referenced_qs
+        (* "or such an expression cast to type void *": the operand must be an integer
+           constant expression with the value 0, so (void * )(void * )0 is not a null
+           pointer constant (as in GCC and clang) *)
+        is_integer_null_pointer_constant e && is_unqualified cast_qs &&
+        is_unqualified referenced_qs
     | AilEatomic e ->
         is_null_pointer_constant e
     | _ ->

@@ -657,14 +657,59 @@ let constructValue tagDefs elems ty =
 
 
 
-(* BEGIN predicates on Ail syntax *)
-(* see §6.6#6 *)
-(* The is_constraint boolean informs whether the expression is specified to be an integer constant
- * expression by a Constraint section in standard. If not, "shall" failures from §6.6#6 are to be
- * reported as undefined behaviour *)
-val     is_integer_constant_expression: bool -> expression unit -> E.desugM bool
-let rec is_integer_constant_expression is_constraint (AnnotatedExpression () _ loc expr_ as expr) =
-  let is_integer_constant_expression = is_integer_constant_expression is_constraint in
+val evaluate_integer_constant_expression_aux:
+  Mini_pipeline.eval_mode -> expression unit -> E.desugM integer
+let evaluate_integer_constant_expression_aux mode d_expr =
+  E.get_core_eval_stuff >>= fun core_env ->
+  E.get_sigma_sofar >>= fun sigm ->
+  E.read_config >>= fun conf ->
+  E.get_impl >>= fun impl ->
+  E.liftException
+      (Mini_pipeline.evalIntegerConstantExpression conf impl core_env sigm mode d_expr)
+
+(* If ty_opt is [Just ty], this checks that the value is representable in [ty]  *)
+val evaluate_integer_constant_expression:
+  maybe Ctype.ctype -> expression unit -> E.desugM integer
+let evaluate_integer_constant_expression ty_opt d_expr =
+  evaluate_integer_constant_expression_aux
+    match ty_opt with
+      | Just ty -> Mini_pipeline.Check_representable_in ty
+      | Nothing -> Mini_pipeline.Own_type
+    end
+    d_expr
+
+(* Whether an integer constant expression evaluates to a value satisfying [pred]. Used to
+ * know which operand of &&, || or ?: is evaluated
+ * (see is_integer_constant_expression_aux).
+ * In a subexpression that is not evaluated, nothing is (and nothing must be evaluated:
+ * see STD FOOTNOTE.118) *)
+val evaluated_if: bool -> (integer -> bool) -> expression unit -> E.desugM bool
+let evaluated_if is_evaluated pred e =
+  if is_evaluated then
+    evaluate_integer_constant_expression Nothing e >>= fun n ->
+    E.return (pred n)
+  else
+    E.return false
+
+
+(* [is_integer_constant_expression is_constraint expr] checks whether [expr] is an integer
+   constant expression (as specified by C11 §6.6#6). The [is_constraint] boolean indicates
+   whether this is a requirement by a Constraint section in the standard. If not, "shall"
+   failures from §6.6#6 are to be reported as undefined behaviour.
+   In the auxiliary, [is_evaluated] is false inside a subexpression that is not evaluated,
+   where C11 §6.6#3 allows the assignment, increment, decrement, function-call and comma
+   operators.
+
+   NOTE: only the comma operator can appear in an integer constant expression this way:
+   the other ones have an object or a function as an operand, which C11 §6.6#6 does not
+   allow, even in a subexpression that is not evaluated. *)
+val is_integer_constant_expression: bool -> expression unit -> E.desugM bool
+let rec is_integer_constant_expression_aux is_constraint is_evaluated
+  (AnnotatedExpression () _ loc expr_)
+=
+  let is_integer_constant_expression_in =
+    is_integer_constant_expression_aux is_constraint in
+  let is_integer_constant_expression = is_integer_constant_expression_in is_evaluated in
   STD_ "§6.6#6" match expr_ with
     | AilEunary uop e ->
         match uop with
@@ -683,6 +728,67 @@ let rec is_integer_constant_expression is_constraint (AnnotatedExpression () _ l
           | PostfixDecr ->
               E.return false
         end
+    | AilEbinary e1 Comma e2 ->
+        (* C11 §6.6#3 *)
+        if is_evaluated then
+          E.return false
+        else
+          is_integer_constant_expression e1 >>= fun b1 ->
+          if b1 then
+            is_integer_constant_expression e2
+          else
+            E.return false
+    (* NOTE: for &&, || and ?:, the first operand being an integer constant expression, it
+       is evaluated to know whether the other operands are (C11 §6.5.13#4, §6.5.14#4,
+       §6.5.15#4). Their operands must be integer constant expressions in any case
+       (C11 §6.6#6 constrains all operands, evaluated or not). *)
+    | AilEbinary e1 And e2 ->
+        is_integer_constant_expression e1 >>= fun b1 ->
+        if b1 then
+          evaluated_if is_evaluated (fun n -> n <> 0) e1 >>= fun is_evaluated2 ->
+          is_integer_constant_expression_in is_evaluated2 e2
+        else
+          E.return false
+    | AilEbinary e1 Or e2 ->
+        is_integer_constant_expression e1 >>= fun b1 ->
+        if b1 then
+          evaluated_if is_evaluated (fun n -> n = 0) e1 >>= fun is_evaluated2 ->
+          is_integer_constant_expression_in is_evaluated2 e2
+        else
+          E.return false
+    | AilEbinary e1 _ e2 ->
+        is_integer_constant_expression e1 >>= fun b1 ->
+        if b1 then
+          is_integer_constant_expression e2
+        else
+          E.return false
+    | AilEassign _ _ ->
+        (* C11 §6.6#3 *)
+        E.return false
+    | AilEcompoundAssign _ _ _ ->
+        (* C11 §6.6#3 *)
+        E.return false
+    | AilEcond e1 Nothing e3 ->
+        (* GNU extension: e1 ?: e3, where e3 is evaluated if e1 compares equal to 0 *)
+        is_integer_constant_expression e1 >>= fun b1 ->
+        if b1 then
+          evaluated_if is_evaluated (fun n -> n = 0) e1 >>= fun is_evaluated3 ->
+          is_integer_constant_expression_in is_evaluated3 e3
+        else
+          E.return false
+
+    | AilEcond e1 (Just e2) e3 ->
+        is_integer_constant_expression e1 >>= fun b1 ->
+        if b1 then
+          evaluated_if is_evaluated (fun n -> n <> 0) e1 >>= fun is_evaluated2 ->
+          let is_evaluated3 = is_evaluated && not is_evaluated2 in
+          is_integer_constant_expression_in is_evaluated2 e2 >>= fun b2 ->
+          if b2 then
+            is_integer_constant_expression_in is_evaluated3 e3
+          else
+            E.return false
+        else
+          E.return false
     | AilEcast _ cast_ty e ->
         let do_failure =
           if is_constraint then
@@ -701,7 +807,7 @@ let rec is_integer_constant_expression is_constraint (AnnotatedExpression () _ l
                     do_failure
                   else match e with
                     | AnnotatedExpression () _ _ (AilEconst (ConstantFloating _)) ->
-                        (* STD §6.6#6: "floating constants that are the immediate
+                        (* C11 §6.6#6: "floating constants that are the immediate
                         * operands of casts" *)
                         E.return true
                     | _ ->
@@ -709,10 +815,13 @@ let rec is_integer_constant_expression is_constraint (AnnotatedExpression () _ l
                   end
             end
           end
+    | AilEcall _ _ ->
+        (* C11 §6.6#3 *)
+        E.return false
     | AilEassert _ ->
         E.return false
     | AilEoffsetof _ desig ->
-        (* STD §7.19#3: says that offsetof() "expands to an integer constant expression",
+        (* C11 §7.19#3: says that offsetof() "expands to an integer constant expression",
          * we support an extension (Config.allow_non_constant_offsetof_designator) where
          * array indices may be non-constant, so we need to check here. *)
         E.mapM (function
@@ -722,48 +831,27 @@ let rec is_integer_constant_expression is_constraint (AnnotatedExpression () _ l
               is_integer_constant_expression e
         end) desig.desig_path >>= fun bs ->
         E.return (List.all (fun b -> b) bs)
+    | AilEarray _ _ _ ->
+        E.return false
+    | AilEstruct _ _ ->
+        E.return false
+    | AilEunion _ _ _ ->
+        E.return false
+    | AilEcompound _ _ _ ->
+        (* a compound literal is not one of the operands allowed by C11 §6.6#6 *)
+        E.return false
+    | AilEmemberof _ _ ->
+        E.return false
+    | AilEmemberofptr _ _ ->
+        E.return false
+    | AilEanonymous_memberof _ _ ->
+        E.return false
+    | AilEanonymous_memberofptr _ _ ->
+        E.return false
+    | AilEbuiltin _ ->
+        E.return false
     | AilEstr _ ->
         E.return false
-(*
-    | AilEarray of bool * ctype * list (maybe (expression 'a))
-    | AilEstruct of Symbol.sym * list (Symbol.identifier * maybe (expression 'a)) (* tag, pairs of member id, expression *)
-    | AilEunion of Symbol.sym * Symbol.identifier * maybe (expression 'a)
-    | AilEcompound of ctype * expression 'a
-    | AilEmemberof of expression 'a * Symbol.identifier
-    | AilEmemberofptr of expression 'a * Symbol.identifier
-    | AilEbuiltin of string (* TODO: see if that can be moved to [constant] *)
-    | AilEstr of stringLiteral
-    | AilEconst of constant
-    | AilEident of Symbol.sym
-*)
-    | AilEannot _ e ->
-        is_integer_constant_expression e
-
-    | AilEva_start _ _ ->
-        E.return false
-    | AilEva_copy _ _ ->
-        E.return false
-    | AilEva_arg _ _ ->
-        E.return false
-    | AilEva_end _ ->
-        E.return false
-    | AilEprint_type e ->
-        is_integer_constant_expression e
-    | AilEbmc_assume _ ->
-        E.return false
-    | AilErvalue _ ->
-        (* NOTE: this only exists after the Ail typing *)
-        Utils.error "cabs_to_ail.is_integer_constant_expression (AilErvalue _)"
-    | AilEarray_decay _ ->
-        (* NOTE: this only exists after the Ail typing *)
-        Utils.error "cabs_to_ail.is_integer_constant_expression (AilEarray_decay _)"
-    | AilEfunction_decay _ ->
-        (* NOTE: this only exists after the Ail typing *)
-        Utils.error "cabs_to_ail.is_integer_constant_expression (AilEfunction_decay _)"
-    | AilEatomic _ ->
-        (* NOTE: this only exists after the Ail typing *)
-        Utils.error "cabs_to_ail.is_integer_constant_expression (AilEatomic _)"
-
     | AilEconst (ConstantInteger _) ->
         (* NOTE: this includes enumeration constants *)
         E.return true
@@ -775,9 +863,15 @@ let rec is_integer_constant_expression is_constraint (AnnotatedExpression () _ l
         E.return true
     | AilEconst (ConstantPredefined PConstantTrue) ->
         E.return true
+    | AilEconst _ ->
+        (* the other constants (null pointer, indeterminate values, aggregates) are not
+           among the operands allowed by C11 §6.6#6 *)
+        E.return false
+    | AilEident _ ->
+        E.return false
     | AilEsizeof _ ty ->
         if AilTypesAux.is_vla ty then
-          (* STD §6.5.3.4#2, sentence 4 *)
+          (* C11 §6.5.3.4#2, sentence 4 *)
           E.return false
         else
           E.return true
@@ -786,263 +880,347 @@ let rec is_integer_constant_expression is_constraint (AnnotatedExpression () _ l
         (* but I can't easily ask the Ail typing for now ... *)
 (*
         if AilTypesAux.is_vla ty then
-          (* STD §6.5.3.4#2, sentence 4 *)
+          (* C11 §6.5.3.4#2, sentence 4 *)
           E.return false
         else
 *)
           E.return true
     | AilEalignof _ _ ->
         E.return true
+    | AilEannot _ e ->
+        is_integer_constant_expression e
+    | AilEnull e ->
+        is_integer_constant_expression e
 
-
-(*
-
-floating constants that are the immediate operands of casts.
-
-Cast operators in an integer constant expression shall only convert arithmetic types to integer types, except as part of an operand to the sizeof or _Alignof operator.
-*)
-
-
-(*
-Constant expressions shall not
-
-
-increment
-
-decrement
-
-function-call
-
-or comma operators
-
-except when they are contained within a subexpression that is not evaluated.115)
-*)
-
-    | AilEassign _ _ ->
-        (* STD §6.6#3 *)
+    | AilEva_start _ _ ->
         E.return false
-    | AilEcompoundAssign _ _ _ ->
-        (* STD §6.6#3 *)
+    | AilEva_arg _ _ ->
         E.return false
-
-    | AilEcall _ _ ->
-        (* STD §6.6#3 *)
+    | AilEva_copy _ _ ->
         E.return false
-    | AilEbinary _ Comma _ ->
-        (* STD §6.6#3 *)
+    | AilEva_end _ ->
         E.return false
-    | AilEbinary e1 _ e2 ->
-        is_integer_constant_expression e1 >>= fun b1 ->
-        if b1 then
-          is_integer_constant_expression e2
-        else
-          E.return false
-    
-    | AilEcond e1 Nothing e3 ->
-        is_integer_constant_expression e1 >>= fun b1 ->
-        if b1 then
-          (* TODO: this is too strict, it is allowed for the dead branch to not be a constant *)
-          is_integer_constant_expression e3
-        else
-          E.return false
-
-    | AilEcond e1 (Just e2) e3 ->
-        is_integer_constant_expression e1 >>= fun b1 ->
-        if b1 then
-          is_integer_constant_expression e2 >>= fun b2 ->
-          is_integer_constant_expression e3 >>= fun b3 ->
-          (* TODO: this is too strict, it is allowed for the dead branch to not be a constant *)
-          E.return (b2 && b3)
-        else
-          E.return false
-    
-    
-    | AilEmemberof _ _ ->
+    | AilEprint_type e ->
+        is_integer_constant_expression e
+    | AilEbmc_assume _ ->
         E.return false
-    | AilEmemberofptr _ _ ->
+    | AilEreg_load _ ->
         E.return false
-    
-    
-    | AilEident _ ->
-        E.return false
-    
+    | AilErvalue _ ->
+        (* NOTE: this only exists after the Ail typing *)
+        E.internal_error loc "is_integer_constant_expression: AilErvalue"
+    | AilEarray_decay _ ->
+        (* NOTE: this only exists after the Ail typing *)
+        E.internal_error loc "is_integer_constant_expression: AilEarray_decay"
+    | AilEfunction_decay _ ->
+        (* NOTE: this only exists after the Ail typing *)
+        E.internal_error loc "is_integer_constant_expression: AilEfunction_decay"
+    | AilEatomic _ ->
+        (* NOTE: this only exists after the Ail typing *)
+        E.internal_error loc "is_integer_constant_expression: AilEatomic"
     | AilEgcc_statement _ _ ->
         E.return false
-    
-    | _ ->
-        Utils.error ("TODO: Cabs_to_ail.is_integer_constant_expression, wildcard ==> " ^
-               Pp.stringFromAil_expression expr)
-    (* TODO: these need to be handled *)
-    (* | AilEconst ConstantNull *)
-    (* | AilEconst (ConstantIndeterminate _) *)
-    (* | AilEconst (ConstantArray _ _) *)
-    (* | AilEconst (ConstantStruct _ _) *)
-    (* | AilEconst (ConstantUnion _ _ _) *)
-    (* | AilEgeneric _ _ _ *)
-    (* | AilEarray _ _ _ *)
-    (* | AilEstruct _ _ *)
-    (* | AilEunion _ _ _ *)
-    (* | AilEcompound _ _ _ *)
-    (* | AilEbuiltin _ *)
-    (* | AilEreg_load _ *)
-    (* | AilElabel_addressGNU _ *)
-    (* | AilEinvalid _ _ *)
+    | AilElabel_addressGNU _ ->
+        (* GNU extension: the address of a label is a pointer *)
+        E.return false
+    | AilEinvalid _ _ ->
+        E.return false
 end
 
+let is_integer_constant_expression is_constraint expr =
+  is_integer_constant_expression_aux is_constraint true(* evaluated *) expr
 
 
+(* NOTE: the following predicates are used to classify initializers, where an expression
+   that is not an integer constant expression is not an error: they use the constraint
+   mode of is_integer_constant_expression, which answers false rather than reporting
+   undefined behaviour (UB055) *)
+val is_integer_constant_expression_probe: expression unit -> E.desugM bool
+let is_integer_constant_expression_probe e =
+  is_integer_constant_expression true e
 
+(* Evaluates an expression if it is an integer constant expression (without failing
+   otherwise) *)
+val try_evaluate_integer_constant_expression: expression unit -> E.desugM (maybe integer)
+let try_evaluate_integer_constant_expression e =
+  E.catch begin
+    is_integer_constant_expression_probe e >>= function
+      | true ->
+          Just <$> evaluate_integer_constant_expression Nothing e
+      | false ->
+          E.return Nothing
+    end
+  end (fun _ -> E.return Nothing)
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-(* STD §6.6#8 *)
-(* TODO: this is super partial and hackish *)
-(* TODO: I assume from the "shall only have operands" that arithmetic operations are allowed *)
-val     is_arithmetic_constant_expression: bool -> expression unit -> E.desugM bool
-let rec is_arithmetic_constant_expression is_lvalue ((AnnotatedExpression () _ loc expr)) =
+(* [is_arithmetic_constant_expression expr] checks whether [expr] is an arithmetic
+   constant expression (as specified by C11 §6.6#8). In the auxiliary, [is_evaluated] is
+   false inside a subexpression that is not evaluated *)
+val is_arithmetic_constant_expression_aux: bool -> expression unit -> E.desugM bool
+let rec is_arithmetic_constant_expression_aux is_evaluated
+  (AnnotatedExpression () _ loc expr)
+=
+  let is_arithmetic_constant_expression_in = is_arithmetic_constant_expression_aux in
+  let is_arithmetic_constant_expression =
+    is_arithmetic_constant_expression_aux is_evaluated in
+  (* the operand e2 of e1 && e2, e1 || e2 and e1 ? e2 : e3 is evaluated if e1 is (when it
+     is not an integer constant expression, it is assumed to be) *)
+  let evaluated_if pred e1 =
+    if is_evaluated then
+      try_evaluate_integer_constant_expression e1 >>= function
+        | Just n -> E.return (pred n)
+        | Nothing -> E.return true
+      end
+    else
+      E.return false in
   match expr with
-    | AilEconst (ConstantInteger _) ->
-        E.return true
-    | AilEconst (ConstantFloating _) ->
-        E.return true
-    | AilEconst (ConstantCharacter _) ->
-        E.return true
-    | AilEconst (ConstantPredefined PConstantFalse) ->
-        E.return true
-    | AilEconst (ConstantPredefined PConstantTrue) ->
-        E.return true
-(*
-    | AilEconst (ConstantArray _) ->
-        (* NOTE: is Ail specific *)
-        E.return true
-*)
-
-    | AilEident _ ->
-        E.return is_lvalue
-
-    (* TODO: not sure about this! but I want to include enumerations *)
-    | AilEannot _ e ->
-        is_arithmetic_constant_expression true e
-
-    | AilEunary Address e ->
-        is_arithmetic_constant_expression true e
-    | AilEunary _ e ->
-        is_arithmetic_constant_expression is_lvalue e
-
+    | AilEunary Plus e ->
+        is_arithmetic_constant_expression e
+    | AilEunary Minus e ->
+        is_arithmetic_constant_expression e
+    | AilEunary Bnot e ->
+        is_arithmetic_constant_expression e
+    | AilEunary _ _ ->
+        E.return false
+    | AilEbinary e1 Comma e2 ->
+        (* C11 §6.6#3 *)
+        if is_evaluated then
+          E.return false
+        else
+          is_arithmetic_constant_expression e1 >>= fun b1 ->
+          if b1 then is_arithmetic_constant_expression e2 else E.return false
+    | AilEbinary e1 And e2 ->
+        is_arithmetic_constant_expression e1 >>= fun b1 ->
+        if b1 then
+          evaluated_if (fun n -> n <> 0) e1 >>= fun is_evaluated2 ->
+          is_arithmetic_constant_expression_in is_evaluated2 e2
+        else
+          E.return false
+    | AilEbinary e1 Or e2 ->
+        is_arithmetic_constant_expression e1 >>= fun b1 ->
+        if b1 then
+          evaluated_if (fun n -> n = 0) e1 >>= fun is_evaluated2 ->
+          is_arithmetic_constant_expression_in is_evaluated2 e2
+        else
+          E.return false
     | AilEbinary e1 _ e2 ->
-        is_arithmetic_constant_expression is_lvalue e1 >>= fun b1 ->
-        is_arithmetic_constant_expression is_lvalue e2 >>= fun b2 ->
-        E.return (b1 && b2)
-
-    | AilEsizeof _ ty ->
-        (* TODO: sizeof expressions whose results are integer constants *)
-        E.return (not (AilTypesAux.is_vla ty))
-    | AilEalignof _ _ ->
-        E.return true
+        is_arithmetic_constant_expression e1 >>= fun b1 ->
+        if b1 then is_arithmetic_constant_expression e2 else E.return false
+    | AilEassign _ _->
+        E.return false
+    | AilEcompoundAssign _ _ _->
+        E.return false
+    | AilEcond e1 (Just e2) e3 ->
+        is_arithmetic_constant_expression e1 >>= fun b1 ->
+        if b1 then
+          evaluated_if (fun n -> n <> 0) e1 >>= fun is_evaluated2 ->
+          evaluated_if (fun n -> n = 0) e1 >>= fun is_evaluated3 ->
+          is_arithmetic_constant_expression_in is_evaluated2 e2 >>= fun b2 ->
+          if b2 then
+            is_arithmetic_constant_expression_in is_evaluated3 e3
+          else
+            E.return false
+        else
+          E.return false
+    | AilEcond e1 Nothing e3 ->
+        (* GNU extension: e1 ?: e3 *)
+        is_arithmetic_constant_expression e1 >>= fun b1 ->
+        if b1 then
+          evaluated_if (fun n -> n = 0) e1 >>= fun is_evaluated3 ->
+          is_arithmetic_constant_expression_in is_evaluated3 e3
+        else
+          E.return false
     | AilEcast _ ty e ->
         if not (AilTypesAux.is_arithmetic ty) then
           E.return false
         else
-          E.print_debugM 2 (fun () -> "WARNING[Cabs_to_ail.is_arithmetic_constant_expression] AilEcast: annoying ==> need to typecheck e...") >>
-(*          E.return true *)
-          (* TODO: is_lvalue might be wrong depending on the type of e? *)
-          is_arithmetic_constant_expression is_lvalue e
+          (* the operand having only constant operands, it has an arithmetic type unless
+             it is a cast to a non-arithmetic type, which is rejected *)
+          is_arithmetic_constant_expression e
+    | AilEcall _ _ ->
+        E.return false
+    | AilEassert _ ->
+        E.return false
     | AilEoffsetof _ desig ->
-        (* STD §7.19#3 (see the comment in is_integer_constant_expression) *)
+        (* C11 §7.19#3 (see the comment in is_integer_constant_expression) *)
         E.mapM (function
           | Desig_member _ ->
               E.return true
           | Desig_array e ->
-              is_integer_constant_expression false e
+              is_integer_constant_expression_probe e
         end) desig.desig_path >>= fun bs ->
         E.return (List.all (fun b -> b) bs)
-    | _ ->
+    | AilEarray _ _ _ ->
         E.return false
+    | AilEstruct _ _ ->
+        E.return false
+    | AilEunion _ _ _ ->
+        E.return false
+    | AilEcompound _ _ _ ->
+        E.return false
+    | AilEmemberof _ _ ->
+        E.return false
+    | AilEmemberofptr _ _ ->
+        E.return false
+    | AilEanonymous_memberof _ _ ->
+        E.return false
+    | AilEanonymous_memberofptr _ _ ->
+        E.return false
+    | AilEbuiltin _ ->
+        E.return false
+    | AilEstr _ ->
+        E.return false
+    | AilEconst cst ->
+        match cst with
+          | ConstantIndeterminate _ ->
+              E.return false
+          | ConstantNull ->
+              E.return false
+          | ConstantInteger _ ->
+              E.return true
+          | ConstantFloating _->
+              E.return true
+          | ConstantCharacter _->
+              E.return true
+          | ConstantArray _ _ ->
+              E.return false
+          | ConstantStruct _ _ ->
+              E.return false
+          | ConstantUnion _ _ _ ->
+              E.return false
+          | ConstantPredefined PConstantFalse ->
+              E.return true
+          | ConstantPredefined PConstantTrue ->
+              E.return true
+        end
+    | AilEnull e ->
+        is_arithmetic_constant_expression e
+    | AilEident _ ->
+        E.return false
+    | AilEsizeof _ ty ->
+        E.return (not (AilTypesAux.is_vla ty))
+    | AilEsizeof_expr _ ->
+        (* TODO: as in is_integer_constant_expression_aux, this is wrong if the expression
+           has a VLA type *)
+        E.return true
+    | AilEalignof _ _ ->
+        E.return true
+    | AilEannot _ e ->
+        (* enumeration constants *)
+        is_arithmetic_constant_expression e
+    | AilEva_start _ _ ->
+        E.return false
+    | AilEva_arg _ _ ->
+        E.return false
+    | AilEva_copy _ _ ->
+        E.return false
+    | AilEva_end _ ->
+        E.return false
+    | AilEprint_type e ->
+      is_arithmetic_constant_expression e
+    | AilEbmc_assume _->
+        E.return false
+    | AilEreg_load _ ->
+        E.return false
+    | AilErvalue _ ->
+        E.internal_error loc "is_arithmetic_constant_expression_aux: AilErvalue"
+    | AilEarray_decay _ ->
+        E.internal_error loc "is_arithmetic_constant_expression_aux: AilEarray_decay"
+    | AilEfunction_decay _ ->
+        E.internal_error loc "is_arithmetic_constant_expression_aux: AilEfunction_decay"
+    | AilEatomic _ ->
+        E.internal_error loc "is_arithmetic_constant_expression_aux: AilEatomic"
+    | AilElabel_addressGNU _ ->
+        E.return false
+    | AilEgcc_statement _ _ ->
+        E.return false
+    | AilEinvalid _ _ ->
+        E.return false
+  end
 
+val is_arithmetic_constant_expression: expression unit -> E.desugM bool
+let is_arithmetic_constant_expression expr =
+  is_arithmetic_constant_expression_aux true(* evaluated *) expr
+
+
+(* [has_array_or_function_type expr] checks whether an lvalue has an array or function
+   type. This is used to inform whether to it is converted to a pointer (as required by
+   C11 §6.3.2.1#3, #4).
+   NOTE: the context of an operand of & is used so that the typing does not itself perform
+   these conversions. *)
+val has_array_or_function_type: expression unit -> E.desugM bool
+let has_array_or_function_type e =
+  typecheckAil_with_ctx GenTyping.CTXaddr e >>= function
+    | Left _ ->
+        E.return false
+    | Right (_, ty) ->
+        E.return (AilTypesAux.is_array ty || AilTypesAux.is_function ty)
   end
 
 
-val     is_lvalue_to_static_object: expression unit -> E.desugM bool
+val is_lvalue_to_static_object: expression unit -> E.desugM bool
+val is_address_constant: expression unit -> E.desugM bool
+
+(* [is_lvalue_to_static_object expr] checks whether [expr] is a "an lvalue designating an
+   object of static storage duration, or [...] a function designator" as needed to check
+   whether an expression is an address constant. *)
 let rec is_lvalue_to_static_object (AnnotatedExpression () _ loc expr) =
   match expr with
     | AilEident sym ->
-        E.is_static_object_identifier sym
+        (* an object of static storage duration, or a function designator *)
+        E.is_function_designator sym >>= function
+          | true ->
+              E.return true
+          | false ->
+              E.is_static_object_identifier sym
+        end
     | AilEannot _ e ->
         is_lvalue_to_static_object e
-(* The array-subscript [] and member-access . and -> operators, the address & and indirection * unary operators, and pointer casts may be used in the creation of an address constant, but the value of an object shall not be accessed by use of these operators. *)
-    | AilEbinary e1 (Arithmetic Add) e2 ->
-        (* NOTE: this case corresponds to array-subcript *)
-        is_lvalue_to_static_object e1        >>= fun b11 ->
-        is_arithmetic_constant_expression false (* TODO check *) e1 >>= fun b12 ->
-        is_lvalue_to_static_object e2        >>= fun b21 ->
-        is_arithmetic_constant_expression false (* TODO check *) e2 >>= fun b22 ->
-        E.return (b11 && b22 || b12 && b21)
+    (* C11 §6.6#9: "The array-subscript [] and member-access . and -> operators, the
+       address & and indirection * unary operators, and pointer casts may be used in the
+       creation of an address constant, but the value of an object shall not be accessed
+       by use of these operators." (a subscript E1[E2] is desugared as *(E1 + E2): see
+       AilEunary Indirection) *)
     | AilEmemberof e _ ->
-        (* TODO: not sure *)
+        (* e.m designates a member of the object designated by e *)
+        is_lvalue_to_static_object e
+    | AilEanonymous_memberof e _ ->
         is_lvalue_to_static_object e
     | AilEmemberofptr e _ ->
-        (* TODO: not sure *)
-        is_lvalue_to_static_object e
-    | AilEcast _ ty e ->
-        (* TODO: check *)
-        if not (AilTypesAux.is_pointer ty) then
-          E.return false
-        else
-          is_lvalue_to_static_object e
-
+        (* E->m designates a member of the object E points to: E must be an address
+           constant (for a pointer object P, P->m accesses the value of {P}) *)
+        is_address_constant e
+    | AilEanonymous_memberofptr e _ ->
+        is_address_constant e
     | AilEstr _ ->
-        (* String literals decay to a pointer to the start of an array of
-           static storage duration (except when directly initialising an array,
-           but this is not relevant here) *)
+        (* String literals decay to a pointer to the start of an array of static storage
+           duration (except when directly initialising an array, but this is not relevant
+           here) *)
         E.return true
-
-(* TODO
-    | AilEmemberof e ident ->
-*)
+    | AilEunary Indirection e ->
+        (* *E designates the object (or function) E points to: e.g. &a[1], which is
+           desugared as &*(a + 1), or *f *)
+        is_address_constant e
+    | AilEcompound _ _ _ ->
+        (* C11 §6.5.2.5#5: outside the body of a function, a compound literal has static
+           storage duration *)
+        E.is_inside_function >>= fun inside_func ->
+        E.return (not inside_func)
     | _ ->
         E.return false
   end
 
-
-
-(* STD §6.6#9 *)
-val is_address_constant: expression unit -> E.desugM bool
-let is_address_constant a_expr =
-  (* NOTE: a function designator may be annotated with its type (see the desugaring of
-     CabsEident) *)
-  let a_expr = match a_expr with
-    | AnnotatedExpression () _ _ (AilEannot _ e) -> e
-    | _ -> a_expr
-  end in
+(* [is_address_constant expr] checks whether [expr] is an address constant (as specified
+   by C11 §6.6#9). *)
+and is_address_constant ((AnnotatedExpression () _ _ expr_desc) as expr) =
   (* TODO: not sure is_null_pointer_constant is the right predicate *)
-  (* An address constant (...) *)
-  if AilSyntaxAux.is_null_pointer_constant a_expr then
-    (* (...) is a null pointer, *)
+  if AilSyntaxAux.is_null_pointer_constant expr then
     E.return true
-  
-  else match a_expr with
-    | AnnotatedExpression () _ _ (AilEident sym) ->
+  else match expr_desc with
+    | AilEannot _ e ->
+        (* NOTE: a function designator may be annotated with its type (see the desugaring
+           of CabsEident) *)
+        is_address_constant e
+    | AilEident sym ->
         E.is_function_designator sym >>= function
           | true ->
               E.return true
@@ -1055,72 +1233,125 @@ let is_address_constant a_expr =
                     E.return false
               end
         end
-    | AnnotatedExpression () _ _ (AilEunary Address expr) ->
-        is_lvalue_to_static_object expr
-    | AnnotatedExpression () _ _ (AilEcast _ _ expr) ->
-        is_lvalue_to_static_object expr >>= function
-          | true ->
-              E.return true
-          | false ->
-              is_integer_constant_expression false(*not Constraint *) expr
+    | AilEunary Address e ->
+        is_lvalue_to_static_object e
+    | AilEcast _ cast_ty e ->
+        (* a cast to another type converts a value: of an object (not a constant), or of
+           an address constant to an integer (not one of the forms of C11 §6.6#7) *)
+        if not (AilTypesAux.is_pointer cast_ty) then
+          E.return false
+        else
+          (* "pointer casts may be used in the creation of an address constant" *)
+          is_address_constant e >>= function
+            | true ->
+                E.return true
+            | false ->
+                (* "an integer constant cast to pointer type" *)
+                is_integer_constant_expression_probe e
+          end
+    | AilEstr _ ->
+        (* "implicitly by the use of an expression of array [...] type": a string literal
+           has static storage duration (C11 §6.4.5#6) *)
+        E.return true
+    | AilEbinary e1 (Arithmetic Add) e2 ->
+        (* array subscripts are desugared as *(E1 + E2), and C11 §6.6#7 allows an "address
+           constant for a complete object type plus or minus an integer constant
+           expression" (the typing checks the types) *)
+        is_address_constant e1 >>= fun b1 ->
+        (if b1 then is_integer_constant_expression_probe e2 else E.return false)
+          >>= fun b12 ->
+        if b12 then
+          E.return true
+        else
+          is_address_constant e2 >>= fun b2 ->
+          if b2 then is_integer_constant_expression_probe e1 else E.return false
+    | AilEbinary e1 (Arithmetic Sub) e2 ->
+        is_address_constant e1 >>= fun b1 ->
+        if b1 then is_integer_constant_expression_probe e2 else E.return false
+    | _ ->
+        (* "implicitly by the use of an expression of array or function type", e.g. s.a
+           where the member a is an array, or *f where f is a function *)
+        let is_lvalue_form = match expr_desc with
+          | AilEmemberof _ _ -> true
+          | AilEmemberofptr _ _ -> true
+          | AilEunary Indirection _ -> true
+          | AilEcompound _ _ _ -> true
+          | _ -> false
+        end in
+        if is_lvalue_form then
+          has_array_or_function_type expr >>= function
+            | true ->
+                is_lvalue_to_static_object expr
+            | false ->
+                E.return false
+          end
+        else
+          E.return false
+  end
+
+
+(* [is_initializer_constant_expression_or_string_literal expr] checks whether [expr] is a
+   constant expression following the "relaxed" requirements for initializers
+   (as specified by C11 §6.6#7) or a string literal. *)
+val is_initializer_constant_expression_or_string_literal: expression unit -> E.desugM bool
+let rec is_initializer_constant_expression_or_string_literal
+  (AnnotatedExpression () _ loc expr as a_expr)
+=
+  is_arithmetic_constant_expression a_expr >>= fun b1 ->
+  (* C11 §6.6#7, bullets 3 and 4 (address constants plus or minus an integer constant
+     expression are handled by is_address_constant) *)
+  is_address_constant a_expr >>= fun b2 ->
+  (* C11 §6.6#7, bullets 1 - 4 *)
+  if b1 || AilSyntaxAux.is_null_pointer_constant a_expr || b2 then
+    E.return true
+  else match expr with
+    | AilEstr _ ->
+        E.return true
+    (* C11 §6.6#7: "Such a constant expression shall be, or evaluate to, one of the
+       following" *)
+    | AilEcond e1 (Just e2) e3 ->
+        try_evaluate_integer_constant_expression e1 >>= function
+          | Just n ->
+              is_initializer_constant_expression_or_string_literal
+                (if n <> 0 then e2 else e3)
+          | Nothing ->
+              E.return false
         end
     | _ ->
         E.return false
   end
 
 
-
-
-(* As defined in STD §6.6#7, in the context of initializers, "constant expressions" 
-   can have more things in them *)
-(* TODO: "or evaluate to" *)
-val is_initializer_constant_expression_or_string_literal: expression unit -> E.desugM bool
-let is_initializer_constant_expression_or_string_literal (AnnotatedExpression () _ loc expr as a_expr) =
-  let is_integer_constant_expression = is_integer_constant_expression false(*not Constraint *) in
-  is_arithmetic_constant_expression false (* TODO check *) a_expr >>= fun b1 ->
-  is_address_constant a_expr               >>= fun b2 ->
-  (* STD §6.6#7, bullets 1 - 3 *)
-  if b1 || AilSyntaxAux.is_null_pointer_constant a_expr || b2 then
-    E.return true
-  
-  (* STD §6.6#7, bullets 4 *)
-  else match expr with
-    | AilEbinary e1 (Arithmetic Add) e2 ->
-        is_address_constant e1            >>= fun b11 ->
-        is_integer_constant_expression e2 >>= fun b12 ->
-        is_address_constant e2            >>= fun b21 ->
-        is_integer_constant_expression e1 >>= fun b22 ->
-        E.return (b11 && b12 || b21 && b22)
-    | AilEbinary e1 (Arithmetic Sub) e2 ->
-        is_address_constant e1            >>= fun b11 ->
-        is_integer_constant_expression e2 >>= fun b12 ->
-        is_address_constant e2            >>= fun b21 ->
-        is_integer_constant_expression e1 >>= fun b22 ->
-        E.return (b11 && b12 || b21 && b22)
-    | AilEstr _ ->
-        E.return true
+(* Deciding whether an expression is "null pointer constant" (as specified by
+   C11 §6.3.2.3#3) may require the classification and the evaluation of integer constant
+   expressions.
+   
+   [mark_null_pointer_constant expr] performs this classification and (if needed)
+   evaluation and adds a syntactic marker [AilEnull] when it decides that [expr] is
+   a "null pointer constant". This allows later stages of the pipeline (Ail typing,
+   and the elaboration) to simply use AilSyntaxAux.is_null_pointer_constant. *)
+val mark_null_pointer_constant: expression unit -> E.desugM (expression unit)
+let mark_null_pointer_constant (AnnotatedExpression () _ loc _ as expr) =
+  if AilSyntaxAux.is_null_pointer_constant expr then
+    E.return expr
+  else match AilSyntaxAux.strip_expression expr with
+    | AnnotatedExpression _ _ _ (AilEconst (ConstantInteger _)) ->
+        (* an integer constant other than 0 (no need to evaluate) *)
+        E.return expr
+    | AnnotatedExpression _ _ _ (AilEident _) ->
+        (* not an integer constant expression *)
+        E.return expr
     | _ ->
-        E.return false
+        try_evaluate_integer_constant_expression expr >>= function
+          | Just n ->
+              if n = 0 then
+                E.return (AnnotatedExpression () [] loc (AilEnull expr))
+              else
+                E.return expr
+          | Nothing ->
+              E.return expr
+        end
   end
-(* END predicates on Ail syntax *)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 type fundef =
@@ -1317,25 +1548,6 @@ let translate_character_constant (pref_opt, str) =
 
 
 
-
-val evaluate_integer_constant_expression_aux: Mini_pipeline.eval_mode -> expression unit -> E.desugM integer
-let evaluate_integer_constant_expression_aux mode d_expr =
-  E.get_core_eval_stuff >>= fun core_env ->
-  E.get_sigma_sofar >>= fun sigm ->
-  E.read_config >>= fun conf ->
-  E.get_impl >>= fun impl ->
-  E.liftException
-      (Mini_pipeline.evalIntegerConstantExpression conf impl core_env sigm mode d_expr)
-
-(* If ty_opt is [Just ty], this checks that the value is representable in [ty]  *)
-val evaluate_integer_constant_expression: maybe Ctype.ctype -> expression unit -> E.desugM integer
-let evaluate_integer_constant_expression ty_opt d_expr =
-  evaluate_integer_constant_expression_aux
-    match ty_opt with
-      | Just ty -> Mini_pipeline.Check_representable_in ty
-      | Nothing -> Mini_pipeline.Own_type
-    end
-    d_expr
 
 (* (STD §6.8.4.2#5, sentence 2) the expression of a case statement is converted to the promoted type
  * of the switch's controlling expression. (see the desugaring of CabsSswitch) *)
@@ -2175,7 +2387,8 @@ and register_enumerators tag_loc tag_sym enums =
     desugar_enumerator enum >>= fun (ident, loc_n_opt) ->
     let (loc, n) = match loc_n_opt with
       | Nothing ->
-          (Loc.other "TODO: register_enumerators", current_n)
+          let (Symbol.Identifier ident_loc _) = ident in
+          (ident_loc, current_n)
       | Just loc_n ->
           loc_n
     end in
@@ -2187,12 +2400,14 @@ and register_enumerators tag_loc tag_sym enums =
       else
         E.fail loc (Errors.Desugar_agnosticFailure "enumerator constant out of bound of the minimal range for 'signed int'")
     else
-      (* TODO: need to check if 'n' is in range of 'signed int' using the current integer implementation *)
-      (* if Mini_pipeline.in_range_of_signed_int n then
+      (* C11 §6.7.2.2#2: the value shall be representable as an int. For an enumerator
+         with "= E" this is checked by desugar_enumerator; this is for the implicit value
+         (C11 §6.7.2.2#3: the previous one plus 1) *)
+      E.get_impl >>= fun impl ->
+      if Mini_pipeline.in_range_of_signed_int impl n then
         E.return ()
       else
-        E.constraint_violation loc WrongTypeEnumConstant *)
-      E.return ()
+        E.constraint_violation loc WrongTypeEnumConstant
     end >>= fun () ->
     let d_e =
       AilEannot Ctype.signed_int (
@@ -2682,7 +2897,13 @@ and desugar_declarator fundef (Declarator ptr_decltor_opt ddecltor) =
 
 
 
-(* val     desugar_expression: cabs_expression -> E.desugM (expression unit) *)
+(* Desugars an expression in a position where a null pointer constant matters (see
+   mark_null_pointer_constant) *)
+(* val desugar_expression_npc: cabs_expression -> E.desugM (expression unit) *)
+and desugar_expression_npc e =
+  desugar_expression e >>= mark_null_pointer_constant
+
+(* val desugar_expression: cabs_expression -> E.desugM (expression unit) *)
 and desugar_expression (CabsExpression loc expr) =
   match expr with
     | CabsEident ident ->
@@ -2834,12 +3055,12 @@ STD_ "§6.5.2.1#2, sentence 2" $
                         <*> desugar_expression e2)))
     | CabsEcall e es Nothing ->
         AnnotatedExpression () [] loc <$>
-          (AilEcall <$> desugar_expression e <*> E.mapM desugar_expression es)
+          (AilEcall <$> desugar_expression e <*> E.mapM desugar_expression_npc es)
     | CabsEcall e es (Just attrs) ->
         (* TODO: STD check + annot *)
         E.record_marker () >>= fun id ->
         AnnotatedExpression () [Annot.Amarker id; Annot.Aattrs attrs] loc <$>
-          (AilEcall <$> desugar_expression e <*> E.mapM desugar_expression es)
+          (AilEcall <$> desugar_expression e <*> E.mapM desugar_expression_npc es)
     | CabsEmemberof e ident ->
         (* NOTE: we don't desugar the field name here because we need to know the type of [e] ... *)
         AnnotatedExpression () [] loc <$>
@@ -2915,24 +3136,33 @@ STD_ "§6.5.2.1#2, sentence 2" $
         AnnotatedExpression () [] loc <$>
           (* TODO: check *)
           (desugar_type_name tyname >>= fun (qs, ty) ->
-          desugar_expression e     >>= fun d_e      ->
+           (if AilTypesAux.is_pointer ty then
+             desugar_expression_npc e
+           else
+             desugar_expression e) >>= fun d_e ->
           E.return (AilEcast qs ty d_e))
     | CabsEbinary bop e1 e2 ->
+         let desugar_operand =
+           match bop with
+             | CabsEq -> desugar_expression_npc
+             | CabsNe -> desugar_expression_npc
+             | _ -> desugar_expression
+           end in
         AnnotatedExpression () [] loc <$>
-          (AilEbinary <$> desugar_expression e1
+          (AilEbinary <$> desugar_operand e1
                       <*> E.return (translate_binary_operator bop)
-                      <*> desugar_expression e2)
+                      <*> desugar_operand e2)
     | CabsEcond e1 e2 e3 ->
         AnnotatedExpression () [] loc <$>
           (AilEcond <$> desugar_expression e1
-                    <*> (Just <$> desugar_expression e2)
-                    <*> desugar_expression e3)
+                    <*> (Just <$> desugar_expression_npc e2)
+                    <*> desugar_expression_npc e3)
     | CabsEassign aop e1 e2 ->
         AnnotatedExpression () [] loc <$>
           match translate_assignment_operator aop with
             | Nothing  ->
                 AilEassign <$> desugar_expression e1
-                           <*> desugar_expression e2
+                           <*> desugar_expression_npc e2
             | Just aop ->
                 desugar_expression e1 >>= fun d_e1 ->
                 desugar_expression e2 >>= fun d_e2 ->
@@ -3031,7 +3261,7 @@ STD_ "§6.5.2.1#2, sentence 2" $
           (AilEcond
             <$> desugar_expression e1
             <*> E.return Nothing
-            <*> desugar_expression e3)
+            <*> desugar_expression_npc e3)
     | CabsEbuiltinGNU (GNUbuiltin_types_compatible_p tyname1 tyname2) ->
         AnnotatedExpression () [] loc <$>
           (* TODO: add extension warning *)
@@ -4039,7 +4269,7 @@ and wip_desugar_initializer_ loc dur current_ty init =
              so this is undefined behaviour... *)
           E.undef loc Undefined.UB081_scalar_initializer_not_single_expression
     end >>= fun e ->
-    desugar_expression e >>= fun d_e ->
+    desugar_expression_npc e >>= fun d_e ->
     (* STD §6.7.9#4 *)
     if dur = Static || dur = Thread then
       is_initializer_constant_expression_or_string_literal d_e >>= function
@@ -4134,11 +4364,24 @@ and wip_desugar_initializer_ loc dur current_ty init =
       | (Ctype.Struct _, Init_expr e) ->
           (* TODO: hack *)
           desugar_expression e >>= fun d_e ->
-          E.return (current_ty, d_e)
+          let is_compound_literal = match d_e with
+            | AnnotatedExpression () _ _ (AilEcompound _ _ _) -> true
+            | _ -> false
+          end in
+          if (dur = Static || dur = Thread) && not is_compound_literal then
+            (* C11 §6.7.9#4: an expression of structure type is none of the constant
+               expressions of C11 §6.6#7.
+               TODO: a compound literal is still accepted here (GNU extension, used by
+               pKVM: `static T x = (T){ ... };`); it is not checked to be constant, and it
+               should only be accepted in the GNU profiles *)
+            E.constraint_violation (Loc.locOf d_e)
+              IllegalStorageClassStaticOrThreadInitializer
+          else
+            E.return (current_ty, d_e)
       | _ ->
           E.get_tag_definitions >>= fun tagDefs ->
           let funcs = <|
-            Desugaring_init.desugar_expression= desugar_expression;
+            Desugaring_init.desugar_expression= desugar_expression_npc;
             Desugaring_init.is_integer_constant_expression= is_integer_constant_expression;
             Desugaring_init.is_initializer_constant_expression_or_string_literal= is_initializer_constant_expression_or_string_literal;
             Desugaring_init.evaluate_integer_constant_expression= evaluate_integer_constant_expression;
@@ -4763,7 +5006,7 @@ and desugar_statement_aux ctx (CabsStatement loc attrs stmt_) =
 
       | CabsSreturn (Just e) ->
           (* NOTE: we check that we are in a non-void function during the Ail typing *)
-          AilSreturn <$> desugar_expression e
+          AilSreturn <$> desugar_expression_npc e
 
       | CabsSpar ss ->
           AilSpar <$> E.mapM self ss

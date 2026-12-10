@@ -430,6 +430,9 @@ let rec dtree_of_expression pp_annot expr =
       | AilEprint_type e ->
           let d_ctor = pp_expr_ctor "AilEprint_type" in
           Dnode ( d_ctor, (*add_std_annot*) [self e])
+      | AilEnull e ->
+          let d_ctor = pp_expr_ctor "AilEnull" in
+          Dnode ( d_ctor, (*add_std_annot*) [self e])
       | AilErvalue e ->
           let d_ctor = pp_implicit_ctor "AilErvalue" in
           Dnode ( d_ctor

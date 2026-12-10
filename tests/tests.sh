@@ -381,7 +381,6 @@ skip=(
   0074-fun_returns.undef.c    # skipping because the proper elaboration dealing with
                               # UB088_reached_end_of_function is disabled for compatibility with CN
   0084-KO1.error.c # need to update the .messages file of the C parser
-  0318-compound-interal-in_global.c
   0332-rvalue-temporary-lifetime-pointer-zap.c # the zapping currently doesn't work (see issue #209)
   0341-misaligned_pointer_implicit_conversion.undef.c
 )

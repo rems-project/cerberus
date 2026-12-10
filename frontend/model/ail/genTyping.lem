@@ -1791,6 +1791,18 @@ let rec annotate_expression annotate_block sigm gamm ctx
     | AilEprint_type e ->
         annotate_expression ctx e >>= fun a_e ->
         E.return (AilEprint_type a_e, genTypeCategoryOf a_e)
+    | AilEnull e ->
+        (* a null pointer constant has the type of the integer constant expression *)
+        annotate_expression ctx e >>= fun a_e ->
+        match genTypeCategoryOf a_e with
+          | GenRValueType gty ->
+              if GenTypesAux.is_integer gty then
+                E.return (AilEnull a_e, GenRValueType gty)
+              else
+                E.internal_error loc "annotate_expression(AilEnull): the expression does not have an integer type"
+          | GenLValueType _ _ _ ->
+              E.internal_error loc "annotate_expression(AilEnull): the expression is an lvalue"
+        end
     | AilEbmc_assume e ->
         annotate_rvalue e >>= fun (e', gty) ->
         E.return (AilEbmc_assume e', GenRValueType GenVoid)

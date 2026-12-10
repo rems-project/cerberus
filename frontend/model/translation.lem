@@ -3454,6 +3454,12 @@ end
       | A.AilEannot _ e ->
           self e
       
+      | A.AilEnull e ->
+          (* the conversions of a null pointer constant to a pointer type are done where
+             it is used (e.g. translate_equality_operator, the conversion as if by
+             assignment) *)
+          self e
+
       | A.AilEva_start _ last_sym ->
           let (variadic_sym, last_arg_sym) =
           match variadic_env with

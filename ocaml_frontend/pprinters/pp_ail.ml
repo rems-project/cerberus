@@ -674,6 +674,8 @@ let rec pp_expression_aux mk_pp_annot a_expr =
             pre ^^ (!^ "->") ^^ Pp_symbol.pp_identifier ident
         | AilEannot (_, e) ->
             !^ "/* annot */" ^^^ pp e
+        | AilEnull e ->
+            !^ "/* null_pointer_constant */" ^^^ P.parens (pp e)
         | AilEva_start (e, sym) ->
             pp_keyword "va_start" ^^ P.parens (pp e ^^ P.comma ^^^ pp_id sym)
         | AilEva_copy (e1, e2) ->

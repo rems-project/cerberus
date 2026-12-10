@@ -176,6 +176,12 @@ type expression_ 'a [name = "e*"] =
   | AilEbuiltin of ail_builtin
   | AilEstr of stringLiteral
   | AilEconst of constant
+  (* NOTE: a null pointer constant (C11 §6.3.2.3#3) that is not recognised syntactically
+   * (see AilSyntaxAux.is_null_pointer_constant): an integer constant expression with the
+   * value 0, classified and evaluated by the desugaring
+   * (see Cabs_to_ail.mark_null_pointer_constant). It has the type and the value of the
+   * expression. *)
+  | AilEnull of expression 'a
   | AilEident of Symbol.sym
   | AilEsizeof of qualifiers * ctype
   | AilEsizeof_expr of expression 'a

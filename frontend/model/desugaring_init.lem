@@ -550,18 +550,23 @@ let to_init_path cursor =
     end in
   List.map aux (List.reverse cursor)
 
-let rec interp_initializer_aux tagDefs funcs is_static_or_thread inits_acc is_inner max_index pos = function
+let rec interp_initializer_aux tagDefs funcs is_static_or_thread inits_acc is_inner
+  max_index pos =
+function
   | Cabs.Init_expr e ->
       funcs.desugar_expression e >>= fun d_e ->
-      funcs.is_initializer_constant_expression_or_string_literal d_e >>= function
-        | false ->
-            if is_static_or_thread then
-              (* STD §6.7.9#4 *)
-              E.constraint_violation (Loc.locOf d_e) Constraint.IllegalStorageClassStaticOrThreadInitializer
-            else
+      begin if is_static_or_thread then
+        (* C11 §6.7.9#4 (only checked for static or thread storage duration: the
+           classification may evaluate parts of the expression) *)
+        funcs.is_initializer_constant_expression_or_string_literal d_e >>= function
+          | false ->
+              E.constraint_violation (Loc.locOf d_e)
+                Constraint.IllegalStorageClassStaticOrThreadInitializer
+          | true ->
               E.return ()
-        | true ->
-            E.return ()
+        end
+      else
+        E.return ()
       end >>= fun () ->
       if false (* is_compound_literal OR string literal *) then
         internal_error "TODO: explode the elements"
