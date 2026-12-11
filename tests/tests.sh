@@ -335,6 +335,8 @@ citests=(
   0476-atomic_initializer_conversion.c
   0477-alignas_compound_literal.c
   0478-alignas_in_type_name.error.c
+  0479-compound_assignment_lvalue_evaluated_once.c
+  0480-compound_shift_promoted_left_operand.undef.c
 )
 
 # Cerberus flags for particular tests (e.g. the profile, for the tests of GNU

@@ -91,6 +91,28 @@ let ctype_of conf impl a_expr =
     | _ -> Utils.error "[Translation_aux.ctype_of] impossible case: TODO move to Exception.t"
   end
 
+(* The C type denoted by the type [gty] of an rvalue *)
+val ctype_of_genType:
+  Config.config ->
+  Implementation.implementation ->
+  Loc.t ->
+  GenTypes.genType ->
+  ctype
+let ctype_of_genType conf impl loc gty =
+  match
+    ErrorMonad.runErrorMonad conf impl
+      (GenTypesAux.interpret_genTypeCategory loc impl (GenTypes.GenRValueType gty))
+  with
+    | Right (GenTypes.RValueType ty) -> ty
+    | Left (loc, TypingError.TError_MiscError (TypingError.UntypableIntegerConstant n)) ->
+        Utils.error (
+          Loc.stringFromLocation loc ^ ": untypable integer constant '" ^
+          show n ^ "'\n"
+        )
+    | _ ->
+      Utils.error "[Translation_aux.ctype_of_genType] impossible case: TODO move to Exception.t"
+  end
+
 (* NOTE: it does not depend on the annotation state *)
 val qualified_ctype_of:
   Config.config ->
