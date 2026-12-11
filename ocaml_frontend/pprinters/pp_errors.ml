@@ -288,19 +288,22 @@ let string_of_constraint_violation = function
   | ReturnAsSimpleAssignment (BoolExpectsArithmeticOrPointer, ty1, gty2) ->
       "returning non scalar type '" ^ string_of_gentype gty2 ^ "' from a function with result type '" ^ string_of_ctype ty1 ^ "'"
   | IllegalAlignas kind (* §6.7.5#2 *) ->
-      let kind_str =
-        match kind with
-          | IllegalAlignas_typedef ->
-              "a typedef"
-          | IllegalAlignas_bitfield ->
-              "a bitfield"
-          | IllegalAlignas_function ->
-              "a function"
-          | IllegalAlignas_parameter ->
-              "a parameter"
-          | IllegalAlignas_register ->
-              "an object declared with the register storage-class specifier" in
-      "alignment specifier is in the declaration of " ^ kind_str
+      let in_declaration_of str =
+        "alignment specifier is in the declaration of " ^ str in
+      begin match kind with
+        | IllegalAlignas_typedef ->
+            in_declaration_of "a typedef"
+        | IllegalAlignas_bitfield ->
+            in_declaration_of "a bitfield"
+        | IllegalAlignas_function ->
+            in_declaration_of "a function"
+        | IllegalAlignas_parameter ->
+            in_declaration_of "a parameter"
+        | IllegalAlignas_register ->
+            in_declaration_of "an object declared with the register storage-class specifier"
+        | IllegalAlignas_type_name ->
+            "alignment specifier in a type name that is not the type name of a compound literal"
+      end
   | AlignasNotIntegerConstant (* §6.7.5#3, sentence 1 *) ->
       "expression in an alignment specifier is not an integer constant expression"
   | AlignasInvalidIntegerConstant (* §6.7.5#3, sentence 2 *) ->

@@ -1,0 +1,4 @@
+ci/0478-alignas_in_type_name.error.c:5:31: error: constraint violation: alignment specifier in a type name that is not the type name of a compound literal
+  return (int)sizeof(_Alignas(8) int) - 4;
+                              ^ 
+C17 §6.7.5#2, sentence 1: (ISO C11 quote not found)

@@ -632,8 +632,8 @@ let rec pp_expression_aux mk_pp_annot a_expr =
             P.parens (!^ "union" ^^^ pp_id tag_sym) ^^ P.braces (
               P.dot ^^ !^ (Ctype.string_of_member_designator memb_ident) ^^ P.equals ^^^ (function None -> !^ "_" | Some e -> pp e) e_opt
             )
-        | AilEcompound (qs, ty, e) ->
-            P.parens (pp_ctype qs ty) ^^ P.braces (pp e)
+        | AilEcompound (align_opt, qs, ty, e) ->
+            P.parens (pp_alignment_opt align_opt ^^ pp_ctype qs ty) ^^ P.braces (pp e)
         | AilEbuiltin b ->
             pp_ail_builtin b
         | AilEstr lit ->

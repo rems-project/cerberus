@@ -1047,7 +1047,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
               E.internal_error loc "annotate_expression(AilEunion): failed to find a valid tag definition"
         end
 
-    | AilEcompound qs ty e ->
+    | AilEcompound align_opt qs ty e ->
         (* STD §6.5.2.5#1 *)
         E.add "§6.5.2.5#1" >>= fun () ->
         if    (AAux.is_complete tagDefs ty && AAux.is_object ty)
@@ -1055,7 +1055,7 @@ let rec annotate_expression annotate_block sigm gamm ctx
           (* TODO: check that *)
           annotate_definition_aux loc annotate_block sigm gamm (ty, e) >>= fun a_e ->
           E.add "§6.5.2.5#4" >>= fun () ->
-          E.return (AilEcompound qs ty a_e, GenLValueType qs ty false)
+          E.return (AilEcompound align_opt qs ty a_e, GenLValueType qs ty false)
         else
           E.constraint_violation loc InvalidTypeCompoundLiteral
 

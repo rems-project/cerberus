@@ -3352,14 +3352,16 @@ end
                 end
           end
 
-      | A.AilEcompound qs ty e ->
+      | A.AilEcompound align_opt qs ty e ->
           let core_ty = Caux.mk_ail_ctype_pe ty in
           let oTy = force_core_object_type_of_ctype (ctype_of e) in
           E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun obj_wrp ->
           E.wrapped_fresh_symbol (C.BTy_loaded oTy)           >>= fun e_wrp   ->
           self e                                              >>= fun core_e  ->
           (* STD §6.5.2.5#3 *)
-          E.register_compound_literal loc (Symbol.PrefCompoundLiteral (locOf e) (Symbol.digest_of_sym e_wrp.E.sym_sym)) obj_wrp.E.sym_sym qs.Ctype.const ty >>= fun () ->
+          E.register_compound_literal loc (Symbol.PrefCompoundLiteral (locOf e)
+            (Symbol.digest_of_sym e_wrp.E.sym_sym))
+            obj_wrp.E.sym_sym qs.Ctype.const align_opt ty >>= fun () ->
           E.return begin
             (* NOTE: the elaboration ensures [ty] and the type of [e] are the same *)
             Caux.mk_wseq_e e_wrp.E.sym_pat core_e begin
@@ -3975,6 +3977,18 @@ type translate_stmt_env = <|
 |>
 
 
+(* The alignment of an object of type [ty] declared with the alignment [align_opt] *)
+val mk_alignment_pe: maybe Ctype.alignment -> Ctype.ctype -> C.pexpr
+let mk_alignment_pe align_opt ty =
+  match align_opt with
+    | Just (Ctype.AlignInteger n) ->
+        Caux.mk_integer_pe n
+    | Just (Ctype.AlignType al_ty) ->
+        Caux.mk_alignof_pe (Caux.mk_ail_ctype_pe al_ty)
+    | Nothing ->
+        Caux.mk_alignof_pe (Caux.mk_ail_ctype_pe ty)
+  end
+
 let wrapped_translate_expression translate_block_opt is_used ctx variadic_env stdlib tagDefs e =
   E.track_temporary_objects begin
     translate_expression translate_block_opt is_used ctx variadic_env stdlib tagDefs e
@@ -4057,10 +4071,10 @@ let translate_block translate_expr_opt self loc f binds ss =
     end
   end >>= fun (const_aliases, compound_lits, mk_core) ->
   let lit_pats_core_creates : list (C.pattern * C.expr unit) =
-    List.map (fun (loc, prefix, sym, is_const, ty) ->
+    List.map (fun (loc, prefix, sym, is_const, align_opt, ty) ->
       let core_ty = Caux.mk_ail_ctype_pe ty in
       ( Caux.mk_sym_pat sym (C.BTy_object C.OTy_pointer)
-      , Caux.pcreate loc (Caux.mk_alignof_pe core_ty) core_ty prefix )
+      , Caux.pcreate loc (mk_alignment_pe align_opt ty) core_ty prefix )
     ) compound_lits
   in
   (* the symbolic names and create actions for the local variables *)
@@ -4092,7 +4106,7 @@ let translate_block translate_expr_opt self loc f binds ss =
     else
       [] in
   let pat_core_kills : list (C.expr unit) =
-    List.map (fun (loc, _, sym, _, ty) ->
+    List.map (fun (loc, _, sym, _, _, ty) ->
       Caux.pkill (Loc.with_cursor_from loc loc) (C.Kstatic ty) (Caux.mk_sym_pe sym)
     ) compound_lits in
   (* NOTE: doing the kills here is now redundant if there is are returns before all exit point.
@@ -4189,10 +4203,10 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
           E.mapM self ss
         end >>= fun (const_aliases, compound_lits, core_ss) ->
         let lit_pats_core_creates : list (C.pattern * C.expr unit) =
-          List.map (fun (loc, prefix, sym, is_const, ty) ->
+          List.map (fun (loc, prefix, sym, is_const, align_opt, ty) ->
             let core_ty = Caux.mk_ail_ctype_pe ty in
             ( Caux.mk_sym_pat sym (C.BTy_object C.OTy_pointer)
-            , Caux.pcreate loc (Caux.mk_alignof_pe core_ty) core_ty prefix )
+            , Caux.pcreate loc (mk_alignment_pe align_opt ty) core_ty prefix )
           ) compound_lits
         in
         (* the symbolic names and create actions for the local variables *)
@@ -4223,7 +4237,7 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
           else
             [] in
         let pat_core_kills : list (C.expr unit) =
-          List.map (fun (loc, _, sym, _, ty) ->
+          List.map (fun (loc, _, sym, _, _, ty) ->
             Caux.pkill (Loc.with_cursor_from loc loc) (C.Kstatic ty) (Caux.mk_sym_pe sym)
           ) compound_lits in
         (* NOTE: doing the kills here is now redundant if there is are returns before all exit point.
@@ -4759,15 +4773,7 @@ let translate_program stdlib (startup_sym_opt, sigm) =
       | A.Decl_object _ align qs ty ->
           (* elaboration of a global variables *)
           let core_ty     = Caux.mk_ail_ctype_pe ty in
-          let align_ival  =
-            match align with
-              | Just (Ctype.AlignInteger n) ->
-                  Caux.mk_integer_pe n
-              | Just (Ctype.AlignType al_ty) ->
-                  Caux.mk_alignof_pe (Caux.mk_ail_ctype_pe al_ty)
-              | Nothing ->
-                  Caux.mk_alignof_pe (Caux.mk_ail_ctype_pe ty)
-            end in
+          let align_ival  = mk_alignment_pe align ty in
           let core_create =
             match Cerb_attributes.decode_with_address decl_attrs with
               | Right (Just addr) ->
@@ -4798,10 +4804,10 @@ let translate_program stdlib (startup_sym_opt, sigm) =
                       wrapped_translate_expression Nothing true (ECTX_glob sym sym_global) ((Nothing: maybe Symbol.sym), (Nothing: maybe Symbol.sym)) stdlib tagDefs expr
                     end >>= fun (_, compound_lits, core) ->
                     let lit_pats_core_creates : list (C.pattern * C.expr unit) =
-                      List.map (fun (loc, prefix, sym, is_const, ty) ->
+                      List.map (fun (loc, prefix, sym, is_const, align_opt, ty) ->
                         let core_ty = Caux.mk_ail_ctype_pe ty in
                         ( Caux.mk_sym_pat sym (C.BTy_object C.OTy_pointer)
-                        , Caux.pcreate loc (Caux.mk_alignof_pe core_ty) core_ty prefix )
+                        , Caux.pcreate loc (mk_alignment_pe align_opt ty) core_ty prefix )
                       ) compound_lits in
                     E.return (
                       C.BTy_loaded (force_core_object_type_of_ctype (ctype_of expr)),

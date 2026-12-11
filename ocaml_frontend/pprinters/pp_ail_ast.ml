@@ -361,9 +361,10 @@ let rec dtree_of_expression pp_annot expr =
           let d_ctor = pp_expr_ctor "AilEunion" in
           Dnode ( d_ctor ^^^ Pp_ail.pp_id ~is_human:true tag_sym
                 , (*add_std_annot*) [dtree_of_field (memb_ident, e_opt)] )
-      | AilEcompound (qs, ty, e) ->
+      | AilEcompound (align_opt, qs, ty, e) ->
           let d_ctor = pp_expr_ctor "AilEcompound" in
-          Dnode ( d_ctor ^^^ pp_qualifiers qs ^^^ P.squotes (pp_ctype empty_qs ty)
+          Dnode ( d_ctor ^^^ P.squotes (pp_ctype qs ty) ^^
+          P.optional (fun z -> P.space ^^ P.brackets (pp_alignment z)) align_opt
                 , (*add_std_annot*) [self e] )
       | AilEmemberof (e, ident) ->
           let d_ctor = pp_expr_ctor "AilEmemberof" in

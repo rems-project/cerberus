@@ -64,7 +64,7 @@ let collect_memory_accesses (_, sigm) =
       | AilEcast (_, _, e)
       | AilEassert e
       | AilEunion (_, _, Some e)
-      | AilEcompound (_, _, e)
+      | AilEcompound (_, _, _, e)
       | AilEmemberof (e, _)
       | AilEmemberofptr (e, _)
       | AilEanonymous_memberof (e, _)

@@ -837,7 +837,7 @@ let rec is_integer_constant_expression_aux is_constraint is_evaluated
         E.return false
     | AilEunion _ _ _ ->
         E.return false
-    | AilEcompound _ _ _ ->
+    | AilEcompound _ _ _ _ ->
         (* a compound literal is not one of the operands allowed by C11 §6.6#6 *)
         E.return false
     | AilEmemberof _ _ ->
@@ -1055,7 +1055,7 @@ let rec is_arithmetic_constant_expression_aux is_evaluated
         E.return false
     | AilEunion _ _ _ ->
         E.return false
-    | AilEcompound _ _ _ ->
+    | AilEcompound _ _ _ _ ->
         E.return false
     | AilEmemberof _ _ ->
         E.return false
@@ -1200,7 +1200,7 @@ let rec is_lvalue_to_static_object (AnnotatedExpression () _ loc expr) =
         (* *E designates the object (or function) E points to: e.g. &a[1], which is
            desugared as &*(a + 1), or *f *)
         is_address_constant e
-    | AilEcompound _ _ _ ->
+    | AilEcompound _ _ _ _ ->
         (* C11 §6.5.2.5#5: outside the body of a function, a compound literal has static
            storage duration *)
         E.is_inside_function >>= fun inside_func ->
@@ -1275,7 +1275,7 @@ and is_address_constant ((AnnotatedExpression () _ _ expr_desc) as expr) =
           | AilEmemberof _ _ -> true
           | AilEmemberofptr _ _ -> true
           | AilEunary Indirection _ -> true
-          | AilEcompound _ _ _ -> true
+          | AilEcompound _ _ _ _ -> true
           | _ -> false
         end in
         if is_lvalue_form then
@@ -1445,6 +1445,10 @@ val desugar_parameter_type_list:
   fundef -> parameter_type_list -> E.desugM (maybe (list (maybe Symbol.identifier * (Ctype.qualifiers * Ctype.ctype * bool))) * bool)
 
 val desugar_type_name:
+  type_name -> E.desugM (Ctype.qualifiers * Ctype.ctype)
+
+(* The type of a type name, without looking at its alignment specifiers *)
+val desugar_type_name_aux:
   type_name -> E.desugM (Ctype.qualifiers * Ctype.ctype)
 
 val desugar_initializer_:
@@ -3077,7 +3081,11 @@ STD_ "§6.5.2.1#2, sentence 2" $
           (AilEunary PostfixDecr <$> desugar_expression e)
     | CabsEcompound tyname inits ->
         AnnotatedExpression () [] loc <$>
-          (desugar_type_name tyname >>= fun (qs, ty)    ->
+          (* NOTE: an alignment specifier is allowed in the type name of a compound
+             literal (C17 §6.7.5#2, sentence 1; C17 §6.7.2.1#1 has alignment specifiers in
+             a specifier-qualifier-list) *)
+          (let (Type_name _ _ align_specs _) = tyname in
+          desugar_type_name_aux tyname >>= fun (qs, ty) ->
           (* STD §6.5.2.5#1
            * we perform the check of the type BEFORE we desugar the initializer *)
           E.is_complete_object ty >>= fun is_complete_object ->
@@ -3086,9 +3094,13 @@ STD_ "§6.5.2.1#2, sentence 2" $
             E.constraint_violation loc InvalidTypeCompoundLiteral
           else
           E.is_inside_function >>= fun inside_func ->
-          (* NOTE: there is no need to do the check for STD §6.7.9#3 here, because of the ail typing *)
-          wip_desugar_initializer_ loc (if inside_func then Automatic else Static) ty (Init_list loc inits) >>= fun (ty', d_e) ->
-          E.return (AilEcompound qs ty' d_e))
+          (* NOTE: there is no need to do the check for C11 §6.7.9#3 here, because of
+             the Ail typing *)
+          wip_desugar_initializer_ loc (if inside_func then Automatic else Static) ty
+            (Init_list loc inits) >>= fun (ty', d_e) ->
+          (* C11 §6.7.5#3 to #6, for the unnamed object *)
+          desugar_alignment_specifiers loc ty' align_specs >>= fun align_opt ->
+          E.return (AilEcompound align_opt qs ty' d_e))
     | CabsEpreincr e ->
         AnnotatedExpression () [] loc <$>
           (STD_ "§6.5.3.1#2, sentence 3" $
@@ -3795,8 +3807,27 @@ and desugar_alignment_specifiers loc decl_ty xs =
 
 
 (*  desugar_type_name: type_name -> E.desugM (Ctype.qualifiers * Ctype.ctype) *)
-and desugar_type_name (Type_name specs tquals align_specs abs_decltor_opt) =
-  (* TODO: align_specs is ignored here *)
+and desugar_type_name ((Type_name specs _ align_specs _) as tyname) =
+  match align_specs with
+    | [] ->
+        desugar_type_name_aux tyname
+    | aspec :: _ ->
+        (* An alignment specifier is only allowed in the type name of a compound literal
+           (dealt with by the desugaring of CabsEcompound): C17 §6.7.5#2, sentence 1.
+           In C11 this was a violation of the syntax (C11 §6.7.7#1, §6.7.2.1#1). *)
+        let loc =
+          match (aspec, specs) with
+            | (AS_expr (CabsExpression loc _), _) ->
+                loc
+            | (AS_type _, TSpec loc _ :: _) ->
+                loc
+            | (AS_type _, []) ->
+                Loc.unknown
+          end in
+        E.constraint_violation loc (IllegalAlignas IllegalAlignas_type_name)
+  end
+
+and desugar_type_name_aux (Type_name specs tquals _ abs_decltor_opt) =
   desugar_type_specifiers specs >>= fun (specs_qs, base_ty) ->
   maybe (E.return (fun qs ty -> Exception.return (qs, ty)))
     (desugar_abstract_declarator NotUnderArray) abs_decltor_opt >>= fun mk_qs_ctype ->
@@ -4365,7 +4396,7 @@ and wip_desugar_initializer_ loc dur current_ty init =
           (* TODO: hack *)
           desugar_expression e >>= fun d_e ->
           let is_compound_literal = match d_e with
-            | AnnotatedExpression () _ _ (AilEcompound _ _ _) -> true
+            | AnnotatedExpression () _ _ (AilEcompound _ _ _ _) -> true
             | _ -> false
           end in
           if (dur = Static || dur = Thread) && not is_compound_literal then

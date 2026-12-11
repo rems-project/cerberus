@@ -35,6 +35,7 @@ type illegal_alignas =
   | IllegalAlignas_function
   | IllegalAlignas_parameter
   | IllegalAlignas_register
+  | IllegalAlignas_type_name (* other than the type name of a compound literal *)
 
 type illegal_initialisation =
   | InitialisedIncomplete of ctype
@@ -399,6 +400,10 @@ let std_of_violation = function
       ["§6.7.3#2"]
   | RestrictQualifiedPointedTypeConstraint _ ->
       ["§6.7.3#2"]
+  | IllegalAlignas IllegalAlignas_type_name ->
+      (* NOTE: in C11 a specifier-qualifier-list has no alignment specifier
+         (C11 §6.7.2.1#1, C11 §6.7.7#1), so this was a violation of the syntax there. *)
+      ["C17 §6.7.5#2, sentence 1"]
   | IllegalAlignas _ ->
       ["§6.7.5#2"]
   | AlignasNotIntegerConstant ->

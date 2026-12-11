@@ -18,6 +18,7 @@ type compound_literal_info =
   * Symbol.prefix
   * Symbol.sym
   * bool (* is const *)
+  * maybe Ctype.alignment
   * Ctype.ctype )
 
 type elab_ro_state = <|
@@ -181,9 +182,16 @@ val get_string_literals: elabM (list (Loc.t * Symbol.sym * Ctype.ctype * C.pexpr
 let get_string_literals = fun _ st ->
   (st.string_literals, st)
 
-val register_compound_literal: Loc.t -> Symbol.prefix -> Symbol.sym -> bool -> Ctype.ctype -> elabM unit
-let register_compound_literal loc prefix sym is_const ty = fun _ st ->
-  ((), <| st with compound_literals= (loc, prefix, sym, is_const, ty) :: st.compound_literals |>)
+val register_compound_literal:
+  Loc.t ->
+  Symbol.prefix ->
+  Symbol.sym ->
+  bool ->
+  maybe Ctype.alignment ->
+  Ctype.ctype ->
+  elabM unit
+let register_compound_literal loc prefix sym is_const align_opt ty = fun _ st ->
+  ((), <| st with compound_literals= (loc, prefix, sym, is_const, align_opt, ty) :: st.compound_literals |>)
 
 val resolve_object_type: Symbol.sym -> elabM (Ctype.qualifiers * Ctype.ctype)
 let resolve_object_type sym = fun _ st ->
