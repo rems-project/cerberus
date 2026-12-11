@@ -839,6 +839,174 @@ let translate_bitwise_operator loc translate_expr usual_arithmetic_conversion st
   end
 
 
+(* C11 §6.5.6 Additive operators *)
+(* The addition (or, with a negated integer, the subtraction) of an integer to a pointer:
+   either a pure expression, or one with a memory operation. *)
+type pointer_shift =
+  | Pointer_shift_pure of C.pexpr
+  | Pointer_shift_effectful of C.expr unit
+
+val expr_of_pointer_shift: pointer_shift -> C.expr unit
+let expr_of_pointer_shift = function
+  | Pointer_shift_pure pe ->
+      Caux.mk_pure_e pe
+  | Pointer_shift_effectful e ->
+      e
+end
+
+(* The (specified) pointer resulting from the shift of the pointer [ptr_pe], to an element
+   of type [ref_ty], by the integer [integer_pe] (both are object values). It is used by
+   the elaboration of the binary operators and by the one of the compound assignments. *)
+val translate_pointer_shift: Ctype.ctype -> C.pexpr -> C.pexpr -> E.elabM pointer_shift
+let translate_pointer_shift ref_ty ptr_pe integer_pe =
+  E.read_config >>= fun conf ->
+  E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun res_wrp ->
+  E.return begin
+    if
+      conf.Config.strict_pointer_arith || conf.Config.is_CHERI || conf.Config.is_PNVI
+    then
+      Pointer_shift_effectful begin
+        Caux.mk_wseq_e res_wrp.E.sym_pat
+          (Caux.mk_memop_e Mem_common.PtrArrayShift
+            [ptr_pe; Caux.mk_ail_ctype_pe ref_ty; integer_pe])
+          (Caux.mk_pure_e (Caux.mk_specified_pe res_wrp.E.sym_pe))
+      end
+    else
+      Pointer_shift_pure begin
+        Caux.mk_specified_pe begin
+          Caux.mk_std_pe "§6.5.6#8, sentences 2-3"
+            (Caux.mk_array_shift ptr_pe ref_ty integer_pe)
+        end
+      end
+  end
+
+val translate_add_operator_aux:
+  Loc.t ->
+  (Ctype.ctype -> Ctype.ctype -> C.pexpr -> C.pexpr -> C.pexpr * C.pexpr) ->
+  translation_stdlib ->
+  Ctype.ctype ->
+  Ctype.ctype * C.pexpr ->
+  Ctype.ctype * C.pexpr ->
+  E.elabM C.pexpr
+let translate_add_operator_aux loc usual_arithmetic_conversion stdlib result_ty
+  (ty1, pe1) (ty2, pe2)
+=
+  E.read_config >>= fun conf ->
+  E.read_implementation >>= fun impl ->
+  let oTy1 = force_core_object_type_of_ctype ty1 in
+  let oTy2 = force_core_object_type_of_ctype ty2 in
+  E.wrapped_fresh_symbol (C.BTy_object oTy1)          >>= fun obj1_wrp ->
+  E.wrapped_fresh_symbol (C.BTy_object oTy2)          >>= fun obj2_wrp ->
+  E.wrapped_fresh_symbol (C.BTy_object C.OTy_integer) >>= fun cap_wrp  ->
+  let (promoted1_pe, promoted2_pe) =
+    Caux.mk_std_pair_pe "§6.5.6#4"
+      (usual_arithmetic_conversion ty1 ty2 obj1_wrp.E.sym_pe obj2_wrp.E.sym_pe) in
+  E.return begin
+    Caux.mk_case_pe (Caux.mk_pair_pe pe1 pe2)
+      [ ( Caux.mk_tuple_pat [ Caux.mk_specified_pat obj1_wrp.E.sym_pat
+                            ; Caux.mk_specified_pat obj2_wrp.E.sym_pat ]
+        , (* Both operand are specified *)
+          let core_add =
+            Caux.mk_std_pe "§6.5.6#5" (Caux.mk_op_pe C.OpAdd promoted1_pe promoted2_pe) in
+          Caux.mk_specified_pe (
+if conf.Config.is_CHERI && Ctype.is_ptr_t result_ty then
+            Caux.mk_let_pe cap_wrp.E.sym_pat
+              (Caux.mk_memop_pe (Mem_common.DeriveCap
+                (Mem_common.DCbinary (A.Arithmetic A.Add))
+                (AilTypesAux.is_signed_integer_type impl result_ty))
+                [obj1_wrp.E.sym_pe; obj2_wrp.E.sym_pe])
+              (Caux.mk_memop_pe Mem_common.CapAssignValue
+                [cap_wrp.E.sym_pe; stdlib.mkcall_wrapI result_ty core_add])
+(* else if AilTypesAux.is_signed_integer_type result_ty then
+            stdlib.mkcall_catch_exceptional_condition result_ty core_add
+else if AilTypesAux.is_integer result_ty then
+            stdlib.mkcall_wrapI result_ty core_add
+else
+            core_add) ) *)
+else
+            Caux.mk_std_pe "§6.5.6#5" begin
+              with_wrapI_or_catch_exceptional_condition impl result_ty C.IOpAdd
+                promoted1_pe promoted2_pe (Just core_add)
+            end
+          ) )
+      
+      ; ( Caux.mk_empty_pat (C.BTy_tuple [C.BTy_loaded oTy1; C.BTy_loaded oTy2])
+        , (* If either operand is unspecified, the result is also unspecified is the
+            result type of unsigned. Otherwise it is undef, since the addition
+            may overflow *)
+  if AilTypesAux.is_unsigned_integer_type impl result_ty then
+          Caux.mk_unspecified_pe result_ty
+  else
+          Caux.mk_undef_exceptional_condition loc ) ]
+  end
+
+val translate_add_operator:
+  Loc.t ->
+  (A.expression GenTypes.genTypeCategory -> E.elabM (C.expr unit)) ->
+  (Ctype.ctype -> Ctype.ctype -> C.pexpr -> C.pexpr -> C.pexpr * C.pexpr) ->
+  translation_stdlib ->
+  Ctype.ctype ->
+  A.expression GenTypes.genTypeCategory ->
+  A.expression GenTypes.genTypeCategory ->
+  E.elabM (C.expr unit)
+let translate_add_operator loc translate_expr usual_arithmetic_conversion stdlib
+  result_ty e1 e2
+=
+  E.read_config >>= fun conf ->
+  E.read_implementation >>= fun impl ->
+  let ctype_of = ctype_of conf impl in
+  let ty1 = ctype_of e1 in
+  let ty2 = ctype_of e2 in
+  let oTy1 = force_core_object_type_of_ctype ty1 in
+  let oTy2 = force_core_object_type_of_ctype ty2 in
+  translate_expr e1 >>= fun core_e1 ->
+  translate_expr e2 >>= fun core_e2 ->
+  if AilTypesAux.is_arithmetic ty1 && AilTypesAux.is_arithmetic ty2 then
+    E.wrapped_fresh_symbol (C.BTy_loaded oTy1) >>= fun e1_wrp ->
+    E.wrapped_fresh_symbol (C.BTy_loaded oTy2) >>= fun e2_wrp ->
+    translate_add_operator_aux loc usual_arithmetic_conversion stdlib result_ty
+      (ty1, e1_wrp.E.sym_pe) (ty2, e2_wrp.E.sym_pe) >>= fun add_pe ->
+    E.return begin
+      Caux.add_std "§6.5.6" begin
+        Caux.mk_wseq_e (Caux.mk_tuple_pat [ e1_wrp.E.sym_pat; e2_wrp.E.sym_pat ])
+          (Caux.mk_unseq [core_e1; core_e2])
+          (Caux.mk_pure_e add_pe)
+      end
+    end
+  else (* Here one of the operands is a pointer *)
+    let (ptr_ty, ptr_core_e, integer_core_e) =
+      if AilTypesAux.is_arithmetic ty1 then
+        (ty2, core_e2, core_e1)
+      else
+        (ty1, core_e1, core_e2) in
+    let ref_ty =
+      match AilTypesAux.referenced_type ptr_ty with
+        | (*BISECT-IGNORE*) Nothing ->
+            illTypedAil loc "A.AilEbinary (A.Arithmetic A.Add), one is pointer"
+        | Just ref_ty ->
+            ref_ty
+      end in
+    E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_pointer) >>= fun ptr_wrp         ->
+    E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_integer) >>= fun integer_wrp     ->
+    E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun ptr_obj_wrp     ->
+    E.wrapped_fresh_symbol (C.BTy_object C.OTy_integer) >>= fun integer_obj_wrp ->
+    translate_pointer_shift ref_ty ptr_obj_wrp.E.sym_pe integer_obj_wrp.E.sym_pe
+      >>= fun shift ->
+    E.return begin
+      Caux.add_std "§6.5.6" begin
+        Caux.mk_wseq_e (Caux.mk_tuple_pat [ ptr_wrp.E.sym_pat; integer_wrp.E.sym_pat ]) (Caux.mk_unseq [ptr_core_e; integer_core_e]) begin
+          Caux.mk_case_e (Caux.mk_pair_pe ptr_wrp.E.sym_pe integer_wrp.E.sym_pe)
+            [ ( Caux.mk_tuple_pat [ Caux.mk_specified_pat ptr_obj_wrp.E.sym_pat
+                                  ; Caux.mk_specified_pat integer_obj_wrp.E.sym_pat ]
+              , (* Both operand are specified *)
+                expr_of_pointer_shift shift )
+            ; ( Caux.mk_empty_pat (C.BTy_tuple [C.BTy_loaded C.OTy_pointer; C.BTy_loaded C.OTy_integer])
+              , Caux.mk_pure_e (Caux.mk_undef_pe loc (Undefined.UB_CERB004_unspecified Undefined.UB_unspec_pointer_add)) ) ]
+        end
+      end
+    end
+
+
 val translate_postfix:
   Loc.t -> 
   (A.expression GenTypes.genTypeCategory -> E.elabM (C.expr unit)) ->
@@ -2607,103 +2775,8 @@ else (* pointer <-> pointer cast *)
             result_ty aop e1 e2
       
       | A.AilEbinary e1 (A.Arithmetic A.Add) e2 ->
-if AilTypesAux.is_arithmetic (ctype_of e1) && AilTypesAux.is_arithmetic (ctype_of e2) then
-            let oTy1 = force_core_object_type_of_ctype (ctype_of e1) in
-            let oTy2 = force_core_object_type_of_ctype (ctype_of e2) in
-            E.wrapped_fresh_symbol (C.BTy_loaded oTy1)          >>= fun e1_wrp   ->
-            E.wrapped_fresh_symbol (C.BTy_loaded oTy2)          >>= fun e2_wrp   ->
-            E.wrapped_fresh_symbol (C.BTy_object oTy1)          >>= fun obj1_wrp ->
-            E.wrapped_fresh_symbol (C.BTy_object oTy2)          >>= fun obj2_wrp ->
-            E.wrapped_fresh_symbol (C.BTy_object C.OTy_integer) >>= fun cap_wrp  ->
-            self e1                                             >>= fun core_e1  ->
-            self e2                                             >>= fun core_e2  ->
-            let (promoted1_pe, promoted2_pe) =
-              Caux.mk_std_pair_pe "§6.5.6#4"
-                (usual_arithmetic_conversion_TMP_new (ctype_of e1) (ctype_of e2) obj1_wrp.E.sym_pe obj2_wrp.E.sym_pe) in
-            E.return begin
-              Caux.add_std "§6.5.6" begin
-                Caux.mk_wseq_e (Caux.mk_tuple_pat [ e1_wrp.E.sym_pat; e2_wrp.E.sym_pat ]) (Caux.mk_unseq [core_e1; core_e2]) begin
-                  Caux.mk_pure_e begin
-                    Caux.mk_case_pe (Caux.mk_pair_pe e1_wrp.E.sym_pe e2_wrp.E.sym_pe)
-                      [ ( Caux.mk_tuple_pat [ Caux.mk_specified_pat obj1_wrp.E.sym_pat
-                                            ; Caux.mk_specified_pat obj2_wrp.E.sym_pat ]
-                        , (* Both operand are specified *)
-                          let core_add = Caux.mk_std_pe "§6.5.6#5" (Caux.mk_op_pe C.OpAdd promoted1_pe promoted2_pe) in
-                          Caux.mk_specified_pe (
-  if conf.Config.is_CHERI && Ctype.is_ptr_t result_ty then
-                            Caux.mk_let_pe cap_wrp.E.sym_pat
-                              (Caux.mk_memop_pe (Mem_common.DeriveCap (Mem_common.DCbinary (A.Arithmetic A.Add)) (AilTypesAux.is_signed_integer_type impl result_ty))
-                                [obj1_wrp.E.sym_pe; obj2_wrp.E.sym_pe])
-                              (Caux.mk_memop_pe Mem_common.CapAssignValue
-                                [cap_wrp.E.sym_pe; stdlib.mkcall_wrapI result_ty core_add])
-  (* else if AilTypesAux.is_signed_integer_type result_ty then
-                            stdlib.mkcall_catch_exceptional_condition result_ty core_add
-  else if AilTypesAux.is_integer result_ty then
-                            stdlib.mkcall_wrapI result_ty core_add
-  else
-                            core_add) ) *)
-  else
-                            Caux.mk_std_pe "§6.5.6#5" begin
-                              with_wrapI_or_catch_exceptional_condition impl result_ty C.IOpAdd
-                                promoted1_pe promoted2_pe (Just core_add)
-                            end
-                          ) )
-                      
-                      ; ( Caux.mk_empty_pat (C.BTy_tuple [C.BTy_loaded oTy1; C.BTy_loaded oTy2])
-                        , (* If either operand is unspecified, the result is also unspecified is the
-                            result type of unsigned. Otherwise it is undef, since the addition
-                            may overflow *)
-  if AilTypesAux.is_unsigned_integer_type impl result_ty then
-                          Caux.mk_unspecified_pe (result_ty)
-  else
-                          Caux.mk_undef_exceptional_condition loc) ]
-                  end
-                end
-              end
-            end
-else (* Here one of the operands is a pointer *)
-            E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_pointer) >>= fun ptr_wrp         ->
-            E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun ptr_obj_wrp     ->
-            E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_integer) >>= fun integer_wrp     ->
-            E.wrapped_fresh_symbol (C.BTy_object C.OTy_integer) >>= fun integer_obj_wrp ->
-            E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun res_wrp         ->
-            self e1                                             >>= fun core_e1         ->
-            self e2                                             >>= fun core_e2         ->
-            let (ptr_ty, ptr_core_e, integer_core_e) =
-  if AilTypesAux.is_arithmetic (ctype_of e1) then
-              (ctype_of e2, core_e2, core_e1)
-  else
-              (ctype_of e1, core_e1, core_e2) in
-            let ref_ty =
-              match AilTypesAux.referenced_type ptr_ty with
-                | (*BISECT-IGNORE*) Nothing ->
-                    illTypedAil loc "A.AilEbinary (A.Arithmetic A.Add), one is pointer"
-                | Just ref_ty ->
-                    ref_ty
-              end in
-            E.return begin
-              Caux.add_std "§6.5.6" begin
-                Caux.mk_wseq_e (Caux.mk_tuple_pat [ ptr_wrp.E.sym_pat; integer_wrp.E.sym_pat ]) (Caux.mk_unseq [ptr_core_e; integer_core_e]) begin
-                  Caux.mk_case_e (Caux.mk_pair_pe ptr_wrp.E.sym_pe integer_wrp.E.sym_pe)
-                    [ ( Caux.mk_tuple_pat [ Caux.mk_specified_pat ptr_obj_wrp.E.sym_pat
-                                          ; Caux.mk_specified_pat integer_obj_wrp.E.sym_pat ]
-                      , (* Both operand are specified *)
-begin if conf.Config.strict_pointer_arith || conf.Config.is_CHERI || conf.Config.is_PNVI then
-                        Caux.mk_wseq_e res_wrp.E.sym_pat
-                          (Caux.mk_memop_e Mem_common.PtrArrayShift [ptr_obj_wrp.E.sym_pe; Caux.mk_ail_ctype_pe ref_ty; integer_obj_wrp.E.sym_pe])
-                          (Caux.mk_pure_e (Caux.mk_specified_pe res_wrp.E.sym_pe))
-else
-                        Caux.mk_pure_e begin
-                          Caux.mk_specified_pe begin
-                            Caux.mk_std_pe "§6.5.6#8, sentences 2-3" (Caux.mk_array_shift ptr_obj_wrp.E.sym_pe ref_ty integer_obj_wrp.E.sym_pe)
-                          end
-                        end
-end                   )
-                    ; ( Caux.mk_empty_pat (C.BTy_tuple [C.BTy_loaded C.OTy_pointer; C.BTy_loaded C.OTy_integer])
-                      , Caux.mk_pure_e (Caux.mk_undef_pe loc (Undefined.UB_CERB004_unspecified Undefined.UB_unspec_pointer_add)) ) ]
-                end
-              end
-            end
+          translate_add_operator loc self usual_arithmetic_conversion_TMP_new stdlib
+            result_ty e1 e2
       
       | A.AilEbinary e1 (A.Arithmetic A.Sub) e2 ->
           self e1 >>= fun core_e1 ->
