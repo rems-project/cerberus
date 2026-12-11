@@ -427,24 +427,24 @@ let translate_mul_operator loc translate_expr usual_arithmetic_conversion stdlib
   end
 
 
-val translate_div_mod_operator:
+val translate_div_mod_operator_aux:
   Loc.t ->
-  (A.expression GenTypes.genTypeCategory -> E.elabM (C.expr unit)) ->
   (Ctype.ctype -> Ctype.ctype -> C.pexpr -> C.pexpr -> C.pexpr * C.pexpr) ->
   translation_stdlib ->
   Ctype.ctype ->
   A.arithmeticOperator -> (* MUST BE A.Div or A.Mod *)
-  A.expression GenTypes.genTypeCategory ->
-  A.expression GenTypes.genTypeCategory ->
-  E.elabM (C.expr unit)
-let translate_div_mod_operator loc translate_expr usual_arithmetic_conversion stdlib result_ty aop e1 e2 =
+  Ctype.ctype * C.pexpr ->
+  Ctype.ctype * C.pexpr ->
+  E.elabM C.pexpr
+let translate_div_mod_operator_aux loc usual_arithmetic_conversion stdlib result_ty aop
+  (ty1, pe1) (ty2, pe2)
+=
   E.read_config >>= fun conf ->
   E.read_implementation >>= fun impl ->
-  let ctype_of = ctype_of conf impl in
   (* STD "§6.5.5" *)
-  let oTy1    = force_core_object_type_of_ctype (ctype_of e1) in
-  let oTy2    = force_core_object_type_of_ctype (ctype_of e2) in
-  let oTy_res = force_core_object_type_of_ctype result_ty     in
+  let oTy1    = force_core_object_type_of_ctype ty1 in
+  let oTy2    = force_core_object_type_of_ctype ty2 in
+  let oTy_res = force_core_object_type_of_ctype result_ty in
   let zero_pe = match oTy_res with
     | C.OTy_integer ->
         Caux.mk_integer_pe 0
@@ -453,16 +453,12 @@ let translate_div_mod_operator loc translate_expr usual_arithmetic_conversion st
     | (*BISECT-IGNORE*) _ ->
       illTypedAil loc "AilEbinary Div, Mod"
   end in
-  translate_expr e1                             >>= fun core_e1   ->
-  translate_expr e2                             >>= fun core_e2   ->
-  E.wrapped_fresh_symbol (C.BTy_loaded oTy1)    >>= fun e1_wrp    ->
-  E.wrapped_fresh_symbol (C.BTy_loaded oTy2)    >>= fun e2_wrp    ->
   E.wrapped_fresh_symbol (C.BTy_object oTy1)    >>= fun obj1_wrp  ->
   E.wrapped_fresh_symbol (C.BTy_object oTy2)    >>= fun obj2_wrp  ->
   E.wrapped_fresh_symbol (C.BTy_object oTy_res) >>= fun conv1_wrp ->
   E.wrapped_fresh_symbol (C.BTy_object oTy_res) >>= fun conv2_wrp ->
   let (promoted1_pe, promoted2_pe) = Caux.mk_std_pair_pe "§6.5.5#3"
-    (usual_arithmetic_conversion (ctype_of e1) (ctype_of e2) obj1_wrp.E.sym_pe obj2_wrp.E.sym_pe) in
+    (usual_arithmetic_conversion ty1 ty2 obj1_wrp.E.sym_pe obj2_wrp.E.sym_pe) in
   let (ub, bop, iop) = match aop with
     | A.Div ->
         ( Undefined.UB045a_division_by_zero
@@ -479,56 +475,84 @@ let translate_div_mod_operator loc translate_expr usual_arithmetic_conversion st
      operand of `is_representable()` when the operator is Mod *)
   let div_mod_pe = Caux.mk_op_pe bop conv1_wrp.E.sym_pe conv2_wrp.E.sym_pe in
   E.return begin
-    Caux.add_std "§6.5.5" (
-      Caux.mk_wseq_e (Caux.mk_tuple_pat [ e1_wrp.E.sym_pat; e2_wrp.E.sym_pat ]) (Caux.mk_unseq [core_e1; core_e2]) (
-        Caux.mk_pure_e (
-          Caux.mk_case_pe (Caux.mk_pair_pe e1_wrp.E.sym_pe e2_wrp.E.sym_pe)
-            [ ( Caux.mk_tuple_pat [ Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
-                                  ; Caux.mk_specified_pat obj2_wrp.E.sym_pat ]
-              , Caux.mk_let_pe conv2_wrp.E.sym_pat promoted2_pe (
-                  Caux.mk_if_pe (Caux.mk_op_pe C.OpEq conv2_wrp.E.sym_pe zero_pe)
-                    (Caux.mk_std_undef_pe loc "§6.5.5#5, sentence 2" ub)
+    Caux.mk_case_pe (Caux.mk_pair_pe pe1 pe2)
+      [ ( Caux.mk_tuple_pat [ Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
+                            ; Caux.mk_specified_pat obj2_wrp.E.sym_pat ]
+        , Caux.mk_let_pe conv2_wrp.E.sym_pat promoted2_pe (
+            Caux.mk_if_pe (Caux.mk_op_pe C.OpEq conv2_wrp.E.sym_pe zero_pe)
+              (Caux.mk_std_undef_pe loc "§6.5.5#5, sentence 2" ub)
 begin if AilTypesAux.is_signed_integer_type impl result_ty then
-                    Caux.mk_undef_exceptional_condition loc
+              Caux.mk_undef_exceptional_condition loc
 else
-                    Caux.mk_unspecified_pe result_ty
+              Caux.mk_unspecified_pe result_ty
 end
-                ) )
+          ) )
 
-            ; ( Caux.mk_tuple_pat [ Caux.mk_empty_pat (C.BTy_loaded oTy1)
-                                  ; Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype) ]
-              , Caux.mk_std_undef_pe loc "§6.5.5#5, sentence 2" ub )
+      ; ( Caux.mk_tuple_pat [ Caux.mk_empty_pat (C.BTy_loaded oTy1)
+                            ; Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype) ]
+        , Caux.mk_std_undef_pe loc "§6.5.5#5, sentence 2" ub )
 
-            ; ( Caux.mk_tuple_pat [ Caux.mk_specified_pat obj1_wrp.E.sym_pat
-                                  ; Caux.mk_specified_pat obj2_wrp.E.sym_pat ]
-              , Caux.mk_let_pe conv1_wrp.E.sym_pat promoted1_pe (
-                  Caux.mk_let_pe conv2_wrp.E.sym_pat promoted2_pe (
-                    Caux.mk_if_pe (Caux.mk_op_pe C.OpEq conv2_wrp.E.sym_pe zero_pe)
-                      (Caux.mk_std_undef_pe loc "§6.5.5#5, sentence 2" ub)
-                      (* if a/b is representable *)
-                      ( Caux.mk_if_pe (stdlib.mkcall_is_representable
-                          (Caux.mk_op_pe C.OpDiv conv1_wrp.E.sym_pe conv2_wrp.E.sym_pe) result_ty)
-                          begin
-                            Caux.mk_specified_pe (Caux.mk_std_pe "§6.5.5#5, sentence 1" begin
+      ; ( Caux.mk_tuple_pat [ Caux.mk_specified_pat obj1_wrp.E.sym_pat
+                            ; Caux.mk_specified_pat obj2_wrp.E.sym_pat ]
+        , Caux.mk_let_pe conv1_wrp.E.sym_pat promoted1_pe (
+            Caux.mk_let_pe conv2_wrp.E.sym_pat promoted2_pe (
+              Caux.mk_if_pe (Caux.mk_op_pe C.OpEq conv2_wrp.E.sym_pe zero_pe)
+                (Caux.mk_std_undef_pe loc "§6.5.5#5, sentence 2" ub)
+                (* if a/b is representable *)
+                ( Caux.mk_if_pe (stdlib.mkcall_is_representable
+                    (Caux.mk_op_pe C.OpDiv conv1_wrp.E.sym_pe conv2_wrp.E.sym_pe) result_ty)
+                    begin
+                      Caux.mk_specified_pe (Caux.mk_std_pe "§6.5.5#5, sentence 1" begin
   if conf.Config.is_CN then
-                              match Cty.match_integer_ctype impl result_ty with
-                                | Cty.MatchedItySigned ity ->
-                                    Caux.mk_wrapI_pe ity iop conv1_wrp.E.sym_pe conv2_wrp.E.sym_pe
-                                | Cty.MatchedItyUnsigned ity ->
-                                    Caux.mk_wrapI_pe ity iop conv1_wrp.E.sym_pe conv2_wrp.E.sym_pe
-                                | Cty.NotMatchedIty ->
-                                    div_mod_pe
-                              end
+                        match Cty.match_integer_ctype impl result_ty with
+                          | Cty.MatchedItySigned ity ->
+                              Caux.mk_wrapI_pe ity iop conv1_wrp.E.sym_pe conv2_wrp.E.sym_pe
+                          | Cty.MatchedItyUnsigned ity ->
+                              Caux.mk_wrapI_pe ity iop conv1_wrp.E.sym_pe conv2_wrp.E.sym_pe
+                          | Cty.NotMatchedIty ->
+                              div_mod_pe
+                        end
   else
-                                div_mod_pe
-                            end)
-                          end
-                          (Caux.mk_undef_pe loc Undefined.UB045c_quotient_not_representable) )
-                  ) ) ) ]
-          )
-        )
-      )
+                          div_mod_pe
+                      end)
+                    end
+                    (Caux.mk_undef_pe loc Undefined.UB045c_quotient_not_representable) )
+            ) ) ) ]
+  end
+
+val translate_div_mod_operator:
+  Loc.t ->
+  (A.expression GenTypes.genTypeCategory -> E.elabM (C.expr unit)) ->
+  (Ctype.ctype -> Ctype.ctype -> C.pexpr -> C.pexpr -> C.pexpr * C.pexpr) ->
+  translation_stdlib ->
+  Ctype.ctype ->
+  A.arithmeticOperator -> (* MUST BE A.Div or A.Mod *)
+  A.expression GenTypes.genTypeCategory ->
+  A.expression GenTypes.genTypeCategory ->
+  E.elabM (C.expr unit)
+let translate_div_mod_operator loc translate_expr usual_arithmetic_conversion stdlib
+  result_ty aop e1 e2
+=
+  E.read_config >>= fun conf ->
+  E.read_implementation >>= fun impl ->
+  let ctype_of = ctype_of conf impl in
+  let ty1 = ctype_of e1 in
+  let ty2 = ctype_of e2 in
+  let oTy1 = force_core_object_type_of_ctype ty1 in
+  let oTy2 = force_core_object_type_of_ctype ty2 in
+  translate_expr e1 >>= fun core_e1 ->
+  translate_expr e2 >>= fun core_e2 ->
+  E.wrapped_fresh_symbol (C.BTy_loaded oTy1) >>= fun e1_wrp ->
+  E.wrapped_fresh_symbol (C.BTy_loaded oTy2) >>= fun e2_wrp ->
+  translate_div_mod_operator_aux loc usual_arithmetic_conversion stdlib result_ty aop
+    (ty1, e1_wrp.E.sym_pe) (ty2, e2_wrp.E.sym_pe) >>= fun div_mod_pe ->
+  E.return begin
+    Caux.add_std "§6.5.5" begin
+      Caux.mk_wseq_e (Caux.mk_tuple_pat [ e1_wrp.E.sym_pat; e2_wrp.E.sym_pat ])
+        (Caux.mk_unseq [core_e1; core_e2])
+        (Caux.mk_pure_e div_mod_pe)
     end
+  end
 
 
 (* STD §6.5.8 Relational operators *)
