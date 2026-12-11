@@ -4603,57 +4603,77 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
                     (mk_store (Caux.mk_unspecified_pe ty) Cmm.NA)
                 end
             | Just e ->
+                (* C11 §6.7.9#11: conversions of a simple assignment
+                   NOTE: for an object of atomic type, the Ail typing wraps the
+                   initializer in an AilEatomic of atomic type. *)
+                let conv_ty = Ctype.unatomic ty in
+                let e_ty = Ctype.unatomic (ctype_of e) in
                 let oTy = force_core_object_type_of_ctype (ctype_of e) in
                 E.wrapped_fresh_symbol (C.BTy_loaded oTy) >>= fun e_wrp ->
-                  match (* Ctype.unatomic_ *) Ctype.proj_ctype_ ty with
+                  match Ctype.proj_ctype_ conv_ty with
                   | Ctype.Pointer _ ref_ty ->
                       if Aaux.is_null_pointer_constant e then
                         E.return (
-                          mk_store (Caux.mk_specified_pe (Caux.mk_nullptr_pe ref_ty)) Cmm.NA
+                          mk_store (Caux.mk_specified_pe (Caux.mk_nullptr_pe ref_ty))
+                            Cmm.NA
                         )
                         else
                           translate_expression true e >>= fun core_e ->
                           E.return (
-                            Caux.mk_sseq_e e_wrp.E.sym_pat core_e (mk_store e_wrp.E.sym_pe Cmm.NA)
+                            Caux.mk_sseq_e e_wrp.E.sym_pat core_e
+                              (mk_store e_wrp.E.sym_pe Cmm.NA)
                           )
                   | _ ->
                       translate_expression true e >>= fun core_e ->
-                      if AilTypesAux.is_pointer (ctype_of e) then
+                      if AilTypesAux.is_pointer e_ty then
                         (* we are dealing with the case {_Bool} = {pointer} *)
-                        E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_integer) >>= fun conv_wrp ->
+                        E.wrapped_fresh_symbol (C.BTy_loaded C.OTy_integer)
+                          >>= fun conv_wrp ->
                         E.return begin
                           Caux.mk_sseq_e e_wrp.E.sym_pat core_e begin
-                            Caux.mk_sseq_e conv_wrp.E.sym_pat (stdlib.mkproc_loaded_pointer_to_Bool e_wrp.E.sym_pe)
+                            Caux.mk_sseq_e conv_wrp.E.sym_pat
+                              (stdlib.mkproc_loaded_pointer_to_Bool e_wrp.E.sym_pe)
                               (mk_store conv_wrp.E.sym_pe Cmm.NA)
                           end
                         end
                       else
                         (* we are not dealing with a pointer on either sides *)
-                      if conf.Config.is_CHERI && Ctype.is_ptr_t ty && not (Ctype.is_ptr_t (ctype_of e)) then
+                      if
+                        conf.Config.is_CHERI &&
+                        Ctype.is_ptr_t conv_ty &&
+                        not (Ctype.is_ptr_t e_ty)
+                      then
                         E.wrapped_fresh_symbol (C.BTy_object oTy) >>= fun obj_wrp ->
                         E.return begin
                           Caux.mk_sseq_e e_wrp.E.sym_pat core_e begin
                             Caux.mk_case_e e_wrp.E.sym_pe
                               [ ( Caux.mk_specified_pat obj_wrp.E.sym_pat
                                 , mk_store begin
-                                    let is_signed = AilTypesAux.is_signed_integer_type impl ty in
+                                    let is_signed =
+                                      AilTypesAux.is_signed_integer_type impl conv_ty in
                                     Caux.mk_specified_pe begin
                                       Caux.mk_memop_pe Mem_common.CapAssignValue
-                                        [Caux.mk_nullcap_pe is_signed; conv_arith stdlib (ctype_of e) ty obj_wrp.E.sym_pe]
+                                        [ Caux.mk_nullcap_pe is_signed
+                                        ; conv_arith stdlib e_ty conv_ty obj_wrp.E.sym_pe ]
                                     end
                                   end Cmm.NA )
                               ; ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
                                 , Caux.mk_pure_e (Caux.mk_undef_pe loc (Undefined.DUMMY "AilSdeclaration")) ) ]
                           end
                         end
-                      else if conf.Config.is_CHERI && not (Ctype.is_ptr_t ty) && Ctype.is_ptr_t (ctype_of e) then
+                      else if
+                        conf.Config.is_CHERI &&
+                        not (Ctype.is_ptr_t conv_ty) &&
+                        Ctype.is_ptr_t e_ty
+                      then
                         E.wrapped_fresh_symbol (C.BTy_object oTy) >>= fun obj_wrp ->
                         E.return begin
                           Caux.mk_sseq_e e_wrp.E.sym_pat core_e begin
                             Caux.mk_case_e e_wrp.E.sym_pe
                               [ ( Caux.mk_specified_pat obj_wrp.E.sym_pat
                                 , mk_store begin
-                                    Caux.mk_specified_pe (conv_arith stdlib (ctype_of e) ty (Caux.mk_memop_pe Mem_common.Ptr_tIntValue [obj_wrp.E.sym_pe]))
+                                    Caux.mk_specified_pe (conv_arith stdlib e_ty conv_ty
+                                      (Caux.mk_memop_pe Mem_common.Ptr_tIntValue [obj_wrp.E.sym_pe]))
                                   end Cmm.NA )
                               ; ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
                                 , Caux.mk_pure_e (Caux.mk_undef_pe loc (Undefined.DUMMY "[u]intptr_t to integer/floating AilSdeclaration")) ) ]
@@ -4663,7 +4683,10 @@ let rec translate_stmt stdlib tagDefs f env stmt : E.elabM (C.expr unit) =
                         E.return begin
                           Caux.mk_sseq_e e_wrp.E.sym_pat core_e
                             (mk_store
-                              (if AilTypesAux.is_arithmetic ty then conv_loaded_arith stdlib (ctype_of e) ty e_wrp.E.sym_pe else e_wrp.E.sym_pe) Cmm.NA)
+                              (if AilTypesAux.is_arithmetic conv_ty then
+                                conv_loaded_arith stdlib e_ty conv_ty e_wrp.E.sym_pe
+                              else
+                                e_wrp.E.sym_pe) Cmm.NA)
                         end
                 end
           end
@@ -4760,11 +4783,14 @@ let translate_program stdlib (startup_sym_opt, sigm) =
                 E.return ( (sym, C.GlobalDecl (C.BTy_object C.OTy_pointer, ty)) :: gacc, facc, finfoacc )
             
             | Just expr ->
+                (* C11 §6.7.9#11: the value is converted to the non-atomic version of the
+                   type of the object (see the elaboration of AilSdeclaration) *)
+                let conv_ty = Ctype.unatomic ty in
                 begin
-                  if AilTypesAux.is_pointer ty && Aaux.is_null_pointer_constant expr then
+                  if AilTypesAux.is_pointer conv_ty && Aaux.is_null_pointer_constant expr then
                     E.return (
                       C.BTy_loaded C.OTy_pointer,
-                      Caux.mk_pure_e (Caux.mk_specified_pe (Caux.mk_nullptr_pe ty))
+                      Caux.mk_pure_e (Caux.mk_specified_pe (Caux.mk_nullptr_pe conv_ty))
                     )
                   else
                     (* NOTE: we use `with_block_objects`, for the compound_literal tracking *)
@@ -4784,8 +4810,9 @@ let translate_program stdlib (startup_sym_opt, sigm) =
                 end >>= fun (e_bTy, core_e) ->
                 let e_sym = Symbol.fresh () in
                 let core_init_e =
-                  if AilTypesAux.is_integer ty || AilTypesAux.is_floating ty then
-                    conv_loaded_arith stdlib (ctype_of expr) ty (Caux.mk_sym_pe e_sym)
+                  if AilTypesAux.is_integer conv_ty || AilTypesAux.is_floating conv_ty then
+                    conv_loaded_arith stdlib (Ctype.unatomic (ctype_of expr)) conv_ty
+                      (Caux.mk_sym_pe e_sym)
                   else
                     Caux.mk_sym_pe e_sym in
                 let mk_store =

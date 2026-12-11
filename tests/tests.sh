@@ -332,6 +332,7 @@ citests=(
   0472-gnu_attributes.c
   0474-conditional_pointer_qualifiers.c
   0475-conditional_pointer_discards_const.error.c
+  0476-atomic_initializer_conversion.c
 )
 
 # Cerberus flags for particular tests (e.g. the profile, for the tests of GNU
