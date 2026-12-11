@@ -331,6 +331,48 @@ let translate_function_designator translate_expr stdlib (A.AnnotatedExpression _
 *)
 
 
+(* [CHERI] The conversion of the loaded value [pe], of an integer type other than
+   (u)intptr_t, to the type [ptr_t_ty] (intptr_t or uintptr_t), as a pure expression.
+   [obj_wrp] is a fresh symbol for the object value. *)
+val mk_cheri_integer_to_ptr_t_pe:
+  Loc.t ->
+  Implementation.implementation ->
+  translation_stdlib ->
+  Ctype.ctype ->
+  E.wrapped_symbol ->
+  C.pexpr ->
+  C.pexpr
+let mk_cheri_integer_to_ptr_t_pe loc impl stdlib ptr_t_ty obj_wrp pe =
+  Caux.mk_case_pe pe
+    [ ( Caux.mk_specified_pat obj_wrp.E.sym_pat
+      , Caux.mk_specified_pe begin
+          let is_signed = AilTypesAux.is_signed_integer_type impl ptr_t_ty in
+          Caux.mk_memop_pe Mem_common.CapAssignValue
+            [Caux.mk_nullcap_pe is_signed
+            ; stdlib.mkcall_conv_int ptr_t_ty obj_wrp.E.sym_pe ]
+        end )
+    ; ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
+      , Caux.mk_undef_pe loc (Undefined.DUMMY "integer to (u)intptr_t cast") ) ]
+
+(* [CHERI] The conversion of the loaded value [pe], of type intptr_t or uintptr_t, to the
+   integer type [ity_ty], as a pure expression. [obj_wrp] is a fresh symbol for the
+   object value. *)
+val mk_cheri_ptr_t_to_integer_pe:
+  Loc.t ->
+  translation_stdlib ->
+  Ctype.ctype ->
+  E.wrapped_symbol ->
+  C.pexpr ->
+  C.pexpr
+let mk_cheri_ptr_t_to_integer_pe loc stdlib ity_ty obj_wrp pe =
+  Caux.mk_case_pe pe
+    [ ( Caux.mk_specified_pat obj_wrp.E.sym_pat
+      , Caux.mk_specified_pe (stdlib.mkcall_conv_int ity_ty
+          (Caux.mk_memop_pe Mem_common.Ptr_tIntValue [obj_wrp.E.sym_pe])) )
+    ; ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
+      , Caux.mk_undef_pe loc (Undefined.DUMMY "(u)intptr_t to integer cast") ) ]
+
+
 (* STD §6.5.5 Multiplicative operators *)
 val translate_mul_operator_aux:
   Loc.t ->
@@ -1465,6 +1507,29 @@ let translate_shr_operator loc translate_expr integer_promotion_and_type stdlib 
   end
 
 
+(* A sequential read-modify-write of the object of type [ty] pointed to by [x]: the value
+   read is bound to [sym] in the (pure) update [upd], whose value is stored. The value of
+   the expression is the one read. *)
+val mk_seq_rmw_no_forward:
+  Config.config ->
+  Loc.t ->
+  C.pexpr ->
+  C.core_object_type ->
+  C.pexpr ->
+  Symbol.sym ->
+  C.pexpr ->
+  C.expr unit
+let mk_seq_rmw_no_forward conf loc ty oTy x sym upd =
+  if conf.Config.no_seq_rmw then
+    (* TODO: compatibility mode for Cn, until SeqRMW is supported *)
+    Caux.mk_wseq_e (Caux.mk_sym_pat sym (*TODO*)(C.BTy_loaded oTy))
+      (Caux.pload loc ty x Cmm.NA)
+      (Caux.mk_wseq_e (Caux.mk_empty_pat C.BTy_unit)
+        (Caux.pstore loc ty x upd Cmm.NA)
+        (Caux.mk_pure_e (Caux.mk_sym_pe sym)))
+  else
+    Caux.seq_rmw loc false(* return the value of the load *) ty oTy x sym upd
+
 val translate_postfix:
   Loc.t -> 
   (A.expression GenTypes.genTypeCategory -> E.elabM (C.expr unit)) ->
@@ -1499,24 +1564,11 @@ let translate_postfix loc translate_expr stdlib result_ty op e =
   E.wrapped_fresh_symbol (C.BTy_loaded oTy)           >>= fun load_wrp   ->
   E.wrapped_fresh_symbol (C.BTy_object oTy)           >>= fun obj_wrp    ->
   translate_expr e                                    >>= fun core_e     ->
-  let seq_rmw loc with_forward ty oTy x sym upd =
-    if conf.Config.no_seq_rmw then
-      (* TODO: compatibility mode for Cn, until SeqRMW is supported *)
-      if with_forward then
-        Utils.error "TODO: Core_aux.seq_rmw (comptability mode) with_forward"
-      else
-        Caux.mk_wseq_e (Caux.mk_sym_pat sym (*TODO*)(C.BTy_loaded oTy))
-          (Caux.pload loc ty x Cmm.NA)
-          (Caux.mk_wseq_e (Caux.mk_empty_pat C.BTy_unit)
-            (Caux.pstore loc ty x upd Cmm.NA)
-            (Caux.mk_pure_e (Caux.mk_sym_pe sym)))
-    else
-      Caux.seq_rmw loc with_forward ty oTy x sym upd in
   let mk_common () =
     E.return begin
       Caux.add_stds ["§6.5.2.4"; std_sentence_n 1; std_sentence_n 3] begin
         Caux.mk_wseq_e lvalue_wrp.E.sym_pat core_e begin
-          seq_rmw loc false(* return the value of the load *)
+          mk_seq_rmw_no_forward conf loc
             core_ty_e oTy lvalue_wrp.E.sym_pe load_wrp.E.sym_sym begin
             Caux.mk_case_pe load_wrp.E.sym_pe
               [ ( Caux.mk_specified_pat obj_wrp.E.sym_pat
@@ -2926,24 +2978,13 @@ else if AilTypesAux.is_arithmetic cast_ty && AilTypesAux.is_arithmetic e_ty then
       if conf.Config.is_CHERI && not (Ctype.is_ptr_t (ctype_of e)) && Ctype.is_ptr_t cast_ty then
               Caux.mk_wseq_e e_wrp.E.sym_pat core_e begin
                 Caux.mk_pure_e begin
-                  Caux.mk_case_pe e_wrp.E.sym_pe
-                    [ ( Caux.mk_specified_pat obj_wrp.E.sym_pat
-                      , Caux.mk_specified_pe begin
-                          let is_signed = AilTypesAux.is_signed_integer_type impl cast_ty in
-                          Caux.mk_memop_pe Mem_common.CapAssignValue [Caux.mk_nullcap_pe is_signed; stdlib.mkcall_conv_int cast_ty obj_wrp.E.sym_pe]
-                        end )
-                    ; ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
-                      , Caux.mk_undef_pe loc (Undefined.DUMMY "integer to [u]intptr_t cast") ) ]
+                  mk_cheri_integer_to_ptr_t_pe loc impl stdlib cast_ty obj_wrp e_wrp.E.sym_pe
                 end
               end
       else if conf.Config.is_CHERI && Ctype.is_ptr_t (ctype_of e) && not (Ctype.is_ptr_t cast_ty) then
               Caux.mk_wseq_e e_wrp.E.sym_pat core_e begin
                 Caux.mk_pure_e begin
-                  Caux.mk_case_pe e_wrp.E.sym_pe
-                    [ ( Caux.mk_specified_pat obj_wrp.E.sym_pat
-                      , Caux.mk_specified_pe (stdlib.mkcall_conv_int cast_ty (Caux.mk_memop_pe Mem_common.Ptr_tIntValue [obj_wrp.E.sym_pe])) )
-                    ; ( Caux.mk_unspecified_pat (Caux.mk_empty_pat C.BTy_ctype)
-                      , Caux.mk_undef_pe loc (Undefined.DUMMY "[u]intptr_t to integer cast") ) ]
+                  mk_cheri_ptr_t_to_integer_pe loc stdlib cast_ty obj_wrp e_wrp.E.sym_pe
                 end
               end
       else
@@ -3243,34 +3284,231 @@ end
           end
       
       | A.AilEcompoundAssign e1 aop e2 ->
-          (* TODO: this elaboration is wrong because it duplicates any side-effect in E1 *)
-          (* TODO: and this is duplicating facts about the typing of Ail arithmetic binary operators *)
-          let (e1_rvalue, arith_gty) = match (e1, e2) with
-            | (A.AnnotatedExpression (GenTypes.GenLValueType _ ty _) std_annots loc _, A.AnnotatedExpression (GenTypes.GenRValueType gty2) _ _ _) ->
-                let gty1 = GenTypes.inject_type (Ctype.unatomic ty) in
-                let gtc1 = GenTypes.GenRValueType gty1 in
-                ( A.AnnotatedExpression gtc1 std_annots loc (A.AilErvalue e1)
-                , match aop with
-                    | A.Add ->
-                        if GenTypesAux.is_pointer gty1 then
-                          gty1
-                        else
-                          GenTypesAux.usual_arithmetic gty1 gty2
-                    | A.Sub ->
-                        if GenTypesAux.is_pointer gty1 then
-                          gty1
-                        else
-                          GenTypesAux.usual_arithmetic gty1 gty2
-                    | _ ->
-                        GenTypesAux.usual_arithmetic gty1 gty2
-                  end )
-            | _ ->
-                illTypedAil loc "AilEcompoundAssign"
+          (* C11 §6.5.16.2#3: E1 op= E2 is E1 = E1 op (E2), except that the lvalue E1 is
+             evaluated only once, and that the operation is a single evaluation with
+             respect to an indeterminately-sequenced function call: the value of E1 is
+             read, the value of E1 op (E2) is computed and converted, and the result is
+             stored, by a single sequential read-modify-write. *)
+          (* TODO: use an atomic RMW (memory_order_seq_cst) if the type of E1 is atomic
+             (C11 §6.5.16.2#3, sentence 2) *)
+          let lvalue_ty = AilTypesAux.rvalue_coercion (snd (from_lvalue_type e1)) in
+          warn_atomic_elaboration (AilTypesAux.is_atomic lvalue_ty) >>= fun () ->
+          let core_lvalue_ty_pe = Caux.mk_ail_ctype_pe lvalue_ty in
+          (* the type of the value of E1 (C11 §6.3.2.1#2) *)
+          let ty1 = Ctype.unatomic lvalue_ty in
+          let ty2 = ctype_of e2 in
+          let oTy1 = force_core_object_type_of_ctype ty1 in
+          let oTy2 = force_core_object_type_of_ctype ty2 in
+          self e1                                             >>= fun core_e1    ->
+          self e2                                             >>= fun core_e2    ->
+          E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun lvalue_wrp ->
+          E.wrapped_fresh_symbol (C.BTy_loaded oTy2)          >>= fun e2_wrp     ->
+          (* the value of E1 *)
+          E.wrapped_fresh_symbol (C.BTy_loaded oTy1)          >>= fun load_wrp   ->
+          (* the value stored, which is the value of the expression (C11 §6.5.16#3) *)
+          E.wrapped_fresh_symbol (C.BTy_loaded oTy1)          >>= fun upd_wrp    ->
+          let mk_operands_e core_e =
+            Caux.add_std "§6.5.16.2#3" begin
+              Caux.mk_wseq_e
+                (Caux.mk_tuple_pat [ lvalue_wrp.E.sym_pat; e2_wrp.E.sym_pat ])
+                (Caux.add_std "§6.5.16#3, sentence 5"
+                  (Caux.mk_unseq_e [core_e1; core_e2]))
+                core_e
+            end in
+          (* the store of the new value (a negative action, as for a simple assignment),
+             followed by the value of the expression *)
+          let store_e =
+            Caux.mk_wseq_e (Caux.mk_empty_pat C.BTy_unit)
+              (C.Expr [Annot.Astd "§6.5.16.1#2, store"] (
+                C.Eaction (C.Paction C.Neg (C.Action loc Utils.default
+                  (C.Store false(* not locking *) core_lvalue_ty_pe
+                    lvalue_wrp.E.sym_pe upd_wrp.E.sym_pe Cmm.NA)))
+              ))
+              (Caux.mk_pure_e upd_wrp.E.sym_pe) in
+          (* [mk_compound_e upd_pe_opt upd_e]: [upd_e] computes the new value from the
+             value of E1 ([load_wrp]) and the value of E2 ([e2_wrp]); [upd_pe_opt] is the
+             same computation as a pure expression, when there is one. *)
+          let mk_compound_e upd_pe_opt upd_e =
+            if conf.Config.no_seq_rmw then
+              (* Compatibility mode (CN, BMC), without SeqRMW: as in E1 = E1 op (E2), the
+                 value of E1 is read unsequenced with the evaluation of E2 (so that a
+                 race between them is detected), then the new value is computed and
+                 stored. TODO/NOTE: this is not a single evaluation with respect to an
+                 indeterminately-sequenced function call. *)
+              E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun lvalue0_wrp ->
+              E.wrapped_fresh_symbol (C.BTy_loaded oTy1)          >>= fun load0_wrp   ->
+              E.return begin
+                Caux.add_std "§6.5.16.2#3" begin
+                  Caux.mk_wseq_e
+                    (Caux.mk_tuple_pat
+                      [ Caux.mk_tuple_pat [ lvalue_wrp.E.sym_pat; load_wrp.E.sym_pat ]
+                      ; e2_wrp.E.sym_pat ])
+                    (Caux.add_std "§6.5.16#3, sentence 5" begin
+                      Caux.mk_unseq_e
+                        [ Caux.mk_wseq_e lvalue0_wrp.E.sym_pat core_e1
+                            (Caux.mk_wseq_e load0_wrp.E.sym_pat
+                              (Caux.pload loc core_lvalue_ty_pe lvalue0_wrp.E.sym_pe
+                                Cmm.NA)
+                              (Caux.mk_pure_e
+                                (Caux.mk_pair_pe lvalue0_wrp.E.sym_pe
+                                  load0_wrp.E.sym_pe)))
+                        ; core_e2 ]
+                    end)
+                    (Caux.mk_wseq_e upd_wrp.E.sym_pat upd_e store_e)
+                end
+              end
+            else
+              E.return begin
+                mk_operands_e begin
+                  match upd_pe_opt with
+                    | Just upd_pe ->
+                        Caux.seq_rmw loc true(* return the value stored *)
+                          core_lvalue_ty_pe oTy1 lvalue_wrp.E.sym_pe load_wrp.E.sym_sym
+                          upd_pe
+                    | Nothing ->
+                        (* TODO: here the read / shift / store are three separate
+                           operations, so this is NOT a single evaluation with respect to
+                           an indeterminately-sequenced function call (C11 §6.5.16.2#3).
+                           The shift cannot be the update of a seq_rmw because it is a
+                           memory operation: it checks the bounds, and with PNVI-ae-udi it
+                           may resolve a symbolic provenance.
+                           Fixing this needs a read-modify-write action whose update goes
+                           through the memory model (which would also fix the
+                           postfix operators). *)
+                        Caux.mk_wseq_e load_wrp.E.sym_pat
+                          (Caux.pload loc core_lvalue_ty_pe lvalue_wrp.E.sym_pe Cmm.NA)
+                          (Caux.mk_wseq_e upd_wrp.E.sym_pat upd_e store_e)
+                  end
+                end
+              end in
+          let operand1 = (ty1, load_wrp.E.sym_pe) in
+          let operand2 = (ty2, e2_wrp.E.sym_pe) in
+          let is_pointer_shift = match aop with
+            | A.Add -> AilTypesAux.is_pointer ty1
+            | A.Sub -> AilTypesAux.is_pointer ty1
+            | _     -> false
           end in
-          self begin
-            A.AnnotatedExpression annot [] loc (A.AilEassign e1 (A.AnnotatedExpression (GenTypes.GenRValueType arith_gty) [] loc (A.AilEbinary e1_rvalue (A.Arithmetic aop) e2)))
-          end
-      
+if not is_pointer_shift then
+          (* E1 and E2 have arithmetic type *)
+          let gty1 = GenTypes.inject_type ty1 in
+          let gty2 = GenTypes.inject_type ty2 in
+          (* the type of E1 op (E2) *)
+          let op_ty = ctype_of_genType conf impl loc match aop with
+            | A.Shl ->
+                (* STD §6.5.7#3, sentence 2 *)
+                GenTypesAux.integer_promote gty1
+            | A.Shr ->
+                (* STD §6.5.7#3, sentence 2 *)
+                GenTypesAux.integer_promote gty1
+            | _ ->
+                GenTypesAux.usual_arithmetic gty1 gty2
+          end in
+          (* the value of E1 op (E2) *)
+          begin
+            match aop with
+            | A.Mul ->
+                translate_mul_operator_aux loc usual_arithmetic_conversion stdlib
+                  op_ty operand1 operand2
+            | A.Div ->
+                translate_div_mod_operator_aux loc usual_arithmetic_conversion stdlib
+                  op_ty aop operand1 operand2
+            | A.Mod ->
+                translate_div_mod_operator_aux loc usual_arithmetic_conversion stdlib
+                  op_ty aop operand1 operand2
+            | A.Add ->
+                translate_add_operator_aux loc usual_arithmetic_conversion_TMP_new stdlib
+                  op_ty operand1 operand2
+            | A.Sub ->
+                translate_sub_operator_aux loc usual_arithmetic_conversion stdlib
+                  op_ty operand1 operand2
+            | A.Shl ->
+                translate_shl_operator_aux loc integer_promotion_and_type stdlib
+                  op_ty operand1 operand2
+            | A.Shr ->
+                translate_shr_operator_aux loc integer_promotion_and_type stdlib
+                  op_ty operand1 operand2
+            | A.Band ->
+                translate_bitwise_operator_aux loc usual_arithmetic_conversion stdlib
+                  op_ty aop operand1 operand2
+            | A.Bxor ->
+                translate_bitwise_operator_aux loc usual_arithmetic_conversion stdlib
+                  op_ty aop operand1 operand2
+            | A.Bor ->
+                translate_bitwise_operator_aux loc usual_arithmetic_conversion stdlib
+                  op_ty aop operand1 operand2
+            end
+          end >>= fun op_pe ->
+          E.wrapped_fresh_symbol
+            (C.BTy_object (force_core_object_type_of_ctype op_ty)) >>= fun conv_obj_wrp ->
+          (* the conversion to the type of E1 (as in the CHERI elaboration of AilEcast) *)
+          let stored_pe =
+            Caux.mk_std_pe "§6.5.16.1#2, conversion" begin
+              if
+                conf.Config.is_CHERI &&
+                AilTypesAux.is_integer ty1 &&
+                AilTypesAux.is_integer op_ty
+              then
+                if Ctype.is_ptr_t ty1 && not (Ctype.is_ptr_t op_ty) then
+                  mk_cheri_integer_to_ptr_t_pe loc impl stdlib ty1 conv_obj_wrp op_pe
+                else if not (Ctype.is_ptr_t ty1) && Ctype.is_ptr_t op_ty then
+                  mk_cheri_ptr_t_to_integer_pe loc stdlib ty1 conv_obj_wrp op_pe
+                else
+                  conv_loaded_arith stdlib op_ty ty1 op_pe
+              else
+                conv_loaded_arith stdlib op_ty ty1 op_pe
+            end in
+          mk_compound_e (Just stored_pe) (Caux.mk_pure_e stored_pe)
+else
+          (* E1 has pointer type and E2 has integer type (C11 §6.5.16.2#1) *)
+          let ref_ty =
+            match AilTypesAux.referenced_type ty1 with
+              | (*BISECT-IGNORE*) Nothing ->
+                  illTypedAil loc "AilEcompoundAssign, pointer"
+              | Just ref_ty ->
+                  ref_ty
+            end in
+          E.wrapped_fresh_symbol (C.BTy_object C.OTy_pointer) >>= fun ptr_obj_wrp     ->
+          E.wrapped_fresh_symbol (C.BTy_object C.OTy_integer) >>= fun integer_obj_wrp ->
+          let (integer_pe, unspec_ub) = match aop with
+            | A.Sub ->
+                let ity =
+                  match Cty.match_integer_ctype impl ty2 with
+                    | Cty.MatchedItySigned ity -> ity
+                    | Cty.MatchedItyUnsigned ity -> ity
+                    | Cty.NotMatchedIty ->
+                        illTypedAil loc "AilEcompoundAssign, pointer -= non integer"
+                  end in
+                ( Caux.mk_neg_pe ity integer_obj_wrp.E.sym_pe
+                , Undefined.UB_unspec_pointer_sub )
+            | _ ->
+                ( integer_obj_wrp.E.sym_pe
+                , Undefined.UB_unspec_pointer_add )
+          end in
+          translate_pointer_shift ref_ty ptr_obj_wrp.E.sym_pe integer_pe >>= fun shift ->
+          let operands_pe = Caux.mk_pair_pe load_wrp.E.sym_pe e2_wrp.E.sym_pe in
+          let specified_pat =
+            Caux.mk_tuple_pat [ Caux.mk_specified_pat ptr_obj_wrp.E.sym_pat
+                              ; Caux.mk_specified_pat integer_obj_wrp.E.sym_pat ] in
+          let unspecified_pat =
+            Caux.mk_empty_pat
+              (C.BTy_tuple [C.BTy_loaded C.OTy_pointer; C.BTy_loaded C.OTy_integer]) in
+          let unspecified_pe =
+            Caux.mk_undef_pe loc (Undefined.UB_CERB004_unspecified unspec_ub) in
+          begin match shift with
+            | Pointer_shift_pure shift_pe ->
+                let upd_pe =
+                  Caux.mk_case_pe operands_pe
+                    [ (specified_pat, shift_pe)
+                    ; (unspecified_pat, unspecified_pe) ] in
+                mk_compound_e (Just upd_pe) (Caux.mk_pure_e upd_pe)
+            | Pointer_shift_effectful shift_e ->
+                mk_compound_e Nothing begin
+                  Caux.mk_case_e operands_pe
+                    [ (specified_pat, shift_e)
+                    ; (unspecified_pat, Caux.mk_pure_e unspecified_pe) ]
+                end
+          end end
+
       | A.AilEcall (A.AnnotatedExpression _ _ _ (A.AilEbuiltin (A.AilBatomic A.AilBAstore))) es ->
           translate_atomic_explicit loc self AtomicStoreExplicit es
       | A.AilEcall (A.AnnotatedExpression _ _ _ (A.AilEbuiltin (A.AilBatomic A.AilBAload))) es ->
