@@ -519,8 +519,12 @@ let rec offsetsof ?(ignore_flexible=false) impl tagDefs tag_sym =
 and sizeof impl tagDefs (Ctype (_, ty) as cty) : Z.t =
   let open Z in
   match ty with
-  | Void | Array (_, None) | Function _ | FunctionNoParams _ ->
+  | Array (_, None) | Function _ | FunctionNoParams _ ->
       assert false
+  | Void ->
+      (* NOTE: this only becomes accessible when the GNU extension
+         allow_void_ptr_arithmetic is enabled. *)
+      Z.one
   | Basic (Integer ity) ->
       of_int (impl.sizeof_ity ity)
   | Basic (Floating fty) ->

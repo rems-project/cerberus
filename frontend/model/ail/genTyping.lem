@@ -1596,13 +1596,19 @@ let rec annotate_expression annotate_block sigm gamm ctx
           E.constraint_violation (with_regions_and_cursor [locOf e1; locOf e2] (Just loc)) (EqualityInvalidOperandsType gty1 gty2)
 
     | AilEsizeof qs ty ->
+        let annotated = (AilEsizeof qs ty, GenRValueType size_t_gty) in
         AilWf.wf_lvalue tagDefs qs ty >>= fun () ->
         E.add "§6.5.3.4#1, sentence 1" >>= fun () ->
-        if AAux.is_function ty || AAux.is_incomplete tagDefs ty then
-          E.constraint_violation (with_cursor_from (locOf ty) loc) (SizeofInvalidApplication (inject_type ty))
+        if conf.allow_void_ptr_arithmetic && AAux.is_void ty then
+          (* GNU extension: when arithmetic on void pointers is enabled, the size of
+             void is 1 *)
+          E.return annotated
+        else if AAux.is_function ty || AAux.is_incomplete tagDefs ty then
+          E.constraint_violation (with_cursor_from (locOf ty) loc)
+            (SizeofInvalidApplication (inject_type ty))
         else
           E.add "§6.5.3.4#5" >>= fun () ->
-          E.return (AilEsizeof qs ty, GenRValueType size_t_gty)
+          E.return annotated
 
     | AilEsizeof_expr e ->
         let () = Debug.warn [Debug.DB_ail_typing]
@@ -1616,12 +1622,18 @@ let rec annotate_expression annotate_block sigm gamm ctx
           | GenLValueType _ ty _ ->
               inject_type ty
         end in
+        let annotated = (AilEsizeof_expr a_e, GenRValueType size_t_gty) in
         E.add "§6.5.3.4#1, sentence 1" >>= fun () ->
-        if GAux.is_function gty || GAux.is_incomplete tagDefs gty then
-          E.constraint_violation (with_cursor_from (locOf e) loc) (SizeofInvalidApplication gty)
+        if conf.allow_void_ptr_arithmetic && GAux.void gty then
+          (* GNU extension: when arithmetic on void pointers is enabled, the size of
+             void is 1 *)
+          E.return annotated
+        else if GAux.is_function gty || GAux.is_incomplete tagDefs gty then
+          E.constraint_violation (with_cursor_from (locOf e) loc)
+            (SizeofInvalidApplication gty)
         else
           E.add "§6.5.3.4#5" >>= fun () ->
-          E.return (AilEsizeof_expr a_e, GenRValueType size_t_gty)
+          E.return annotated
 
     | AilEalignof qs ty ->
         AilWf.wf_lvalue tagDefs qs ty >>= fun () ->

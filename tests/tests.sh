@@ -335,6 +335,8 @@ citests=(
   0476-atomic_initializer_conversion.c
   0477-alignas_compound_literal.c
   0478-alignas_in_type_name.error.c
+  0479-gnu_sizeof_void.c
+  0480-gnu_sizeof_void_iso.error.c
 )
 
 # Cerberus flags for particular tests (e.g. the profile, for the tests of GNU
@@ -370,6 +372,7 @@ test_flags=(
   "0469-local_label_goto_from_outside.error.c:--std=gnu11"
   "0471-local_label_not_first.error.c:--std=gnu11"
   "0472-gnu_attributes.c:--std=gnu11"
+  "0479-gnu_sizeof_void.c:--std=gnu11"
 )
 
 # TESTS THAT ARE KNOW TO FAIL (for example .error test for which we need to improve the message)

@@ -329,7 +329,7 @@ module AddressSortPNVI = struct
   let rec type_size ~impl (Ctype (_, ctype): ctype) (file: unit typed_file): int =
     let type_size = type_size ~impl in
     match ctype with
-    | Void -> assert false
+    | Void -> 1
     | Basic (Integer ity) ->
         sizeof_ity ~impl ity
     | Array(ty, Some n) -> (Z.to_int n) * (type_size ty file)
